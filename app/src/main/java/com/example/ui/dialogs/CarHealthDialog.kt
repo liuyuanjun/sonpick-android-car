@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.OfflineBolt
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +65,8 @@ fun CarHealthDialog(
   health: CarSystemHealth,
   isGaplessEnabled: Boolean = true,
   autoCacheWhilePlaying: Boolean = true,
+  isLitePerformanceMode: Boolean = false,
+  isLegacyHardwareDetected: Boolean = false,
   preloadStatus: PreloadStatus = PreloadStatus.Idle,
   cacheSizeMb: Float = 0f,
   maxCacheSizeMb: Int = CarGaplessPreloadEngine.DEFAULT_MAX_CACHE_SIZE_MB,
@@ -72,6 +75,7 @@ fun CarHealthDialog(
   totalLatencySavedMs: Long = 0L,
   onToggleGapless: () -> Unit = {},
   onToggleAutoCacheWhilePlaying: () -> Unit = {},
+  onToggleLitePerformanceMode: () -> Unit = {},
   onSelectMaxCacheSizeMb: (Int) -> Unit = {},
   onClearCache: () -> Unit = {},
   onDismiss: () -> Unit
@@ -394,6 +398,87 @@ fun CarHealthDialog(
             }
           }
         }
+      }
+
+      // 2. Legacy Android 5.x / Low-RAM Head-Unit Lite Performance Mode Card
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .background(if (isLitePerformanceMode) CarAmber.copy(alpha = 0.09f) else CarSurfaceVariant)
+          .border(
+            width = 1.dp,
+            color = if (isLitePerformanceMode) CarAmber.copy(alpha = 0.55f) else CarBorder,
+            shape = RoundedCornerShape(10.dp)
+          )
+          .clickable { onToggleLitePerformanceMode() }
+          .padding(horizontal = 12.dp, vertical = 10.dp)
+          .testTag("lite_performance_mode_card"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
+        ) {
+          Icon(
+            imageVector = Icons.Default.Speed,
+            contentDescription = null,
+            tint = if (isLitePerformanceMode) CarAmber else CarTextSecondary,
+            modifier = Modifier.size(20.dp)
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                text = "老车机极速省流模式",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isLitePerformanceMode) CarAmber else CarTextPrimary
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              val badgeText = when {
+                isLitePerformanceMode -> "已开启"
+                isLegacyHardwareDetected -> "设备推荐"
+                else -> "标准画质"
+              }
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(3.dp))
+                  .background(if (isLitePerformanceMode) CarAmber.copy(alpha = 0.2f) else CarBorder.copy(alpha = 0.45f))
+                  .padding(horizontal = 5.dp, vertical = 1.5.dp)
+              ) {
+                Text(
+                  text = badgeText,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isLitePerformanceMode) CarAmber else CarTextSecondary
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = "停用背景波浪与唱片持续旋转动效，收敛扫描并发与图片显存，专为 Android 5.x 及 1-2GB 老旧车机优化",
+              fontSize = 10.sp,
+              color = CarTextSecondary,
+              lineHeight = 14.sp
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Switch(
+          checked = isLitePerformanceMode,
+          onCheckedChange = { onToggleLitePerformanceMode() },
+          colors = SwitchDefaults.colors(
+            checkedThumbColor = Color(0xFF04141B),
+            checkedTrackColor = CarAmber,
+            uncheckedThumbColor = CarTextSecondary,
+            uncheckedTrackColor = CarSurfaceVariant
+          ),
+          modifier = Modifier.testTag("lite_performance_mode_switch")
+        )
       }
 
       Text(

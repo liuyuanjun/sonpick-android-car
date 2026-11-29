@@ -27,8 +27,10 @@ import com.example.webdav.WebDavDirectoryResult
 import com.example.webdav.WebDavDirectoryService
 import com.example.webdav.WebDavEngine
 import com.example.webdav.WebDavResource
+import com.example.engine.CarDeviceProfile
 import com.example.engine.CarGaplessPreloadEngine
 import com.example.engine.CarMediaPlayerEngine
+import com.example.engine.DevicePerformanceProfile
 import com.example.engine.PreloadStatus
 import com.example.scanner.LocalMediaScanner
 import com.example.scanner.WebDavRecursiveScanner
@@ -267,6 +269,15 @@ class CarPlayerViewModel(
 
   private val _currentTheme = MutableStateFlow(CarThemePresets.defaultPreset)
   val currentTheme: StateFlow<CarThemePreset> = _currentTheme.asStateFlow()
+
+  private val deviceProfile: DevicePerformanceProfile =
+    CarDeviceProfile.detect(CarApplication.safeContext)
+
+  val isLegacyHardwareDetected: Boolean
+    get() = deviceProfile.isLegacyRecommended
+
+  private val _isLitePerformanceMode = MutableStateFlow(deviceProfile.isLegacyRecommended)
+  val isLitePerformanceMode: StateFlow<Boolean> = _isLitePerformanceMode.asStateFlow()
 
   private val _isAutoCoverThemeEnabled = MutableStateFlow(false)
   val isAutoCoverThemeEnabled: StateFlow<Boolean> = _isAutoCoverThemeEnabled.asStateFlow()
@@ -889,6 +900,7 @@ class CarPlayerViewModel(
   }
 
   private fun prefetchMissingCloudCovers() {
+    if (_isLitePerformanceMode.value) return
     val engine = preloadEngine ?: return
     if (libraryCoverPrefetchJob?.isActive == true) return
     val hasPending = _mediaList.value.any {
@@ -1357,6 +1369,18 @@ class CarPlayerViewModel(
     persistThemePreferences()
   }
 
+  fun toggleLitePerformanceMode(enabled: Boolean? = null) {
+    val target = enabled ?: !_isLitePerformanceMode.value
+    _isLitePerformanceMode.value = target
+    if (target) {
+      libraryCoverPrefetchJob?.cancel()
+    }
+    try {
+      progressPrefs?.edit()?.putBoolean("lite_performance_mode_enabled", target)?.apply()
+    } catch (_: Throwable) {
+    }
+  }
+
   fun toggleAutoCoverTheme(enabled: Boolean? = null) {
     val target = enabled ?: !_isAutoCoverThemeEnabled.value
     _isAutoCoverThemeEnabled.value = target
@@ -1478,8 +1502,8 @@ class CarPlayerViewModel(
     val expectedTrackId = media.id
     coverThemeJob = viewModelScope.launch {
       if (!immediate) {
-        // Light debounce prevents redundant thumbnail decodes when rapidly skipping tracks on low-end head units
-        delay(60L)
+        // Debounce prevents redundant thumbnail decodes when rapidly skipping tracks on low-end head units
+        delay(if (_isLitePerformanceMode.value) 150L else 60L)
       }
       val extracted = withContext(Dispatchers.Default) {
         val ctx = try {
@@ -1536,6 +1560,11 @@ class CarPlayerViewModel(
       }
       _currentTheme.value = manualBaseTheme
       _isAutoCoverThemeEnabled.value = savedAutoCover
+      if (prefs.contains("lite_performance_mode_enabled")) {
+        _isLitePerformanceMode.value = prefs.getBoolean("lite_performance_mode_enabled", deviceProfile.isLegacyRecommended)
+      } else {
+        _isLitePerformanceMode.value = deviceProfile.isLegacyRecommended
+      }
     } catch (_: Throwable) {
     }
   }
@@ -1575,12 +1604,14 @@ class CarPlayerViewModel(
         }
 
         // 2. Multi-threaded incremental traversal + 3-way SQLite diff reconciliation (Insert / Update / Delete)
+        val scanConcurrency = if (_isLitePerformanceMode.value) 2 else 4
         val reconciledItems = scanner.scanRecursive(
           serverUrl = active.url,
           rootPath = "/",
           username = active.username,
           password = active.password,
-          serverId = active.id
+          serverId = active.id,
+          concurrency = scanConcurrency
         ) { newBatch, progress ->
           _cloudScanProgress.value = progress
           if (newBatch.isNotEmpty()) {

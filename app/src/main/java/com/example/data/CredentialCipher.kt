@@ -1,9 +1,11 @@
 package com.example.data
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.RequiresApi
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -17,11 +19,11 @@ import javax.crypto.spec.SecretKeySpec
  * Hardware-backed AES-256-GCM credential cipher using AndroidKeyStore.
  *
  * Security Properties:
- * - Primary path (all real Android API 24+ devices): Uses hardware/TEE-backed `AndroidKeyStore`
+ * - Primary path (Android API 23+ devices): Uses hardware/TEE-backed `AndroidKeyStore`
  *   AES-256-GCM secret key (`sonpick_webdav_credential_key_v1`) with a unique random 96-bit IV
  *   per encryption call.
- * - Fallback path (JVM/Robolectric tests or broken legacy head-unit Keystore): Uses a random
- *   256-bit AES key stored strictly in `context.noBackupFilesDir` (excluded from ADB/cloud backups).
+ * - Fallback path (Android 5.0/5.1 API 21-22, JVM/Robolectric tests, or broken legacy head-unit Keystore):
+ *   Uses a random 256-bit AES key stored strictly in `context.noBackupFilesDir` (excluded from backups).
  * - Transparent legacy migration: Decrypts `"enc_v1:"` ciphertexts and passes through legacy
  *   unencrypted passwords so upgrades are seamless while immediately re-encrypting on save/init.
  */
@@ -93,32 +95,39 @@ class CredentialCipher(private val context: Context) {
     return key !is SecretKeySpec
   }
 
+  @RequiresApi(Build.VERSION_CODES.M)
+  private fun getOrCreateKeyStoreAesKey(): SecretKey {
+    val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+    val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    if (existing != null) {
+      return existing
+    }
+    val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+    val spec = KeyGenParameterSpec.Builder(
+      KEY_ALIAS,
+      KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+    )
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setKeySize(256)
+      .setRandomizedEncryptionRequired(true)
+      .build()
+    keyGenerator.init(spec)
+    return keyGenerator.generateKey()
+  }
+
   @Synchronized
   private fun getOrCreateSecretKey(): SecretKey {
-    // 1. Primary: AndroidKeyStore AES-256-GCM key
-    try {
-      val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-      val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-      if (existing != null) {
-        return existing
+    // 1. Primary: AndroidKeyStore AES-256-GCM key (API 23+ only; isolated to avoid ART VerifyError on API 21-22)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      try {
+        return getOrCreateKeyStoreAesKey()
+      } catch (_: Throwable) {
+        // Fallback when AndroidKeyStore is unavailable (e.g. Robolectric JVM tests or broken ROM Keystore)
       }
-      val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-      val spec = KeyGenParameterSpec.Builder(
-        KEY_ALIAS,
-        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-      )
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256)
-        .setRandomizedEncryptionRequired(true)
-        .build()
-      keyGenerator.init(spec)
-      return keyGenerator.generateKey()
-    } catch (_: Throwable) {
-      // Fallback when AndroidKeyStore is unavailable (e.g. Robolectric JVM tests or broken ROM Keystore)
     }
 
-    // 2. Fallback: random 256-bit AES key persisted in noBackupFilesDir
+    // 2. Fallback: random 256-bit AES key persisted in noBackupFilesDir (API 21+)
     val dir = try {
       context.noBackupFilesDir ?: context.filesDir
     } catch (_: Throwable) {

@@ -125,6 +125,7 @@ fun CarPlayerMainScreen(
   val currentTheme by viewModel.currentTheme.collectAsState()
   val isAutoCoverThemeEnabled by viewModel.isAutoCoverThemeEnabled.collectAsState()
   val isCoverThemeApplied by viewModel.isCoverThemeApplied.collectAsState()
+  val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsState()
   val webDavServers by viewModel.webDavServers.collectAsState()
   val activeEqualizer by viewModel.activeEqualizer.collectAsState()
   val isGaplessEnabled by viewModel.isGaplessPreloadEnabled.collectAsState()
@@ -155,7 +156,10 @@ fun CarPlayerMainScreen(
   Box(
     modifier = modifier.fillMaxSize()
   ) {
-    CarAmbientWaveBackground(isPlaying = isPlaying)
+    CarAmbientWaveBackground(
+      isPlaying = isPlaying,
+      isLiteMode = isLitePerformanceMode
+    )
   Row(
     modifier = Modifier
       .fillMaxSize()
@@ -211,7 +215,8 @@ fun CarPlayerMainScreen(
                 ) {
                   VinylDiscView(
                     mediaItem = currentMedia,
-                    isPlaying = isPlaying
+                    isPlaying = isPlaying,
+                    isLiteMode = isLitePerformanceMode
                   )
                 }
 
@@ -247,7 +252,8 @@ fun CarPlayerMainScreen(
                 ) {
                   VinylDiscView(
                     mediaItem = currentMedia,
-                    isPlaying = isPlaying
+                    isPlaying = isPlaying,
+                    isLiteMode = isLitePerformanceMode
                   )
                 }
 
@@ -504,10 +510,13 @@ fun CarPlayerMainScreen(
       maxCacheSizeMb = maxCacheSizeMb,
       cachedTracksCount = cachedTrackIds.size,
       autoCacheWhilePlaying = autoCacheWhilePlaying,
+      isLitePerformanceMode = isLitePerformanceMode,
+      isLegacyHardwareDetected = viewModel.isLegacyHardwareDetected,
       totalZeroGapHandoffs = totalZeroGapHandoffs,
       totalLatencySavedMs = totalLatencySavedMs,
       onToggleGapless = { viewModel.toggleGaplessPreload() },
       onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
+      onToggleLitePerformanceMode = { viewModel.toggleLitePerformanceMode() },
       onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
       onClearCache = { viewModel.clearAudioPreloadCache() },
       onDismiss = { viewModel.toggleCarHealthDialog(false) }

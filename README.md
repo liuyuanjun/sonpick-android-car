@@ -84,7 +84,7 @@ app/src/main/java/com/example/
 ### 环境要求
 - Android Studio Ladybug / Meerkat 或更高版本
 - JDK 17+
-- Android SDK `compileSdk = 36`、`minSdk = 24`、`targetSdk = 36`
+- Android SDK `compileSdk = 36`、`minSdk = 21`（兼容 Android 5.0 / 5.1.1+）、`targetSdk = 36`
 
 ### 常用命令
 

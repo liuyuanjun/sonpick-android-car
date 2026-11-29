@@ -1,9 +1,15 @@
 package com.example
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import android.graphics.Bitmap
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
 import com.example.data.WebDavConfigRepository
+import com.example.engine.CarDeviceProfile
+import com.example.ui.theme.CoverThemeExtractor
 import com.example.webdav.WebDavEngine
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
@@ -24,13 +30,16 @@ class CarApplication : Application(), ImageLoaderFactory {
     instance = this
     fallbackContext = applicationContext
     try {
-      // Initialize TLS 1.2 compatibility layer for Android 4.4+
+      // Initialize TLS 1.2 compatibility layer for legacy Android head units
       WebDavEngine.enableLegacyTls12()
     } catch (_: Throwable) {
     }
   }
 
   override fun newImageLoader(): ImageLoader {
+    val deviceProfile = CarDeviceProfile.detect(this)
+    val isLegacy = deviceProfile.isLegacyRecommended
+
     val authClient = OkHttpClient.Builder()
       .apply { com.example.webdav.TrustAllCertsHelper.run { trustSelfSignedCertificates() } }
       .connectTimeout(8, TimeUnit.SECONDS)
@@ -65,8 +74,40 @@ class CarApplication : Application(), ImageLoaderFactory {
 
     return ImageLoader.Builder(this)
       .okHttpClient(authClient)
-      .crossfade(true)
+      .bitmapConfig(if (isLegacy) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
+      .allowHardware(!isLegacy)
+      .crossfade(!isLegacy)
+      .memoryCache {
+        MemoryCache.Builder(this)
+          .maxSizePercent(if (isLegacy) 0.12 else 0.20)
+          .build()
+      }
       .build()
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+      level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+    ) {
+      releaseTransientUiCaches()
+    }
+  }
+
+  override fun onLowMemory() {
+    super.onLowMemory()
+    releaseTransientUiCaches()
+  }
+
+  private fun releaseTransientUiCaches() {
+    try {
+      CoverThemeExtractor.clearCache()
+    } catch (_: Throwable) {
+    }
+    try {
+      Coil.imageLoader(this).memoryCache?.clear()
+    } catch (_: Throwable) {
+    }
   }
 
   companion object {

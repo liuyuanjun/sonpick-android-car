@@ -91,6 +91,7 @@ enum class DiscDisplayMode(val label: String) {
 fun VinylDiscView(
   mediaItem: MediaItem,
   isPlaying: Boolean,
+  isLiteMode: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
@@ -99,17 +100,22 @@ fun VinylDiscView(
   // Display mode state (persists across recompositions)
   var displayMode by rememberSaveable { mutableStateOf(DiscDisplayMode.VINYL) }
 
-  // Smooth continuous rotation animation for vinyl
-  val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin_infinite")
-  val spinAngle by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 360f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 14000, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart
-    ),
-    label = "spin_angle_degrees"
-  )
+  // Smooth continuous rotation animation for vinyl (disabled in Legacy Lite Mode to save GPU)
+  val spinAngle = if (!isLiteMode && isPlaying && displayMode == DiscDisplayMode.VINYL) {
+    val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin_infinite")
+    val animatedAngle by infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 360f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 14000, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart
+      ),
+      label = "spin_angle_degrees"
+    )
+    animatedAngle
+  } else {
+    0f
+  }
 
   BoxWithConstraints(
     modifier = modifier
@@ -180,8 +186,8 @@ fun VinylDiscView(
                 Box(
                   modifier = Modifier
                     .size(vinylBodySize)
-                    .rotate(if (isPlaying) spinAngle else 0f)
-                    .shadow(elevation = 20.dp, shape = CircleShape)
+                    .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
+                    .then(if (!isLiteMode) Modifier.shadow(elevation = 20.dp, shape = CircleShape) else Modifier)
                     .clip(CircleShape)
                     .background(
                       Brush.radialGradient(
@@ -357,7 +363,7 @@ fun VinylDiscView(
                       AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current)
                           .data(coverModel)
-                          .crossfade(true)
+                          .crossfade(!isLiteMode)
                           .build(),
                         contentDescription = "${mediaItem.title} 封面",
                         contentScale = ContentScale.Crop,
@@ -426,7 +432,7 @@ fun VinylDiscView(
                 Box(
                   modifier = Modifier
                     .size(posterCardSize)
-                    .shadow(elevation = 20.dp, shape = RoundedCornerShape(16.dp))
+                    .then(if (!isLiteMode) Modifier.shadow(elevation = 20.dp, shape = RoundedCornerShape(16.dp)) else Modifier)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
                       Brush.linearGradient(
@@ -524,7 +530,7 @@ fun VinylDiscView(
                     AsyncImage(
                       model = ImageRequest.Builder(LocalContext.current)
                         .data(posterCoverModel)
-                        .crossfade(true)
+                        .crossfade(!isLiteMode)
                         .build(),
                       contentDescription = "${mediaItem.title} 封面",
                       contentScale = ContentScale.Crop,

@@ -71,8 +71,8 @@ jobs:
           echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
-      - name: Run core JVM unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.LibraryGroupingAndQueueTest" --tests "com.example.ExampleUnitTest"
+      - name: Run core JVM & Android 5.1.1 compatibility unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.LibraryGroupingAndQueueTest" --tests "com.example.ExampleUnitTest" --tests "com.example.CoverThemeExtractorTest" --tests "com.example.Android5LegacyCompatibilityTest"
 
       - name: Run Android Lint
         run: ./gradlew :app:lintDebug

@@ -15,7 +15,7 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.carplayer.fvqk"
-    minSdk = 24
+    minSdk = 21
     targetSdk = 36
     versionCode = 11
     versionName = "2.0"

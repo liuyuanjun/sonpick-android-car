@@ -30,6 +30,7 @@ import kotlin.math.sin
 @Composable
 fun CarAmbientWaveBackground(
   isPlaying: Boolean,
+  isLiteMode: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
@@ -37,6 +38,46 @@ fun CarAmbientWaveBackground(
   val accent = carTheme.accent
   val bg = carTheme.background
   val stealthFactor = if (carTheme.isStealthNightMode) 0.45f else 1f
+
+  if (isLiteMode) {
+    // Legacy head-unit Lite Mode: static single-pass atmospheric gradient with 0fps animation overhead
+    Box(
+      modifier = modifier
+        .fillMaxSize()
+        .background(bg)
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(
+              primary.copy(alpha = 0.08f * stealthFactor),
+              Color.Transparent
+            ),
+            center = Offset(w * 0.28f, h * 0.44f),
+            radius = w * 0.46f
+          ),
+          radius = w * 0.46f,
+          center = Offset(w * 0.28f, h * 0.44f)
+        )
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(
+              accent.copy(alpha = 0.05f * stealthFactor),
+              Color.Transparent
+            ),
+            center = Offset(w * 0.78f, h * 0.30f),
+            radius = w * 0.40f
+          ),
+          radius = w * 0.40f,
+          center = Offset(w * 0.78f, h * 0.30f)
+        )
+      }
+    }
+    return
+  }
 
   val infiniteTransition = rememberInfiniteTransition(label = "ambient_wave_drift")
   val driftPhase by infiniteTransition.animateFloat(
