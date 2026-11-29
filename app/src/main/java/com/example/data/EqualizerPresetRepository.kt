@@ -1,0 +1,155 @@
+package com.example.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.example.model.EqualizerPreset
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 车载 DSP 均衡器预设管理器。
+ *
+ * 功能：
+ * - 内置 4 个车载调音预设（不可删除）
+ * - 支持用户创建、编辑、删除自定义预设
+ * - 预设持久化到 SharedPreferences
+ * - 支持自定义频段参数调节
+ */
+object EqualizerPresetRepository {
+
+  private const val PREFS_NAME = "car_eq_presets"
+  private const val KEY_CUSTOM_PRESETS = "custom_presets"
+
+  /**
+   * 内置预设（不可删除）。
+   */
+  val builtInPresets = listOf(
+    EqualizerPreset(
+      id = "car_bass",
+      name = "车载动感低音",
+      description = "增强40-80Hz超低频，适合行车降噪与车门低音炮",
+      bassBoost = 0.85f,
+      vocalClarity = 0.65f,
+      surroundStage = 0.70f,
+      bands = listOf(5.5f, 3.2f, 0.0f, 2.0f, 4.0f)
+    ),
+    EqualizerPreset(
+      id = "clear_vocal",
+      name = "清澈人声巡航",
+      description = "突显中频声线与歌手呼吸感，消除路噪干扰",
+      bassBoost = 0.40f,
+      vocalClarity = 0.90f,
+      surroundStage = 0.55f,
+      bands = listOf(1.0f, 2.5f, 4.5f, 3.0f, 1.5f)
+    ),
+    EqualizerPreset(
+      id = "theater_3d",
+      name = "3D全景车内声场",
+      description = "拓宽车厢横向声场，声像聚焦在仪表盘正前方",
+      bassBoost = 0.60f,
+      vocalClarity = 0.70f,
+      surroundStage = 0.95f,
+      bands = listOf(3.0f, 1.0f, 2.0f, 3.5f, 5.0f)
+    ),
+    EqualizerPreset(
+      id = "audiophile_flat",
+      name = "发烧无损原音",
+      description = "0染音平直频响曲线，呈现24bit原始母带动态",
+      bassBoost = 0.0f,
+      vocalClarity = 0.50f,
+      surroundStage = 0.30f,
+      bands = listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+    )
+  )
+
+  /**
+   * 兼容旧代码的 presets 属性，返回内置预设列表。
+   */
+  val presets: List<EqualizerPreset> get() = builtInPresets
+
+  private var prefs: SharedPreferences? = null
+
+  /**
+   * 初始化持久化存储（需要 Context，在 Application 或 ViewModel 中调用）。
+   */
+  fun init(context: Context) {
+    prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  }
+
+  /**
+   * 获取所有预设（内置 + 用户自定义）。
+   */
+  fun getAllPresets(): List<EqualizerPreset> {
+    return builtInPresets + getCustomPresets()
+  }
+
+  /**
+   * 获取用户自定义预设列表。
+   */
+  fun getCustomPresets(): List<EqualizerPreset> {
+    val json = prefs?.getString(KEY_CUSTOM_PRESETS, null) ?: return emptyList()
+    return try {
+      val array = JSONArray(json)
+      (0 until array.length()).map { i ->
+        val obj = array.getJSONObject(i)
+        val bandsArray = obj.getJSONArray("bands")
+        val bands = (0 until bandsArray.length()).map { bandsArray.getDouble(it).toFloat() }
+        EqualizerPreset(
+          id = obj.getString("id"),
+          name = obj.getString("name"),
+          description = obj.optString("description", "用户自定义预设"),
+          bassBoost = obj.getDouble("bassBoost").toFloat(),
+          vocalClarity = obj.getDouble("vocalClarity").toFloat(),
+          surroundStage = obj.getDouble("surroundStage").toFloat(),
+          bands = bands
+        )
+      }
+    } catch (_: Throwable) {
+      emptyList()
+    }
+  }
+
+  /**
+   * 保存用户自定义预设（新增或更新）。
+   */
+  fun saveCustomPreset(preset: EqualizerPreset) {
+    val current = getCustomPresets().toMutableList()
+    val existingIdx = current.indexOfFirst { it.id == preset.id }
+    if (existingIdx >= 0) {
+      current[existingIdx] = preset
+    } else {
+      current.add(preset)
+    }
+    persistCustomPresets(current)
+  }
+
+  /**
+   * 删除用户自定义预设（内置预设不可删除）。
+   */
+  fun deleteCustomPreset(id: String): Boolean {
+    if (builtInPresets.any { it.id == id }) return false
+    val current = getCustomPresets().toMutableList()
+    val removed = current.removeAll { it.id == id }
+    if (removed) persistCustomPresets(current)
+    return removed
+  }
+
+  private fun persistCustomPresets(presets: List<EqualizerPreset>) {
+    val array = JSONArray()
+    for (p in presets) {
+      val obj = JSONObject().apply {
+        put("id", p.id)
+        put("name", p.name)
+        put("description", p.description)
+        put("bassBoost", p.bassBoost.toDouble())
+        put("vocalClarity", p.vocalClarity.toDouble())
+        put("surroundStage", p.surroundStage.toDouble())
+        val bandsArray = JSONArray()
+        p.bands.forEach { bandsArray.put(it.toDouble()) }
+        put("bands", bandsArray)
+      }
+      array.put(obj)
+    }
+    prefs?.edit()?.putString(KEY_CUSTOM_PRESETS, array.toString())?.apply()
+  }
+}

@@ -1,0 +1,279 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.model.LyricLine
+import com.example.ui.theme.CarAmber
+import com.example.ui.theme.CarSurfaceVariant
+import com.example.ui.theme.CarTextMuted
+import com.example.ui.theme.CarTextPrimary
+import com.example.ui.theme.CarTextSecondary
+import com.example.ui.theme.LocalCarTheme
+
+/**
+ * 无边框车载歌词流视图。
+ * 支持双语歌词翻译展示、点击歌词跳转、以及歌词时间轴微调（±0.5s）。
+ */
+@Composable
+fun LyricView(
+  lyrics: List<LyricLine>,
+  currentPositionSec: Float,
+  isPlaying: Boolean,
+  onSeekTo: (Float) -> Unit,
+  lyricOffsetMs: Long = 0L,
+  onAdjustOffset: (Long) -> Unit = {},
+  onResetOffset: () -> Unit = {},
+  modifier: Modifier = Modifier
+) {
+  val carTheme = LocalCarTheme.current
+  val themePrimary = carTheme.primary
+
+  val listState = rememberLazyListState()
+
+  // 应用歌词偏移量（正值表示歌词延后，因此等效播放时间减去偏移）
+  val effectivePositionSec = (currentPositionSec - lyricOffsetMs / 1000f).coerceAtLeast(0f)
+
+  // 查找当前正在播放的歌词行索引
+  val activeIndex = lyrics.indexOfLast { effectivePositionSec >= it.timeSec }.coerceAtLeast(0)
+
+  // 当高亮歌词变化时自动滚动居中
+  LaunchedEffect(activeIndex) {
+    if (lyrics.isNotEmpty() && activeIndex in lyrics.indices) {
+      listState.animateScrollToItem(
+        index = (activeIndex - 1).coerceAtLeast(0)
+      )
+    }
+  }
+
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .padding(horizontal = 14.dp, vertical = 6.dp)
+  ) {
+    // 顶部栏：歌词时间偏移微调 + 音频频谱指示器
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 6.dp, end = 6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      if (lyrics.isNotEmpty()) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .background(CarSurfaceVariant.copy(alpha = 0.6f))
+              .clickable { onAdjustOffset(-500L) }
+              .padding(horizontal = 8.dp, vertical = 3.dp)
+          ) {
+            Text(
+              text = "-0.5s",
+              fontSize = 11.sp,
+              color = CarTextSecondary,
+              fontWeight = FontWeight.Medium
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .background(
+                if (lyricOffsetMs != 0L) themePrimary.copy(alpha = 0.16f)
+                else CarSurfaceVariant.copy(alpha = 0.4f)
+              )
+              .clickable(enabled = lyricOffsetMs != 0L) { onResetOffset() }
+              .padding(horizontal = 8.dp, vertical = 3.dp)
+          ) {
+            val offsetSecText = if (lyricOffsetMs == 0L) {
+              "歌词同步"
+            } else {
+              val sign = if (lyricOffsetMs > 0) "+" else ""
+              "${sign}${String.format("%.1f", lyricOffsetMs / 1000f)}s"
+            }
+            Text(
+              text = offsetSecText,
+              fontSize = 11.sp,
+              color = if (lyricOffsetMs != 0L) themePrimary else CarTextMuted,
+              fontWeight = FontWeight.Medium
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .background(CarSurfaceVariant.copy(alpha = 0.6f))
+              .clickable { onAdjustOffset(500L) }
+              .padding(horizontal = 8.dp, vertical = 3.dp)
+          ) {
+            Text(
+              text = "+0.5s",
+              fontSize = 11.sp,
+              color = CarTextSecondary,
+              fontWeight = FontWeight.Medium
+            )
+          }
+        }
+      } else {
+        Spacer(modifier = Modifier.width(1.dp))
+      }
+
+      AnimatedAudioSpectrum(isPlaying = isPlaying)
+    }
+
+    if (lyrics.isEmpty()) {
+      Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+      ) {
+        Text(
+          text = "纯音乐 / 无内嵌歌词",
+          fontSize = 15.sp,
+          color = CarTextMuted
+        )
+      }
+    } else {
+      LazyColumn(
+        state = listState,
+        modifier = Modifier
+          .fillMaxSize()
+          .testTag("lyric_list"),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+      ) {
+        itemsIndexed(lyrics) { index, lyric ->
+          val isActive = index == activeIndex
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(if (isActive) themePrimary.copy(alpha = 0.12f) else Color.Transparent)
+              .clickable { onSeekTo(lyric.timeSec) }
+              .padding(horizontal = 16.dp, vertical = if (isActive) 10.dp else 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Text(
+              text = lyric.text,
+              fontSize = if (isActive) 20.sp else 14.5.sp,
+              fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+              color = if (isActive) themePrimary else CarTextSecondary.copy(alpha = 0.65f),
+              textAlign = TextAlign.Center,
+              lineHeight = if (isActive) 28.sp else 22.sp
+            )
+
+            if (!lyric.translation.isNullOrBlank()) {
+              Spacer(modifier = Modifier.height(3.dp))
+              Text(
+                text = lyric.translation,
+                fontSize = if (isActive) 13.sp else 11.sp,
+                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Light,
+                color = if (isActive) CarAmber.copy(alpha = 0.95f) else CarTextMuted.copy(alpha = 0.5f),
+                textAlign = TextAlign.Center
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun AnimatedAudioSpectrum(
+  isPlaying: Boolean,
+  modifier: Modifier = Modifier
+) {
+  val themePrimary = LocalCarTheme.current.primary
+  val infiniteTransition = rememberInfiniteTransition(label = "spectrum")
+
+  val bar1 by infiniteTransition.animateFloat(
+    initialValue = 0.3f,
+    targetValue = 0.9f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(400, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "bar1"
+  )
+  val bar2 by infiniteTransition.animateFloat(
+    initialValue = 0.8f,
+    targetValue = 0.2f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(320, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "bar2"
+  )
+  val bar3 by infiniteTransition.animateFloat(
+    initialValue = 0.4f,
+    targetValue = 1.0f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(550, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "bar3"
+  )
+  val bar4 by infiniteTransition.animateFloat(
+    initialValue = 0.9f,
+    targetValue = 0.35f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(380, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "bar4"
+  )
+
+  Row(
+    modifier = modifier.height(18.dp),
+    verticalAlignment = Alignment.Bottom,
+    horizontalArrangement = Arrangement.spacedBy(3.dp)
+  ) {
+    val heights = if (isPlaying) listOf(bar1, bar2, bar3, bar4) else listOf(0.2f, 0.2f, 0.2f, 0.2f)
+    heights.forEach { h ->
+      Box(
+        modifier = Modifier
+          .width(3.dp)
+          .height((18 * h).dp)
+          .clip(RoundedCornerShape(2.dp))
+          .background(themePrimary)
+      )
+    }
+  }
+}
