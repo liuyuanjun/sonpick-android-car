@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.MediaItem
 import com.example.model.MediaSource
 import kotlinx.coroutines.flow.Flow
@@ -50,26 +52,9 @@ data class CloudTrackEntity(
   val updatedAt: Long = System.currentTimeMillis()
 ) {
   fun toMediaItem(): MediaItem {
-    val validLocalPath = localCachedPath?.takeIf { path ->
-      path.isNotBlank() && File(path).let { it.exists() && it.length() > 0L }
-    }
-    val validCachedBytes = if (validLocalPath != null) {
-      if (cachedFileSizeBytes > 0L) cachedFileSizeBytes else File(validLocalPath).length()
-    } else {
-      0L
-    }
-    val validCoverUrl = coverUrl?.takeIf { path ->
-      if (path.isBlank()) {
-        false
-      } else if (path.startsWith("http://", ignoreCase = true) ||
-        path.startsWith("https://", ignoreCase = true) ||
-        path.startsWith("content://", ignoreCase = true)
-      ) {
-        true
-      } else {
-        File(path.removePrefix("file://")).let { it.exists() && it.length() > 64L }
-      }
-    }
+    val validLocalPath = localCachedPath?.takeIf { it.isNotBlank() }
+    val validCachedBytes = if (validLocalPath != null) cachedFileSizeBytes else 0L
+    val validCoverUrl = coverUrl?.takeIf { it.isNotBlank() }
     return MediaItem(
       id = id,
       title = title,
@@ -147,18 +132,6 @@ data class PlayHistoryEntity(
   val artist: String = "",
   val playCount: Int = 1,
   val lastPlayedAt: Long = System.currentTimeMillis()
-)
-
-/**
- * 播放列表持久化实体。
- * 保存当前播放列表中的曲目顺序，以便重启后恢复。
- */
-@Entity(tableName = "playlist_items")
-data class PlaylistItemEntity(
-  @androidx.room.PrimaryKey val mediaUrl: String,
-  val trackId: String,
-  val sortOrder: Int = 0,
-  val addedAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -307,39 +280,28 @@ interface PlayHistoryDao {
   suspend fun clearAll()
 }
 
-/**
- * 播放列表持久化数据访问对象。
- */
-@Dao
-interface PlaylistItemDao {
-  @Query("SELECT * FROM playlist_items ORDER BY sortOrder ASC")
-  fun getAllPlaylistItems(): List<PlaylistItemEntity>
-
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  fun upsertAll(items: List<PlaylistItemEntity>)
-
-  @Query("DELETE FROM playlist_items")
-  fun clearAll()
-}
-
 @Database(
   entities = [
     CloudTrackEntity::class,
     FavoriteTrackEntity::class,
-    PlayHistoryEntity::class,
-    PlaylistItemEntity::class
+    PlayHistoryEntity::class
   ],
-  version = 4,
+  version = 5,
   exportSchema = false
 )
 abstract class CarMusicDatabase : RoomDatabase() {
   abstract fun cloudTrackDao(): CloudTrackDao
   abstract fun favoriteTrackDao(): FavoriteTrackDao
   abstract fun playHistoryDao(): PlayHistoryDao
-  abstract fun playlistItemDao(): PlaylistItemDao
 
   companion object {
     private const val DB_NAME = "sonpick_car_music.db"
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS playlist_items")
+      }
+    }
 
     @Volatile
     private var instance: CarMusicDatabase? = null
@@ -351,8 +313,8 @@ abstract class CarMusicDatabase : RoomDatabase() {
           CarMusicDatabase::class.java,
           DB_NAME
         )
-          .allowMainThreadQueries()
-          .fallbackToDestructiveMigration(true)
+          .addMigrations(MIGRATION_4_5)
+          .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
           .fallbackToDestructiveMigrationOnDowngrade(true)
           .build()
           .also { instance = it }

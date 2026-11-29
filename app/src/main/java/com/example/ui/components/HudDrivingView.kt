@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -61,7 +62,7 @@ fun HudDrivingView(
   Row(
     modifier = modifier
       .fillMaxSize()
-      .background(Color(0xFF06080E))
+      .background(CarBg)
       .padding(20.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
@@ -167,7 +168,7 @@ fun HudDrivingView(
         Box(
           modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF0F172A))
+            .background(CarSurface)
             .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
           Text(
@@ -243,8 +244,8 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-            contentDescription = "Play/Pause",
-            tint = Color(0xFF05121A),
+            contentDescription = if (isPlaying) "暂停" else "播放",
+            tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(46.dp)
           )
         }

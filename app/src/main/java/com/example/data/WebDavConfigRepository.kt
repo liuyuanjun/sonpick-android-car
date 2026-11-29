@@ -18,6 +18,12 @@ class WebDavConfigRepository(context: Context) {
     appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val cipher: CredentialCipher = CredentialCipher(appContext)
 
+  private val cacheLock = Any()
+  @Volatile
+  private var cachedRawJson: String? = null
+  @Volatile
+  private var cachedConfigs: List<WebDavConfig>? = null
+
   init {
     // Purge any legacy placeholder mock servers ("家用群晖", "Alist") from prior versions
     purgeMockDefaultServers()
@@ -40,7 +46,7 @@ class WebDavConfigRepository(context: Context) {
       }
       if (needsMigration) {
         val configs = getAllConfigs()
-        prefs.edit().putString(KEY_SERVERS_JSON, serializeList(configs)).apply()
+        persistConfigs(configs)
       }
     } catch (_: Throwable) {}
   }
@@ -53,27 +59,50 @@ class WebDavConfigRepository(context: Context) {
         it.name.contains("家用群晖") || it.name.contains("Alist 云盘音乐库")
     }
     if (purged.size != existing.size) {
-      prefs.edit().putString(KEY_SERVERS_JSON, serializeList(purged)).apply()
+      persistConfigs(purged)
     }
   }
 
   fun clearAllConfigs() {
-    prefs.edit().remove(KEY_SERVERS_JSON).remove(KEY_ACTIVE_CONFIG_ID).apply()
+    synchronized(cacheLock) {
+      cachedRawJson = null
+      cachedConfigs = emptyList()
+      prefs.edit().remove(KEY_SERVERS_JSON).remove(KEY_ACTIVE_CONFIG_ID).apply()
+    }
   }
 
   fun getAllConfigs(): List<WebDavConfig> {
-    val jsonStr = prefs.getString(KEY_SERVERS_JSON, null) ?: return emptyList()
-    val list = mutableListOf<WebDavConfig>()
-    try {
-      val jsonArray = JSONArray(jsonStr)
-      for (i in 0 until jsonArray.length()) {
-        val obj = jsonArray.getJSONObject(i)
-        list.add(fromJsonObject(obj))
+    val jsonStr = prefs.getString(KEY_SERVERS_JSON, null)
+    if (jsonStr == null) {
+      synchronized(cacheLock) {
+        cachedRawJson = null
+        cachedConfigs = emptyList()
       }
-    } catch (e: Exception) {
-      e.printStackTrace()
+      return emptyList()
     }
-    return list
+    // Fast path: return cached decrypted list when raw JSON has not changed
+    if (jsonStr == cachedRawJson) {
+      cachedConfigs?.let { return it }
+    }
+    synchronized(cacheLock) {
+      if (jsonStr == cachedRawJson) {
+        cachedConfigs?.let { return it }
+      }
+      val list = mutableListOf<WebDavConfig>()
+      try {
+        val jsonArray = JSONArray(jsonStr)
+        for (i in 0 until jsonArray.length()) {
+          val obj = jsonArray.getJSONObject(i)
+          list.add(fromJsonObject(obj))
+        }
+      } catch (e: Exception) {
+        e.printStackTrace()
+      }
+      val immutable = list.toList()
+      cachedRawJson = jsonStr
+      cachedConfigs = immutable
+      return immutable
+    }
   }
 
   fun getConfigById(id: String): WebDavConfig? {
@@ -90,67 +119,127 @@ class WebDavConfigRepository(context: Context) {
     return configs.firstOrNull { it.isDefault } ?: configs.firstOrNull()
   }
 
-  fun setActiveConfig(id: String) {
-    val configs = getAllConfigs().map {
-      it.copy(isDefault = (it.id == id))
+  /**
+   * Finds the best matching WebDAV server config for a given remote URL.
+   * Prefers longest base URL prefix match, then same-host match, then active config fallback.
+   */
+  fun findBestConfigForUrl(targetUrl: String, fallbackToActive: Boolean = false): WebDavConfig? {
+    if (targetUrl.isBlank()) return if (fallbackToActive) getActiveConfig() else null
+    val configs = getAllConfigs()
+    if (configs.isEmpty()) return null
+
+    val prefixMatch = configs
+      .filter { cfg ->
+        val base = cfg.url.trim().trimEnd('/')
+        base.isNotEmpty() && targetUrl.startsWith(base, ignoreCase = true)
+      }
+      .maxByOrNull { it.url.trim().trimEnd('/').length }
+    if (prefixMatch != null) return prefixMatch
+
+    val targetHost = extractHost(targetUrl)
+    if (targetHost.isNotEmpty()) {
+      val active = getActiveConfig()
+      if (active != null && extractHost(active.url).equals(targetHost, ignoreCase = true)) {
+        return active
+      }
+      val hostMatch = configs.firstOrNull { extractHost(it.url).equals(targetHost, ignoreCase = true) }
+      if (hostMatch != null) return hostMatch
     }
-    prefs.edit()
-      .putString(KEY_ACTIVE_CONFIG_ID, id)
-      .putString(KEY_SERVERS_JSON, serializeList(configs))
-      .apply()
+    return if (fallbackToActive) getActiveConfig() else null
+  }
+
+  private fun extractHost(url: String): String {
+    return url.substringAfter("://", "").substringBefore("/").substringBefore(":").trim()
+  }
+
+  fun setActiveConfig(id: String) {
+    synchronized(cacheLock) {
+      val configs = getAllConfigs().map {
+        it.copy(isDefault = (it.id == id))
+      }
+      val serialized = serializeList(configs)
+      cachedRawJson = serialized
+      cachedConfigs = configs
+      prefs.edit()
+        .putString(KEY_ACTIVE_CONFIG_ID, id)
+        .putString(KEY_SERVERS_JSON, serialized)
+        .apply()
+    }
   }
 
   fun saveConfig(config: WebDavConfig) {
-    val current = getAllConfigs().toMutableList()
-    val existingIndex = current.indexOfFirst { it.id == config.id }
-    if (existingIndex >= 0) {
-      current[existingIndex] = config
-    } else {
-      current.add(0, config)
-    }
+    synchronized(cacheLock) {
+      val current = getAllConfigs().toMutableList()
+      val existingIndex = current.indexOfFirst { it.id == config.id }
+      if (existingIndex >= 0) {
+        current[existingIndex] = config
+      } else {
+        current.add(0, config)
+      }
 
-    // If marked default or only item, ensure activeConfigId points to it
-    val shouldBeActive = config.isDefault || current.size == 1
-    val updated = if (config.isDefault) {
-      current.map { if (it.id == config.id) it.copy(isDefault = true) else it.copy(isDefault = false) }
-    } else {
-      current
-    }
+      // If marked default or only item, ensure activeConfigId points to it
+      val shouldBeActive = config.isDefault || current.size == 1
+      val updated = if (config.isDefault) {
+        current.map { if (it.id == config.id) it.copy(isDefault = true) else it.copy(isDefault = false) }
+      } else {
+        current.toList()
+      }
 
-    val editor = prefs.edit()
-      .putString(KEY_SERVERS_JSON, serializeList(updated))
+      val serialized = serializeList(updated)
+      cachedRawJson = serialized
+      cachedConfigs = updated
 
-    if (shouldBeActive) {
-      editor.putString(KEY_ACTIVE_CONFIG_ID, config.id)
+      val editor = prefs.edit()
+        .putString(KEY_SERVERS_JSON, serialized)
+
+      if (shouldBeActive) {
+        editor.putString(KEY_ACTIVE_CONFIG_ID, config.id)
+      }
+      editor.apply()
     }
-    editor.apply()
   }
 
   fun deleteConfig(id: String) {
-    val current = getAllConfigs().filterNot { it.id == id }
-    val activeId = prefs.getString(KEY_ACTIVE_CONFIG_ID, null)
-    val editor = prefs.edit().putString(KEY_SERVERS_JSON, serializeList(current))
-    if (activeId == id) {
-      val nextActive = current.firstOrNull()?.id
-      editor.putString(KEY_ACTIVE_CONFIG_ID, nextActive)
+    synchronized(cacheLock) {
+      val current = getAllConfigs().filterNot { it.id == id }
+      val activeId = prefs.getString(KEY_ACTIVE_CONFIG_ID, null)
+      val serialized = serializeList(current)
+      cachedRawJson = serialized
+      cachedConfigs = current
+      val editor = prefs.edit().putString(KEY_SERVERS_JSON, serialized)
+      if (activeId == id) {
+        val nextActive = current.firstOrNull()?.id
+        editor.putString(KEY_ACTIVE_CONFIG_ID, nextActive)
+      }
+      editor.apply()
     }
-    editor.apply()
   }
 
   fun updateTestResult(id: String, latencyMs: Int, status: String, success: Boolean) {
-    val current = getAllConfigs().map {
-      if (it.id == id) {
-        it.copy(
-          lastTestedLatencyMs = latencyMs,
-          lastTestedStatus = status,
-          lastTestedSuccess = success,
-          lastConnectedTime = if (success) System.currentTimeMillis() else it.lastConnectedTime
-        )
-      } else {
-        it
+    synchronized(cacheLock) {
+      val current = getAllConfigs().map {
+        if (it.id == id) {
+          it.copy(
+            lastTestedLatencyMs = latencyMs,
+            lastTestedStatus = status,
+            lastTestedSuccess = success,
+            lastConnectedTime = if (success) System.currentTimeMillis() else it.lastConnectedTime
+          )
+        } else {
+          it
+        }
       }
+      persistConfigs(current)
     }
-    prefs.edit().putString(KEY_SERVERS_JSON, serializeList(current)).apply()
+  }
+
+  private fun persistConfigs(configs: List<WebDavConfig>) {
+    synchronized(cacheLock) {
+      val serialized = serializeList(configs)
+      cachedRawJson = serialized
+      cachedConfigs = configs
+      prefs.edit().putString(KEY_SERVERS_JSON, serialized).apply()
+    }
   }
 
   private fun serializeList(list: List<WebDavConfig>): String {

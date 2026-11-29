@@ -38,23 +38,15 @@ data class WebDavDirectoryResult(
  */
 object WebDavDirectoryService {
 
-  val AUDIO_EXTENSIONS = setOf(
-    "mp3", "flac", "wav", "ape", "m4a", "aac", "ogg", "dsd", "dff", "alac", "wma", "opus", "aiff"
-  )
+  val AUDIO_EXTENSIONS: Set<String> get() = WebDavEngine.AUDIO_EXTENSIONS
 
-  val VIDEO_EXTENSIONS = setOf(
-    "mp4", "mkv", "avi", "rmvb", "mov", "ts", "flv", "wmv", "webm", "m4v"
-  )
+  val VIDEO_EXTENSIONS: Set<String> get() = WebDavEngine.VIDEO_EXTENSIONS
 
   private val okHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-      .trustSelfSignedCertificates()
+    com.example.CarApplication.sharedHttpClient.newBuilder()
       .connectTimeout(8, TimeUnit.SECONDS)
       .readTimeout(10, TimeUnit.SECONDS)
       .writeTimeout(8, TimeUnit.SECONDS)
-      .followRedirects(true)
-      .followSslRedirects(true)
-      .retryOnConnectionFailure(true)
       .build()
   }
 

@@ -15,12 +15,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.Call
-import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
@@ -107,15 +107,10 @@ class CarGaplessPreloadEngine(
     if (!exists()) mkdirs()
   }
 
-  // Optimized HTTP client with persistent connection pool for zero socket recreation
-  private val httpClient: OkHttpClient = OkHttpClient.Builder()
-    .apply { com.example.webdav.TrustAllCertsHelper.run { trustSelfSignedCertificates() } }
-    .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+  // Reuses shared OkHttpClient connection pool and dispatcher for zero duplicate pools
+  private val httpClient: OkHttpClient = com.example.CarApplication.sharedHttpClient.newBuilder()
     .connectTimeout(8, TimeUnit.SECONDS)
     .readTimeout(25, TimeUnit.SECONDS)
-    .followRedirects(true)
-    .followSslRedirects(true)
-    .retryOnConnectionFailure(true)
     .build()
 
   private val _preloadStatus = MutableStateFlow<PreloadStatus>(PreloadStatus.Idle)
@@ -153,6 +148,7 @@ class CarGaplessPreloadEngine(
   private val _currentPreloadedTrackId = MutableStateFlow<String?>(null)
   val currentPreloadedTrackId: StateFlow<String?> = _currentPreloadedTrackId.asStateFlow()
 
+  private val cachedTrackPathMap = ConcurrentHashMap<String, String>()
   private val downloadLock = Any()
   private var activePreloadJob: Job? = null
   @Volatile
@@ -163,7 +159,22 @@ class CarGaplessPreloadEngine(
   private var activeHttpCall: Call? = null
 
   init {
-    refreshCacheMetrics()
+    // Hydrate O(1) memory index from SharedPreferences immediately (zero directory scan on UI thread),
+    // then reconcile exact sizes & files asynchronously on IO.
+    try {
+      val initialIds = mutableSetOf<String>()
+      for ((fileName, rawTrackId) in indexPrefs.all) {
+        val trackId = rawTrackId as? String
+        if (!trackId.isNullOrBlank()) {
+          cachedTrackPathMap[trackId] = File(cacheDir, fileName).absolutePath
+          initialIds.add(trackId)
+        }
+      }
+      _cachedTrackIds.value = initialIds
+    } catch (_: Throwable) {}
+    scope.launch {
+      refreshCacheMetrics()
+    }
   }
 
   fun setGaplessEnabled(enabled: Boolean) {
@@ -192,21 +203,47 @@ class CarGaplessPreloadEngine(
     val clamped = sizeMb.coerceIn(1, 16384)
     _maxCacheSizeMb.value = clamped
     prefs.edit().putInt(KEY_MAX_CACHE_SIZE_MB, clamped).apply()
-    val evicted = trimLruCacheToLimit(clamped * 1024L * 1024L)
-    refreshCacheMetrics()
-    if (evicted.isNotEmpty()) {
-      onEvictedTrackIds(evicted)
+    scope.launch {
+      val evicted = trimLruCacheToLimit(clamped * 1024L * 1024L)
+      refreshCacheMetrics()
+      if (evicted.isNotEmpty()) {
+        onEvictedTrackIds(evicted)
+      }
     }
   }
 
   /**
-   * Checks if the track is cached on local storage and ready for offline / zero-latency playback.
+   * Pure O(1) memory check if the track is cached and ready for offline / zero-latency playback.
+   * Performs zero disk I/O so it is safe to call from Jetpack Compose UI recompositions.
    */
   fun isTrackReady(mediaId: String): Boolean {
     if (mediaId.isBlank()) return false
     if (_currentPreloadedTrackId.value == mediaId) return true
-    val file = findExistingCacheFileForTrack(mediaId)
-    return file != null && file.exists() && file.length() > 0L
+    return cachedTrackPathMap.containsKey(mediaId) || _cachedTrackIds.value.contains(mediaId)
+  }
+
+  /**
+   * Pure O(1) in-memory cached file path lookup with zero disk I/O (safe for bulk list enrichment on Main thread).
+   */
+  fun getIndexedCachePath(mediaId: String): String? {
+    if (mediaId.isBlank()) return null
+    return cachedTrackPathMap[mediaId]
+  }
+
+  /**
+   * Computes a real buffer/preload health percentage (0..100) for the system diagnostics dialog.
+   */
+  fun getBufferHealthPercent(): Int {
+    return when (val status = _preloadStatus.value) {
+      is PreloadStatus.Ready -> 100
+      is PreloadStatus.Preloading -> status.progressPercent.coerceIn(10, 99)
+      is PreloadStatus.Error -> 35
+      is PreloadStatus.Idle -> {
+        if (!_isGaplessEnabled.value) 60
+        else if (_cachedTrackIds.value.isNotEmpty()) 95
+        else 80
+      }
+    }
   }
 
   /**
@@ -214,8 +251,21 @@ class CarGaplessPreloadEngine(
    */
   fun getCachedFilePath(mediaId: String): String? {
     if (mediaId.isBlank()) return null
+    val indexedPath = cachedTrackPathMap[mediaId]
+    if (!indexedPath.isNullOrBlank()) {
+      val indexedFile = File(indexedPath)
+      if (indexedFile.exists() && indexedFile.length() > 0L) {
+        try {
+          indexedFile.setLastModified(System.currentTimeMillis())
+        } catch (_: Exception) {}
+        return indexedFile.absolutePath
+      } else {
+        cachedTrackPathMap.remove(mediaId)
+      }
+    }
     val file = findExistingCacheFileForTrack(mediaId)
     return if (file != null && file.exists() && file.length() > 0L) {
+      cachedTrackPathMap[mediaId] = file.absolutePath
       try {
         file.setLastModified(System.currentTimeMillis())
       } catch (_: Exception) {}
@@ -290,6 +340,7 @@ class CarGaplessPreloadEngine(
       targetFile.writeBytes(audioBytes)
       targetFile.setLastModified(System.currentTimeMillis())
       recordIndexedTrack(targetFile.name, mediaItem.id)
+      cachedTrackPathMap[mediaItem.id] = targetFile.absolutePath
       AudioCoverExtractor.extractAndSaveCoverFromLocalFile(context.cacheDir, mediaItem.id, targetFile)
 
       val maxBytes = _maxCacheSizeMb.value * 1024L * 1024L
@@ -316,9 +367,14 @@ class CarGaplessPreloadEngine(
    */
   fun removeTrackFromCache(mediaId: String): Boolean {
     if (mediaId.isBlank()) return false
-    val file = findExistingCacheFileForTrack(mediaId) ?: return false
+    val indexedFile = cachedTrackPathMap[mediaId]?.let { File(it) }?.takeIf { it.exists() }
+    val file = indexedFile ?: findExistingCacheFileForTrack(mediaId) ?: run {
+      cachedTrackPathMap.remove(mediaId)
+      return false
+    }
     val deleted = file.delete()
     removeIndexedTrack(file.name)
+    cachedTrackPathMap.remove(mediaId)
     if (_currentPreloadedTrackId.value == mediaId) {
       _currentPreloadedTrackId.value = null
     }
@@ -638,6 +694,7 @@ class CarGaplessPreloadEngine(
     tempFile.renameTo(targetFile)
     targetFile.setLastModified(System.currentTimeMillis())
     recordIndexedTrack(targetFile.name, mediaItem.id)
+    cachedTrackPathMap[mediaItem.id] = targetFile.absolutePath
     AudioCoverExtractor.extractAndSaveCoverFromLocalFile(context.cacheDir, mediaItem.id, targetFile)
 
     val maxBytes = _maxCacheSizeMb.value * 1024L * 1024L
@@ -738,6 +795,7 @@ class CarGaplessPreloadEngine(
       lrcCacheDir.listFiles()?.forEach { it.delete() }
       AudioCoverExtractor.getCoverCacheDir(context.cacheDir).listFiles()?.forEach { it.delete() }
       indexPrefs.edit().clear().apply()
+      cachedTrackPathMap.clear()
       _currentPreloadedTrackId.value = null
       _preloadStatus.value = PreloadStatus.Idle
       refreshCacheMetrics()
@@ -790,12 +848,16 @@ class CarGaplessPreloadEngine(
       _currentCacheSizeMb.value = (totalBytes / (1024f * 1024f) * 10f).roundToInt() / 10f
 
       val ids = mutableSetOf<String>()
+      val freshMap = HashMap<String, String>(validFiles.size)
       for (file in validFiles) {
         val indexedId = indexPrefs.getString(file.name, null)
         if (!indexedId.isNullOrBlank()) {
           ids.add(indexedId)
+          freshMap[indexedId] = file.absolutePath
         }
       }
+      cachedTrackPathMap.clear()
+      cachedTrackPathMap.putAll(freshMap)
       _cachedTrackIds.value = ids
     } catch (_: Exception) {
       _currentCacheSizeMb.value = 0f

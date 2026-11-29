@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -25,7 +26,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,7 +49,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.CarSystemHealth
 import com.example.ui.theme.CarBg
 import com.example.ui.theme.CarRed
 import com.example.ui.theme.CarSurface
@@ -71,7 +71,7 @@ import java.util.Locale
  *    and using a Left Rail frees up +64px vertical space for the vinyl disc and scrolling lyrics.
  * 2. Fitts's Law: For left-hand drive vehicles, the left edge of the center console
  *    is closest to the driver's hand (35-45cm reach), enabling zero-reach blind operation.
- * 3. Centralized Operations: Non-playback operations (Playlist, WebDAV, EQ, Theme, Health)
+ * 3. Centralized Operations: Non-playback operations (Playlist, WebDAV, EQ, Theme, Health, HUD)
  *    are logically consolidated in this single ergonomic touch strip.
  * 4. Optical Alignment: Strips Android default font padding on compact rail labels so icons
  *    have generous top breathing room inside the pill and sit tightly paired with their labels.
@@ -80,7 +80,6 @@ import java.util.Locale
 fun CarSideNavBar(
   currentViewMode: ViewMode,
   isReverseMuted: Boolean,
-  carHealth: CarSystemHealth,
   isPlaylistOpen: Boolean,
   isMusicLibraryOpen: Boolean = false,
   isSleepTimerActive: Boolean = false,
@@ -209,7 +208,7 @@ fun CarSideNavBar(
 
       // 3. Playlist Drawer Toggle
       NavRailItem(
-        icon = Icons.Default.QueueMusic,
+        icon = Icons.AutoMirrored.Filled.QueueMusic,
         label = "播放列表",
         isActive = isPlaylistOpen,
         activeColor = themePrimary,
@@ -217,7 +216,17 @@ fun CarSideNavBar(
         testTag = "nav_item_playlist"
       )
 
-      // 3. WebDAV Cloud Music Storage
+      // 4. HUD Driving Mode
+      NavRailItem(
+        icon = Icons.Default.Speed,
+        label = "HUD驾驶",
+        isActive = currentViewMode == ViewMode.HUD_DRIVING && !isPlaylistOpen && !isMusicLibraryOpen,
+        activeColor = themePrimary,
+        onClick = { onViewModeChange(ViewMode.HUD_DRIVING) },
+        testTag = "nav_item_hud"
+      )
+
+      // 5. WebDAV Cloud Music Storage
       NavRailItem(
         icon = Icons.Default.Cloud,
         label = "私有云",
@@ -227,7 +236,7 @@ fun CarSideNavBar(
         testTag = "nav_item_webdav"
       )
 
-      // 4. Sound Equalizer
+      // 6. Sound Equalizer
       NavRailItem(
         icon = Icons.Default.Equalizer,
         label = "车载音效",
@@ -237,7 +246,7 @@ fun CarSideNavBar(
         testTag = "nav_item_eq"
       )
 
-      // 5. Cabin Atmosphere Theme
+      // 7. Cabin Atmosphere Theme
       NavRailItem(
         icon = Icons.Default.Palette,
         label = "座舱主题",
@@ -247,7 +256,7 @@ fun CarSideNavBar(
         testTag = "nav_item_theme"
       )
 
-      // 6. System Health & Performance
+      // 8. System Health & Performance
       NavRailItem(
         icon = Icons.Default.DirectionsCar,
         label = "性能监控",
@@ -257,7 +266,7 @@ fun CarSideNavBar(
         testTag = "nav_item_health"
       )
 
-      // 7. 睡眠定时
+      // 9. 睡眠定时
       NavRailItem(
         icon = Icons.Default.Bedtime,
         label = if (isSleepTimerActive) "${sleepTimerMinutes}分" else "睡眠定时",

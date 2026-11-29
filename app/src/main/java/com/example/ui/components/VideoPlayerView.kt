@@ -1,12 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,30 +28,34 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.lyric.LrcParser
 import com.example.model.MediaItem
 import com.example.ui.theme.CarAmber
+import com.example.ui.theme.CarBg
 import com.example.ui.theme.CarBorder
 import com.example.ui.theme.CarCyan
 import com.example.ui.theme.CarGreen
-import com.example.ui.theme.CarRed
 import com.example.ui.theme.CarSurface
 import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
@@ -68,22 +69,18 @@ fun VideoPlayerView(
   currentPositionSec: Float,
   onPlayPauseToggle: () -> Unit,
   onSeekRelative: (Float) -> Unit,
+  onSurfaceChanged: (SurfaceHolder?) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   var aspectMode by remember { mutableStateOf("16:9") }
   var showSubtitle by remember { mutableStateOf(true) }
+  val latestOnSurfaceChanged by rememberUpdatedState(onSurfaceChanged)
 
-  // Animated perspective road simulation for video canvas
-  val infiniteTransition = rememberInfiniteTransition(label = "video_road")
-  val roadOffset by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(800, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart
-    ),
-    label = "road_offset"
-  )
+  DisposableEffect(Unit) {
+    onDispose {
+      latestOnSurfaceChanged(null)
+    }
+  }
 
   Column(
     modifier = modifier
@@ -101,10 +98,13 @@ fun VideoPlayerView(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f)
+      ) {
         Icon(
           imageVector = Icons.Default.Hd,
-          contentDescription = "HD Video",
+          contentDescription = "高清视频",
           tint = CarCyan,
           modifier = Modifier.size(20.dp)
         )
@@ -118,16 +118,16 @@ fun VideoPlayerView(
         )
       }
 
-      // Hard decoding pill
+      // Real media format & spec badge
       Box(
         modifier = Modifier
           .clip(RoundedCornerShape(4.dp))
-          .background(Color(0xFF0D251C))
+          .background(CarGreen.copy(alpha = 0.14f))
           .border(0.8.dp, CarGreen, RoundedCornerShape(4.dp))
           .padding(horizontal = 6.dp, vertical = 2.dp)
       ) {
         Text(
-          text = "硬件解码加速开启 (60 FPS)",
+          text = "${mediaItem.format} • ${mediaItem.audioSpecs}",
           fontSize = 10.sp,
           fontWeight = FontWeight.Bold,
           color = CarGreen
@@ -137,82 +137,97 @@ fun VideoPlayerView(
 
     Spacer(modifier = Modifier.height(6.dp))
 
-    // Main Video Canvas with animated cockpit / driving camera perspective
-    val laneMarkingColor = CarAmber
+    // Main Video Rendering Surface (Real Android SurfaceView bound to MediaPlayer)
     Box(
       modifier = Modifier
         .weight(1f)
         .fillMaxWidth()
         .clip(RoundedCornerShape(8.dp))
-        .background(Color(0xFF080B10))
+        .background(CarBg)
         .border(1.dp, CarBorder, RoundedCornerShape(8.dp)),
       contentAlignment = Alignment.Center
     ) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val horizonY = h * 0.45f
+      val surfaceModifier = when (aspectMode) {
+        "16:9" -> Modifier
+          .fillMaxWidth()
+          .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+        "4:3" -> Modifier
+          .fillMaxWidth()
+          .aspectRatio(4f / 3f, matchHeightConstraintsFirst = true)
+        else -> Modifier.fillMaxSize()
+      }
 
-        // Sky gradient
-        drawRect(
-          brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF0F172A), Color(0xFF1E293B)),
-            startY = 0f,
-            endY = horizonY
-          ),
-          topLeft = Offset.Zero,
-          size = androidx.compose.ui.geometry.Size(w, horizonY)
-        )
+      AndroidView(
+        factory = { context ->
+          SurfaceView(context).apply {
+            holder.addCallback(object : SurfaceHolder.Callback {
+              override fun surfaceCreated(holder: SurfaceHolder) {
+                latestOnSurfaceChanged(holder)
+              }
 
-        // Road gradient
-        drawRect(
-          brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFF1E293B), Color(0xFF090D16)),
-            startY = horizonY,
-            endY = h
-          ),
-          topLeft = Offset(0f, horizonY),
-          size = androidx.compose.ui.geometry.Size(w, h - horizonY)
-        )
+              override fun surfaceChanged(
+                holder: SurfaceHolder,
+                format: Int,
+                width: Int,
+                height: Int
+              ) {
+                latestOnSurfaceChanged(holder)
+              }
 
-        // Perspective road edges
-        val roadTopLeft = Offset(w * 0.42f, horizonY)
-        val roadTopRight = Offset(w * 0.58f, horizonY)
-        val roadBottomLeft = Offset(w * 0.05f, h)
-        val roadBottomRight = Offset(w * 0.95f, h)
-
-        drawLine(Color(0xFF475569), roadTopLeft, roadBottomLeft, strokeWidth = 3f)
-        drawLine(Color(0xFF475569), roadTopRight, roadBottomRight, strokeWidth = 3f)
-
-        // Animated dashed center lane marking
-        if (isPlaying) {
-          for (i in 0..5) {
-            val progress = ((i / 5f) + roadOffset * 0.2f) % 1f
-            val y = horizonY + (h - horizonY) * progress
-            val x = w * 0.5f
-            val dashLength = 12f * (progress * 2.5f + 0.5f)
-            val dashWidth = 3f * (progress * 2f + 0.8f)
-
-            drawLine(
-              color = laneMarkingColor,
-              start = Offset(x, y),
-              end = Offset(x, (y + dashLength).coerceAtMost(h)),
-              strokeWidth = dashWidth
-            )
+              override fun surfaceDestroyed(holder: SurfaceHolder) {
+                latestOnSurfaceChanged(null)
+              }
+            })
           }
+        },
+        modifier = surfaceModifier.testTag("video_surface_view")
+      )
+
+      // Informative audio-only placeholder when user opens Video stage while playing an audio file
+      if (!mediaItem.isVideo) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+          modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(CarSurface.copy(alpha = 0.85f))
+            .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.VideocamOff,
+            contentDescription = null,
+            tint = CarTextSecondary,
+            modifier = Modifier.size(32.dp)
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = "当前播放的是纯音频曲目",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarTextPrimary
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = "请从播放列表或私有云选择 MP4 / MKV 视频文件进行硬件解码播放",
+            fontSize = 11.sp,
+            color = CarTextSecondary
+          )
         }
       }
 
       // Live Subtitle Overlay
       if (showSubtitle && mediaItem.lyrics.isNotEmpty()) {
-        val currentSub = mediaItem.lyrics.indexOfLast { currentPositionSec >= it.timeSec }
-          .takeIf { it >= 0 }?.let { mediaItem.lyrics[it] }
+        val currentSub = remember(mediaItem.lyrics, currentPositionSec) {
+          val idx = LrcParser.findActiveIndex(mediaItem.lyrics, currentPositionSec)
+          mediaItem.lyrics.getOrNull(idx)
+        }
 
         if (currentSub != null) {
           Box(
             modifier = Modifier
               .align(Alignment.BottomCenter)
-              .padding(bottom = 54.dp)
+              .padding(bottom = 64.dp)
               .clip(RoundedCornerShape(6.dp))
               .background(Color.Black.copy(alpha = 0.75f))
               .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -250,7 +265,7 @@ fun VideoPlayerView(
           // -10s
           Box(
             modifier = Modifier
-              .size(38.dp)
+              .size(48.dp)
               .clip(CircleShape)
               .background(CarSurfaceVariant)
               .clickable { onSeekRelative(-10f) }
@@ -259,9 +274,9 @@ fun VideoPlayerView(
           ) {
             Icon(
               imageVector = Icons.Default.Replay10,
-              contentDescription = "Rewind 10s",
+              contentDescription = "后退 10 秒",
               tint = CarCyan,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(22.dp)
             )
           }
 
@@ -270,7 +285,7 @@ fun VideoPlayerView(
           // Play/Pause
           Box(
             modifier = Modifier
-              .size(44.dp)
+              .size(48.dp)
               .clip(CircleShape)
               .background(CarCyan)
               .clickable { onPlayPauseToggle() }
@@ -279,8 +294,8 @@ fun VideoPlayerView(
           ) {
             Icon(
               imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-              contentDescription = "Play/Pause",
-              tint = Color(0xFF07141C),
+              contentDescription = if (isPlaying) "暂停" else "播放",
+              tint = MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.size(26.dp)
             )
           }
@@ -290,7 +305,7 @@ fun VideoPlayerView(
           // +10s
           Box(
             modifier = Modifier
-              .size(38.dp)
+              .size(48.dp)
               .clip(CircleShape)
               .background(CarSurfaceVariant)
               .clickable { onSeekRelative(10f) }
@@ -299,9 +314,9 @@ fun VideoPlayerView(
           ) {
             Icon(
               imageVector = Icons.Default.Forward10,
-              contentDescription = "Forward 10s",
+              contentDescription = "前进 10 秒",
               tint = CarCyan,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(22.dp)
             )
           }
         }
@@ -310,18 +325,20 @@ fun VideoPlayerView(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(4.dp))
+              .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+              .clip(RoundedCornerShape(6.dp))
               .background(if (showSubtitle) CarCyan.copy(alpha = 0.2f) else CarSurface)
-              .border(0.8.dp, if (showSubtitle) CarCyan else CarBorder, RoundedCornerShape(4.dp))
+              .border(0.8.dp, if (showSubtitle) CarCyan else CarBorder, RoundedCornerShape(6.dp))
               .clickable { showSubtitle = !showSubtitle }
-              .padding(horizontal = 8.dp, vertical = 4.dp)
+              .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 imageVector = Icons.Default.Subtitles,
-                contentDescription = null,
+                contentDescription = "切换字幕",
                 tint = if (showSubtitle) CarCyan else CarTextSecondary,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(16.dp)
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text(
@@ -336,9 +353,10 @@ fun VideoPlayerView(
 
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(4.dp))
+              .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+              .clip(RoundedCornerShape(6.dp))
               .background(CarSurface)
-              .border(0.8.dp, CarBorder, RoundedCornerShape(4.dp))
+              .border(0.8.dp, CarBorder, RoundedCornerShape(6.dp))
               .clickable {
                 aspectMode = when (aspectMode) {
                   "16:9" -> "全屏铺满"
@@ -346,14 +364,15 @@ fun VideoPlayerView(
                   else -> "16:9"
                 }
               }
-              .padding(horizontal = 8.dp, vertical = 4.dp)
+              .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 imageVector = Icons.Default.AspectRatio,
-                contentDescription = null,
+                contentDescription = "切换画面比例",
                 tint = CarAmber,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(16.dp)
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text(

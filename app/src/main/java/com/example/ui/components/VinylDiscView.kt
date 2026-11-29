@@ -100,10 +100,19 @@ fun VinylDiscView(
   // Display mode state (persists across recompositions)
   var displayMode by rememberSaveable { mutableStateOf(DiscDisplayMode.VINYL) }
 
-  // Smooth continuous rotation animation for vinyl (disabled in Legacy Lite Mode to save GPU)
-  val spinAngle = if (!isLiteMode && isPlaying && displayMode == DiscDisplayMode.VINYL) {
+  // Smooth continuous rotation via InfiniteTransition (test-clock friendly) + non-snapshot holder to freeze on pause
+  val spinState = remember { VinylSpinState() }
+  val shouldSpin = !isLiteMode && isPlaying && displayMode == DiscDisplayMode.VINYL
+
+  if (spinState.wasSpinning && !shouldSpin) {
+    spinState.baseAngle = (spinState.baseAngle + spinState.lastDelta) % 360f
+    spinState.lastDelta = 0f
+  }
+  spinState.wasSpinning = shouldSpin
+
+  val spinDelta = if (shouldSpin) {
     val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin_infinite")
-    val animatedAngle by infiniteTransition.animateFloat(
+    val animatedDelta by infiniteTransition.animateFloat(
       initialValue = 0f,
       targetValue = 360f,
       animationSpec = infiniteRepeatable(
@@ -112,7 +121,13 @@ fun VinylDiscView(
       ),
       label = "spin_angle_degrees"
     )
-    animatedAngle
+    spinState.lastDelta = animatedDelta
+    animatedDelta
+  } else {
+    0f
+  }
+  val spinAngle = if (!isLiteMode && displayMode == DiscDisplayMode.VINYL) {
+    (spinState.baseAngle + spinDelta) % 360f
   } else {
     0f
   }
@@ -221,8 +236,7 @@ fun VinylDiscView(
                       style = Stroke(width = 1.1f)
                     )
 
-                    val outerBandGrooves = listOf(0.92f, 0.89f, 0.86f, 0.83f, 0.805f)
-                    outerBandGrooves.forEach { ratio ->
+                    OUTER_BAND_GROOVES.forEach { ratio ->
                       drawCircle(
                         color = Color.White.copy(alpha = 0.055f),
                         radius = baseRadius * ratio,
@@ -244,8 +258,7 @@ fun VinylDiscView(
                       style = Stroke(width = 2.2f)
                     )
 
-                    val innerBandGrooves = listOf(0.745f, 0.72f, 0.695f, 0.67f, 0.645f)
-                    innerBandGrooves.forEach { ratio ->
+                    INNER_BAND_GROOVES.forEach { ratio ->
                       drawCircle(
                         color = Color.White.copy(alpha = 0.050f),
                         radius = baseRadius * ratio,
@@ -675,6 +688,15 @@ fun VinylDiscView(
     }
   }
 }
+
+private class VinylSpinState(
+  var baseAngle: Float = 0f,
+  var lastDelta: Float = 0f,
+  var wasSpinning: Boolean = false
+)
+
+private val OUTER_BAND_GROOVES = floatArrayOf(0.92f, 0.89f, 0.86f, 0.83f, 0.805f)
+private val INNER_BAND_GROOVES = floatArrayOf(0.745f, 0.72f, 0.695f, 0.67f, 0.645f)
 
 fun resolveCoilCoverModel(coverUrl: String?): Any? {
   val trimmed = coverUrl?.trim()

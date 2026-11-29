@@ -10,12 +10,14 @@ import com.example.model.MediaSource
 import com.example.webdav.WebDavDirectoryResult
 import com.example.webdav.WebDavDirectoryService
 import com.example.webdav.WebDavResource
+import android.os.Looper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -365,7 +367,7 @@ class WebDavRecursiveScanner(
       album = pathAlbum
     }
 
-    val trackId = "cloud_${fullUrl.hashCode()}"
+    val trackId = com.example.webdav.WebDavEngine.buildTrackId(fullUrl)
     // Resolve local cached cover first, then fallback to sibling cover art URL
     val coverUrl = com.example.engine.AudioCoverExtractor.getExistingCachedCoverPath(context.cacheDir, trackId)
       ?: resolveSiblingCoverUrl(serverUrl, baseName, siblingImages)
@@ -455,6 +457,19 @@ class WebDavRecursiveScanner(
 
   // --- SQLite Library Storage & 3-Way Diff Reconciliation ---
 
+  private fun <T> runOffMainThread(block: () -> T): T {
+    val isMain = try {
+      Looper.myLooper() != null && Looper.myLooper() == Looper.getMainLooper()
+    } catch (_: Throwable) {
+      false
+    }
+    return if (isMain) {
+      runBlocking(Dispatchers.IO) { block() }
+    } else {
+      block()
+    }
+  }
+
   /**
    * Reconciles `items` against SQLite for `serverId` (Insert new, Update changed, Delete removed).
    */
@@ -464,11 +479,13 @@ class WebDavRecursiveScanner(
     allowDeletions: Boolean = true
   ): CloudSyncDiffResult {
     return try {
-      repository.reconcileServerLibraryBlocking(
-        serverId = serverId,
-        scannedItems = items,
-        allowDeletions = allowDeletions
-      )
+      runOffMainThread {
+        repository.reconcileServerLibraryBlocking(
+          serverId = serverId,
+          scannedItems = items,
+          allowDeletions = allowDeletions
+        )
+      }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to reconcile cloud library in SQLite: ${e.message}")
       CloudSyncDiffResult(finalItems = items, totalCount = items.size)
@@ -479,19 +496,39 @@ class WebDavRecursiveScanner(
     reconcileCachedLibrary(serverId = serverId, items = items, allowDeletions = true)
   }
 
-  fun loadCachedLibrary(serverId: String): List<MediaItem> {
-    return try {
-      val dbTracks = repository.getServerTracksBlocking(serverId)
+  suspend fun loadCachedLibrarySuspend(serverId: String): List<MediaItem> = withContext(Dispatchers.IO) {
+    try {
+      val dbTracks = repository.getServerTracks(serverId)
       if (dbTracks.isNotEmpty()) {
-        return dbTracks
+        return@withContext dbTracks
       }
-      // One-time seamless migration if a legacy JSON cache exists on disk
       val migrated = migrateLegacyJsonCacheIfPresent(serverId)
       if (migrated.isNotEmpty()) {
-        repository.reconcileServerLibraryBlocking(serverId, migrated, allowDeletions = true)
-        return repository.getServerTracksBlocking(serverId)
+        repository.reconcileServerLibrary(serverId, migrated, allowDeletions = true)
+        return@withContext repository.getServerTracks(serverId)
       }
       emptyList()
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to load cached cloud library from SQLite: ${e.message}")
+      emptyList()
+    }
+  }
+
+  fun loadCachedLibrary(serverId: String): List<MediaItem> {
+    return try {
+      runOffMainThread {
+        val dbTracks = repository.getServerTracksBlocking(serverId)
+        if (dbTracks.isNotEmpty()) {
+          return@runOffMainThread dbTracks
+        }
+        // One-time seamless migration if a legacy JSON cache exists on disk
+        val migrated = migrateLegacyJsonCacheIfPresent(serverId)
+        if (migrated.isNotEmpty()) {
+          repository.reconcileServerLibraryBlocking(serverId, migrated, allowDeletions = true)
+          return@runOffMainThread repository.getServerTracksBlocking(serverId)
+        }
+        emptyList()
+      }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to load cached cloud library from SQLite: ${e.message}")
       emptyList()
@@ -524,26 +561,51 @@ class WebDavRecursiveScanner(
 
   fun updateTrackLocalCacheBlocking(trackId: String, localPath: String?, sizeBytes: Long) {
     try {
-      repository.updateTrackLocalCacheBlocking(trackId, localPath, sizeBytes)
+      runOffMainThread {
+        repository.updateTrackLocalCacheBlocking(trackId, localPath, sizeBytes)
+      }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to update track local cache in SQLite: ${e.message}")
     }
   }
 
-  fun clearAllLocalCachePathsBlocking() {
+  suspend fun clearAllLocalCachePaths() {
     try {
-      repository.clearAllLocalCachePathsBlocking()
+      repository.clearAllLocalCachePaths()
     } catch (e: Exception) {
       Log.w(TAG, "Failed to clear local cache paths in SQLite: ${e.message}")
     }
   }
 
-  fun clearCachedLibrary(serverId: String) {
+  fun clearAllLocalCachePathsBlocking() {
     try {
-      repository.deleteServerLibraryBlocking(serverId)
+      runOffMainThread {
+        repository.clearAllLocalCachePathsBlocking()
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to clear local cache paths in SQLite: ${e.message}")
+    }
+  }
+
+  suspend fun clearCachedLibrarySuspend(serverId: String) = withContext(Dispatchers.IO) {
+    try {
+      repository.deleteServerLibrary(serverId)
       val cacheDir = File(context.filesDir, LEGACY_CACHE_DIR_NAME)
       val cacheFile = File(cacheDir, "lib_${serverId.hashCode()}.json")
       if (cacheFile.exists()) cacheFile.delete()
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to clear cached cloud library: ${e.message}")
+    }
+  }
+
+  fun clearCachedLibrary(serverId: String) {
+    try {
+      runOffMainThread {
+        repository.deleteServerLibraryBlocking(serverId)
+        val cacheDir = File(context.filesDir, LEGACY_CACHE_DIR_NAME)
+        val cacheFile = File(cacheDir, "lib_${serverId.hashCode()}.json")
+        if (cacheFile.exists()) cacheFile.delete()
+      }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to clear cached cloud library: ${e.message}")
     }

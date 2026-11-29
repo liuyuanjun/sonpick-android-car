@@ -28,7 +28,7 @@ object LrcParser {
   private val TIME_TAG_PATTERN = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
   private val OFFSET_PATTERN = Pattern.compile("\\[offset:\\s*([+-]?\\d+)\\s*]", Pattern.CASE_INSENSITIVE)
   private val METADATA_TAG_PATTERN = Pattern.compile(
-    "^\\[(ti|ar|al|by|re|ve|length|id|hash|total|offset|kana|qq|sign| trade):.*]$",
+    "^\\[(ti|ar|al|by|re|ve|length|id|hash|total|offset|kana|qq|sign|trade):.*]$",
     Pattern.CASE_INSENSITIVE
   )
   private val TRACK_PREFIX_REGEX = Regex("^[0-9]{1,3}(?:\\s*[.\\-_]|\\s+)\\s*")
@@ -166,14 +166,14 @@ object LrcParser {
     if (cleanedContent.isBlank()) return emptyList()
 
     var offsetMs = 0L
-    val rawEntries = mutableListOf<Pair<Float, String>>()
+    val rawEntriesMs = mutableListOf<Pair<Long, String>>()
     val plainLines = mutableListOf<String>()
 
     cleanedContent.lineSequence().forEach { line ->
       val trimmed = line.trim().trim('\u0000')
       if (trimmed.isEmpty()) return@forEach
 
-      // Check offset tag
+      // Check offset tag (applied globally to all lines after full scan)
       val offsetMatcher = OFFSET_PATTERN.matcher(trimmed)
       if (offsetMatcher.find()) {
         offsetMs = offsetMatcher.group(1)?.toLongOrNull() ?: 0L
@@ -182,7 +182,7 @@ object LrcParser {
 
       // Check time tags
       val matcher = TIME_TAG_PATTERN.matcher(trimmed)
-      val timeStamps = mutableListOf<Float>()
+      val timeStampsMs = mutableListOf<Long>()
       var lastEnd = 0
 
       while (matcher.find()) {
@@ -196,16 +196,15 @@ object LrcParser {
           else -> msStr.take(3).toLong()
         }
 
-        val totalSec = (min * 60000L + sec * 1000L + ms + offsetMs).coerceAtLeast(0L) / 1000f
-        timeStamps.add(totalSec)
+        timeStampsMs.add(min * 60000L + sec * 1000L + ms)
         lastEnd = matcher.end()
       }
 
-      if (timeStamps.isNotEmpty()) {
+      if (timeStampsMs.isNotEmpty()) {
         val text = trimmed.substring(lastEnd).trim()
         if (text.isNotEmpty()) {
-          for (t in timeStamps) {
-            rawEntries.add(t to text)
+          for (tMs in timeStampsMs) {
+            rawEntriesMs.add(tMs to text)
           }
         }
       } else if (!METADATA_TAG_PATTERN.matcher(trimmed).matches()) {
@@ -213,7 +212,7 @@ object LrcParser {
       }
     }
 
-    if (rawEntries.isEmpty()) {
+    if (rawEntriesMs.isEmpty()) {
       if (plainLines.isNotEmpty()) {
         return plainLines.mapIndexed { idx, text ->
           LyricLine(
@@ -226,8 +225,10 @@ object LrcParser {
       return emptyList()
     }
 
-    // Sort by timestamp
-    val sorted = rawEntries.sortedBy { it.first }
+    // Apply global [offset:] and sort by timestamp
+    val sorted = rawEntriesMs
+      .map { (rawMs, text) -> ((rawMs + offsetMs).coerceAtLeast(0L) / 1000f) to text }
+      .sortedBy { it.first }
 
     // Merge translation lines if duplicate timestamps exist
     val result = mutableListOf<LyricLine>()
@@ -265,12 +266,25 @@ object LrcParser {
   fun extractEmbeddedLyricsFromFile(file: File): String? {
     if (!file.exists() || !file.isFile || !file.canRead() || file.length() <= 16L) return null
     return try {
-      val readLen = min(file.length(), 1024 * 1024L).toInt()
-      val buffer = ByteArray(readLen)
+      val fileLen = file.length()
+      val headLen = min(fileLen, 1024 * 1024L).toInt()
+      val headBuffer = ByteArray(headLen)
       RandomAccessFile(file, "r").use { raf ->
-        raf.readFully(buffer)
+        raf.readFully(headBuffer)
+        val fromHead = extractEmbeddedLyricsFromBytes(headBuffer)
+        if (!fromHead.isNullOrBlank()) return fromHead
+
+        // For M4A/MP4 files whose moov/©lyr atom resides at the end of the file, inspect tail 512KB
+        val ext = file.extension.lowercase()
+        if ((ext == "m4a" || ext == "mp4" || ext == "alac") && fileLen > headLen) {
+          val tailLen = min(fileLen - headLen, 512 * 1024L).toInt()
+          val tailBuffer = ByteArray(tailLen)
+          raf.seek(fileLen - tailLen)
+          raf.readFully(tailBuffer)
+          return extractMp4LyrAtom(tailBuffer)
+        }
       }
-      extractEmbeddedLyricsFromBytes(buffer)
+      null
     } catch (_: Throwable) {
       null
     }

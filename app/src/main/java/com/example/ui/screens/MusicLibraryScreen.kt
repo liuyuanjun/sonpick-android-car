@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -410,11 +412,13 @@ private fun LibraryRootHeader(
 
           Box(
             modifier = Modifier
+              .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
               .clip(RoundedCornerShape(10.dp))
               .background(CarSurfaceVariant.copy(alpha = 0.8f))
               .clickable { onClose() }
               .padding(horizontal = 10.dp, vertical = 7.dp)
-              .testTag("close_music_library_btn")
+              .testTag("close_music_library_btn"),
+            contentAlignment = Alignment.Center
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
@@ -533,8 +537,10 @@ private fun LibrarySegmentedTab(
   onClick: () -> Unit,
   testTag: String
 ) {
+  val selectedContentColor = MaterialTheme.colorScheme.onPrimary
   Box(
     modifier = Modifier
+      .defaultMinSize(minHeight = 40.dp)
       .clip(RoundedCornerShape(9.dp))
       .background(if (isSelected) CarCyan else Color.Transparent)
       .clickable { onClick() }
@@ -546,7 +552,7 @@ private fun LibrarySegmentedTab(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = if (isSelected) Color(0xFF04141B) else CarTextSecondary,
+        tint = if (isSelected) selectedContentColor else CarTextSecondary,
         modifier = Modifier.size(15.dp)
       )
       Spacer(modifier = Modifier.width(5.dp))
@@ -554,7 +560,7 @@ private fun LibrarySegmentedTab(
         text = label,
         fontSize = 12.5.sp,
         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-        color = if (isSelected) Color(0xFF04141B) else CarTextPrimary,
+        color = if (isSelected) selectedContentColor else CarTextPrimary,
         maxLines = 1
       )
     }
@@ -569,11 +575,11 @@ private fun LibrarySearchInput(
 ) {
   Row(
     modifier = modifier
-      .height(38.dp)
+      .height(44.dp)
       .clip(RoundedCornerShape(10.dp))
       .background(CarSurfaceVariant.copy(alpha = 0.85f))
       .border(0.8.dp, CarBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-      .padding(horizontal = 10.dp),
+      .padding(start = 10.dp, end = 2.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
     Icon(
@@ -612,15 +618,19 @@ private fun LibrarySearchInput(
       )
     }
     if (value.isNotEmpty()) {
-      Icon(
-        imageVector = Icons.Default.Close,
-        contentDescription = "清空搜索",
-        tint = CarTextMuted,
+      IconButton(
+        onClick = { onValueChange("") },
         modifier = Modifier
-          .size(16.dp)
-          .clickable { onValueChange("") }
+          .size(40.dp)
           .testTag("library_search_clear_btn")
-      )
+      ) {
+        Icon(
+          imageVector = Icons.Default.Close,
+          contentDescription = "清空搜索",
+          tint = CarTextMuted,
+          modifier = Modifier.size(16.dp)
+        )
+      }
     }
   }
 }
@@ -753,12 +763,12 @@ private fun AlbumGridCard(
         )
       }
 
-      // Active badge or floating quick-play button
+      // Active badge or floating quick-play button (48dp automotive touch target)
       Box(
         modifier = Modifier
           .align(Alignment.BottomEnd)
-          .padding(8.dp)
-          .size(38.dp)
+          .padding(6.dp)
+          .size(48.dp)
           .clip(CircleShape)
           .background(if (isActive) CarCyan else Color.Black.copy(alpha = 0.65f))
           .border(1.dp, CarCyan.copy(alpha = 0.7f), CircleShape)
@@ -769,8 +779,8 @@ private fun AlbumGridCard(
         Icon(
           imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
           contentDescription = "播放专辑 ${album.name}",
-          tint = if (isActive) Color(0xFF04141B) else CarCyan,
-          modifier = Modifier.size(21.dp)
+          tint = if (isActive) MaterialTheme.colorScheme.onPrimary else CarCyan,
+          modifier = Modifier.size(22.dp)
         )
       }
     }
@@ -899,19 +909,22 @@ private fun ArtistListRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+      val quickPlayContentColor = if (isActive) MaterialTheme.colorScheme.onPrimary else CarCyan
       Box(
         modifier = Modifier
+          .defaultMinSize(minHeight = 44.dp)
           .clip(RoundedCornerShape(10.dp))
           .background(if (isActive) CarCyan else CarCyan.copy(alpha = 0.16f))
           .clickable { onQuickPlay() }
           .padding(horizontal = 12.dp, vertical = 8.dp)
-          .testTag("artist_quick_play_${artist.id}")
+          .testTag("artist_quick_play_${artist.id}"),
+        contentAlignment = Alignment.Center
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
             contentDescription = "播放全部",
-            tint = if (isActive) Color(0xFF04141B) else CarCyan,
+            tint = quickPlayContentColor,
             modifier = Modifier.size(16.dp)
           )
           Spacer(modifier = Modifier.width(4.dp))
@@ -919,7 +932,7 @@ private fun ArtistListRow(
             text = if (isPlaying) "播放中" else "播放全部",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isActive) Color(0xFF04141B) else CarCyan
+            color = quickPlayContentColor
           )
         }
       }

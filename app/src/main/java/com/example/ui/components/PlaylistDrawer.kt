@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
@@ -180,12 +183,12 @@ fun PlaylistDrawer(
         IconButton(
           onClick = onClose,
           modifier = Modifier
-            .size(36.dp)
+            .size(48.dp)
             .testTag("close_playlist_btn")
         ) {
           Icon(
             imageVector = Icons.Default.Close,
-            contentDescription = "Close",
+            contentDescription = "关闭播放列表",
             tint = CarTextSecondary
           )
         }
@@ -287,7 +290,7 @@ fun PlaylistDrawer(
       shape = RoundedCornerShape(8.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .height(48.dp)
+        .heightIn(min = 56.dp)
         .testTag("playlist_search_input")
     )
 
@@ -469,14 +472,14 @@ fun PlaylistDrawer(
             IconButton(
               onClick = { onToggleFavorite(item.id) },
               modifier = Modifier
-                .size(28.dp)
+                .size(48.dp)
                 .testTag("fav_btn_${item.id}")
             ) {
               Icon(
                 imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = if (isFav) "取消收藏" else "收藏",
                 tint = if (isFav) Color(0xFFFF4D6D) else CarTextMuted,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
               )
             }
 
@@ -538,12 +541,14 @@ private fun FilterTab(
   onClick: () -> Unit,
   testTag: String
 ) {
+  val selectedContentColor = MaterialTheme.colorScheme.onPrimary
   Box(
     modifier = Modifier
+      .defaultMinSize(minHeight = 40.dp)
       .clip(RoundedCornerShape(14.dp))
       .background(if (isSelected) CarCyan else CarSurfaceVariant.copy(alpha = 0.7f))
       .clickable { onClick() }
-      .padding(horizontal = 9.dp, vertical = 6.dp)
+      .padding(horizontal = 10.dp, vertical = 6.dp)
       .testTag(testTag),
     contentAlignment = Alignment.Center
   ) {
@@ -552,7 +557,7 @@ private fun FilterTab(
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = if (isSelected) Color(0xFF04141B) else CarTextSecondary,
+          tint = if (isSelected) selectedContentColor else CarTextSecondary,
           modifier = Modifier.size(12.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
@@ -561,7 +566,7 @@ private fun FilterTab(
         text = label,
         fontSize = 10.sp,
         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-        color = if (isSelected) Color(0xFF04141B) else CarTextPrimary,
+        color = if (isSelected) selectedContentColor else CarTextPrimary,
         maxLines = 1
       )
     }

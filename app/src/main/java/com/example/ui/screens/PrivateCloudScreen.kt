@@ -740,7 +740,7 @@ fun PrivateCloudScreen(
                     IconButton(
                       onClick = onNavigateUp,
                       modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(CarCyan.copy(alpha = 0.2f))
                         .testTag("navigate_up_btn")
@@ -749,7 +749,7 @@ fun PrivateCloudScreen(
                         imageVector = Icons.Default.ArrowUpward,
                         contentDescription = "返回上级目录",
                         tint = CarCyan,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                       )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -777,17 +777,17 @@ fun PrivateCloudScreen(
                   onClick = onRefreshDirectory,
                   enabled = !isLoading,
                   modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .testTag("refresh_directory_btn")
                 ) {
                   if (isLoading) {
-                    CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                   } else {
                     Icon(
                       imageVector = Icons.Default.Refresh,
                       contentDescription = "刷新",
                       tint = CarTextSecondary,
-                      modifier = Modifier.size(18.dp)
+                      modifier = Modifier.size(20.dp)
                     )
                   }
                 }

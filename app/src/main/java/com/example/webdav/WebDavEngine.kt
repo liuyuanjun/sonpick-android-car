@@ -8,6 +8,7 @@ import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -58,8 +59,12 @@ data class WebDavResource(
  */
 object WebDavEngine {
 
-  private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "wav", "ape", "m4a", "aac", "ogg", "dsd", "dff")
-  private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "avi", "rmvb", "mov", "ts", "flv")
+  val AUDIO_EXTENSIONS = setOf(
+    "mp3", "flac", "wav", "ape", "m4a", "aac", "ogg", "dsd", "dff", "alac", "wma", "opus", "aiff"
+  )
+  val VIDEO_EXTENSIONS = setOf(
+    "mp4", "mkv", "avi", "rmvb", "mov", "ts", "flv", "wmv", "webm", "m4v"
+  )
 
   /**
    * Initializes TLS 1.2 on legacy Android KitKat (API 19) devices.
@@ -238,7 +243,20 @@ object WebDavEngine {
   }
 
   fun buildTrackId(fullUrl: String): String {
-    return "cloud_${fullUrl.hashCode()}"
+    return "cloud_${sha256Hex16(fullUrl)}"
+  }
+
+  private fun sha256Hex16(input: String): String {
+    return try {
+      val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+      val sb = StringBuilder(16)
+      for (i in 0 until 8) {
+        sb.append(String.format(java.util.Locale.US, "%02x", digest[i]))
+      }
+      sb.toString()
+    } catch (_: Throwable) {
+      Integer.toHexString(input.hashCode())
+    }
   }
 }
 

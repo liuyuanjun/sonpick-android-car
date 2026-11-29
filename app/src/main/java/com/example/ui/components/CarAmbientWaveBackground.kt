@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -79,17 +80,56 @@ fun CarAmbientWaveBackground(
     return
   }
 
-  val infiniteTransition = rememberInfiniteTransition(label = "ambient_wave_drift")
-  val driftPhase by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = (2.0 * PI).toFloat(),
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 18000, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart
-    ),
-    label = "wave_phase"
-  )
-  val phase = if (isPlaying) driftPhase else 0.4f
+  // Only run 60fps infinite transition while actively playing; 0fps static backdrop when paused
+  val phase = if (isPlaying) {
+    val infiniteTransition = rememberInfiniteTransition(label = "ambient_wave_drift")
+    val driftPhase by infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = (2.0 * PI).toFloat(),
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 18000, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart
+      ),
+      label = "wave_phase"
+    )
+    driftPhase
+  } else {
+    0.4f
+  }
+
+  val waveSpecs = remember(primary, accent, stealthFactor) {
+    listOf(
+      WaveSpec(
+        baseYRatio = 0.72f,
+        amplitudeRatio = 0.048f,
+        frequency = 1.6f,
+        phaseOffset = 0.0f,
+        fillAlpha = 0.045f * stealthFactor,
+        strokeAlpha = 0.11f * stealthFactor,
+        color = primary
+      ),
+      WaveSpec(
+        baseYRatio = 0.79f,
+        amplitudeRatio = 0.036f,
+        frequency = 2.15f,
+        phaseOffset = 1.9f,
+        fillAlpha = 0.035f * stealthFactor,
+        strokeAlpha = 0.085f * stealthFactor,
+        color = accent
+      ),
+      WaveSpec(
+        baseYRatio = 0.86f,
+        amplitudeRatio = 0.028f,
+        frequency = 1.3f,
+        phaseOffset = 3.4f,
+        fillAlpha = 0.05f * stealthFactor,
+        strokeAlpha = 0.09f * stealthFactor,
+        color = primary
+      )
+    )
+  }
+  val fillPath = remember { Path() }
+  val linePath = remember { Path() }
 
   Box(
     modifier = modifier
@@ -129,40 +169,10 @@ fun CarAmbientWaveBackground(
       )
 
       // 2. Three gentle layered wave ribbons across lower & mid backdrop
-      val waveSpecs = listOf(
-        WaveSpec(
-          baseYRatio = 0.72f,
-          amplitudeRatio = 0.048f,
-          frequency = 1.6f,
-          phaseOffset = 0.0f,
-          fillAlpha = 0.045f * stealthFactor,
-          strokeAlpha = 0.11f * stealthFactor,
-          color = primary
-        ),
-        WaveSpec(
-          baseYRatio = 0.79f,
-          amplitudeRatio = 0.036f,
-          frequency = 2.15f,
-          phaseOffset = 1.9f,
-          fillAlpha = 0.035f * stealthFactor,
-          strokeAlpha = 0.085f * stealthFactor,
-          color = accent
-        ),
-        WaveSpec(
-          baseYRatio = 0.86f,
-          amplitudeRatio = 0.028f,
-          frequency = 1.3f,
-          phaseOffset = 3.4f,
-          fillAlpha = 0.05f * stealthFactor,
-          strokeAlpha = 0.09f * stealthFactor,
-          color = primary
-        )
-      )
-
       val step = (w / 48f).coerceAtLeast(10f)
       waveSpecs.forEach { spec ->
-        val fillPath = Path()
-        val linePath = Path()
+        fillPath.reset()
+        linePath.reset()
         val baseY = h * spec.baseYRatio
         val amp = h * spec.amplitudeRatio
 

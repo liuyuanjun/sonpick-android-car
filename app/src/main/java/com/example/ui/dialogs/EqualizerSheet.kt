@@ -1,7 +1,6 @@
 package com.example.ui.dialogs
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,17 +21,13 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,12 +36,12 @@ import com.example.data.EqualizerPresetRepository
 import com.example.model.EqualizerPreset
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
-import com.example.ui.theme.CarBorder
 import com.example.ui.theme.CarCyan
 import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import java.util.Locale
 
 @Composable
 fun EqualizerSheet(
@@ -54,8 +49,8 @@ fun EqualizerSheet(
   onSelectPreset: (EqualizerPreset) -> Unit,
   onDismiss: () -> Unit
 ) {
-  val presets = EqualizerPresetRepository.presets
-  var soundStagePosition by remember { mutableStateOf("驾驶座居中") }
+  val presets = EqualizerPresetRepository.getAllPresets()
+  val onAccentContent = MaterialTheme.colorScheme.onPrimary
 
   CarDialogContainer(
     onDismissRequest = onDismiss,
@@ -88,14 +83,14 @@ fun EqualizerSheet(
         onClick = onDismiss,
         colors = ButtonDefaults.buttonColors(
           containerColor = CarAmber,
-          contentColor = Color(0xFF241500)
+          contentColor = onAccentContent
         ),
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier
           .heightIn(min = 48.dp)
           .testTag("confirm_eq_btn")
       ) {
-        Text("保存音效", fontWeight = FontWeight.Bold, color = Color(0xFF241500))
+        Text("保存音效", fontWeight = FontWeight.Bold, color = onAccentContent)
       }
     }
   ) {
@@ -123,7 +118,7 @@ fun EqualizerSheet(
           Box(
             modifier = Modifier
               .weight(1f)
-              .heightIn(min = 44.dp)
+              .heightIn(min = 48.dp)
               .clip(RoundedCornerShape(6.dp))
               .background(if (isSelected) CarAmber else CarSurfaceVariant)
               .clickable { onSelectPreset(preset) }
@@ -135,7 +130,7 @@ fun EqualizerSheet(
               text = preset.name.take(4),
               fontSize = 11.sp,
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (isSelected) Color(0xFF241500) else CarTextPrimary
+              color = if (isSelected) onAccentContent else CarTextPrimary
             )
           }
         }
@@ -151,7 +146,7 @@ fun EqualizerSheet(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 5-band Equalizer Visuals
+      // 5-band Equalizer Visuals (accurate dB offset display)
       Text(
         text = "5段 车载硬件直通频响 (60Hz ~ 14kHz)",
         fontSize = 12.sp,
@@ -173,12 +168,17 @@ fun EqualizerSheet(
       ) {
         bandLabels.forEachIndexed { idx, label ->
           val gain = activePreset.bands.getOrElse(idx) { 0f }
+          val formattedGain = when {
+            gain > 0f -> "+${String.format(Locale.US, "%.1f", gain)}dB"
+            gain < 0f -> "${String.format(Locale.US, "%.1f", gain)}dB"
+            else -> "0.0dB"
+          }
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.weight(1f)
           ) {
             Text(
-              text = "+${gain.toInt()}dB",
+              text = formattedGain,
               fontSize = 10.sp,
               color = CarAmber,
               fontWeight = FontWeight.Bold
@@ -205,45 +205,6 @@ fun EqualizerSheet(
               text = label,
               fontSize = 9.sp,
               color = CarTextMuted
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // Sound Stage Position
-      Text(
-        text = "车内声场空间聚焦",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        color = CarTextSecondary
-      )
-
-      Spacer(modifier = Modifier.height(6.dp))
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        listOf("驾驶座居中", "副驾驶", "全车环绕").forEach { pos ->
-          val isSelected = soundStagePosition == pos
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .heightIn(min = 44.dp)
-              .clip(RoundedCornerShape(6.dp))
-              .background(if (isSelected) CarCyan.copy(alpha = 0.2f) else CarSurfaceVariant)
-              .border(0.8.dp, if (isSelected) CarCyan else CarBorder, RoundedCornerShape(6.dp))
-              .clickable { soundStagePosition = pos }
-              .padding(vertical = 8.dp),
-            contentAlignment = Alignment.Center
-          ) {
-            Text(
-              text = pos,
-              fontSize = 11.sp,
-              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-              color = if (isSelected) CarCyan else CarTextPrimary
             )
           }
         }

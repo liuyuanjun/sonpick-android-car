@@ -19,6 +19,7 @@ object EqualizerPresetRepository {
 
   private const val PREFS_NAME = "car_eq_presets"
   private const val KEY_CUSTOM_PRESETS = "custom_presets"
+  private const val KEY_SELECTED_PRESET_ID = "selected_preset_id"
 
   /**
    * 内置预设（不可删除）。
@@ -81,6 +82,25 @@ object EqualizerPresetRepository {
    */
   fun getAllPresets(): List<EqualizerPreset> {
     return builtInPresets + getCustomPresets()
+  }
+
+  /**
+   * 保存当前选中的均衡器预设 ID。
+   */
+  fun saveSelectedPresetId(presetId: String) {
+    prefs?.edit()?.putString(KEY_SELECTED_PRESET_ID, presetId)?.apply()
+  }
+
+  /**
+   * 读取上次持久化的均衡器预设，未设置时返回默认预设。
+   */
+  fun getSelectedPreset(): EqualizerPreset {
+    val savedId = prefs?.getString(KEY_SELECTED_PRESET_ID, null)
+    val all = getAllPresets()
+    if (!savedId.isNullOrBlank()) {
+      all.find { it.id == savedId }?.let { return it }
+    }
+    return builtInPresets.first()
   }
 
   /**

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -81,6 +83,7 @@ fun CarHealthDialog(
   onDismiss: () -> Unit
 ) {
   var confirmClearCache by remember { mutableStateOf(false) }
+  val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
 
   CarDialogContainer(
     onDismissRequest = onDismiss,
@@ -107,14 +110,14 @@ fun CarHealthDialog(
         onClick = onDismiss,
         colors = ButtonDefaults.buttonColors(
           containerColor = CarCyan,
-          contentColor = Color(0xFF04141B)
+          contentColor = onPrimaryColor
         ),
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier
           .heightIn(min = 48.dp)
           .testTag("dismiss_health_btn")
       ) {
-        Text("我知道了", fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+        Text("我知道了", fontWeight = FontWeight.Bold, color = onPrimaryColor)
       }
     }
   ) {
@@ -170,7 +173,7 @@ fun CarHealthDialog(
             checked = isGaplessEnabled,
             onCheckedChange = { onToggleGapless() },
             colors = SwitchDefaults.colors(
-              checkedThumbColor = Color(0xFF04141B),
+              checkedThumbColor = onPrimaryColor,
               checkedTrackColor = CarCyan,
               uncheckedThumbColor = CarTextSecondary,
               uncheckedTrackColor = CarSurfaceVariant
@@ -215,7 +218,7 @@ fun CarHealthDialog(
             checked = autoCacheWhilePlaying,
             onCheckedChange = { onToggleAutoCacheWhilePlaying() },
             colors = SwitchDefaults.colors(
-              checkedThumbColor = Color(0xFF04141B),
+              checkedThumbColor = onPrimaryColor,
               checkedTrackColor = CarGreen,
               uncheckedThumbColor = CarTextSecondary,
               uncheckedTrackColor = CarSurfaceVariant
@@ -309,6 +312,7 @@ fun CarHealthDialog(
               val label = if (presetMb >= 1024) "${presetMb / 1024}GB" else "${presetMb}MB"
               Box(
                 modifier = Modifier
+                  .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
                   .clip(RoundedCornerShape(6.dp))
                   .background(if (selected) CarCyan else Color.Transparent)
                   .border(
@@ -317,14 +321,15 @@ fun CarHealthDialog(
                     shape = RoundedCornerShape(6.dp)
                   )
                   .clickable { onSelectMaxCacheSizeMb(presetMb) }
-                  .padding(horizontal = 10.dp, vertical = 5.dp)
-                  .testTag("cache_size_option_${presetMb}")
+                  .padding(horizontal = 10.dp, vertical = 6.dp)
+                  .testTag("cache_size_option_${presetMb}"),
+                contentAlignment = Alignment.Center
               ) {
                 Text(
                   text = label,
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
-                  color = if (selected) Color(0xFF04141B) else CarTextSecondary
+                  color = if (selected) onPrimaryColor else CarTextSecondary
                 )
               }
             }
@@ -472,7 +477,7 @@ fun CarHealthDialog(
           checked = isLitePerformanceMode,
           onCheckedChange = { onToggleLitePerformanceMode() },
           colors = SwitchDefaults.colors(
-            checkedThumbColor = Color(0xFF04141B),
+            checkedThumbColor = onPrimaryColor,
             checkedTrackColor = CarAmber,
             uncheckedThumbColor = CarTextSecondary,
             uncheckedTrackColor = CarSurfaceVariant
@@ -489,7 +494,7 @@ fun CarHealthDialog(
 
       OptimizationItem(
         title = "超轻量低功耗运行",
-        value = "${health.usedRamMb}MB / 1024MB (极低开销)",
+        value = "${health.usedRamMb}MB / ${health.totalRamMb}MB (极低开销)",
         detail = "深度优化渲染流水线与内存管理，老旧车机长时间播放依然丝滑稳定、不发烫。",
         color = CarGreen
       )

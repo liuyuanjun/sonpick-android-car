@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -134,18 +135,19 @@ fun CarThemeDialog(
         Spacer(modifier = Modifier.width(4.dp))
         Text("恢复默认", color = CarTextSecondary)
       }
+      val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
       Button(
         onClick = onDismiss,
         colors = ButtonDefaults.buttonColors(
           containerColor = CarCyan,
-          contentColor = Color(0xFF04141B)
+          contentColor = onPrimaryColor
         ),
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier
           .heightIn(min = 48.dp)
           .testTag("confirm_theme_btn")
       ) {
-        Text("应用并保存", fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+        Text("应用并保存", fontWeight = FontWeight.Bold, color = onPrimaryColor)
       }
     }
   ) {
@@ -228,8 +230,8 @@ fun CarThemeDialog(
                   if (isSelected) {
                     Icon(
                       imageVector = Icons.Default.Check,
-                      contentDescription = "Selected",
-                      tint = Color(0xFF04141B),
+                      contentDescription = "已选中",
+                      tint = MaterialTheme.colorScheme.onPrimary,
                       modifier = Modifier.size(16.dp)
                     )
                   }
@@ -600,8 +602,8 @@ private fun ThemePresetCard(
           ) {
             Icon(
               imageVector = Icons.Default.Check,
-              contentDescription = "Active",
-              tint = Color(0xFF04141B),
+              contentDescription = "当前启用",
+              tint = MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.size(14.dp)
             )
           }

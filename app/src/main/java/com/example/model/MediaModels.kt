@@ -43,7 +43,7 @@ data class MediaItem(
   val isFavorite: Boolean = false
 ) {
   val isOfflineCached: Boolean
-    get() = !localCachedPath.isNullOrBlank() && java.io.File(localCachedPath).let { it.exists() && it.length() > 0L }
+    get() = !localCachedPath.isNullOrBlank()
 }
 
 /**

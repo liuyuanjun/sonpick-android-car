@@ -24,14 +24,10 @@ import com.example.webdav.TrustAllCertsHelper.trustSelfSignedCertificates
 object WebDavConnectivityVerifier {
 
   private val okHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-      .trustSelfSignedCertificates()
+    com.example.CarApplication.sharedHttpClient.newBuilder()
       .connectTimeout(8, TimeUnit.SECONDS)
       .readTimeout(8, TimeUnit.SECONDS)
       .writeTimeout(6, TimeUnit.SECONDS)
-      .followRedirects(true)
-      .followSslRedirects(true)
-      .retryOnConnectionFailure(true)
       .build()
   }
 

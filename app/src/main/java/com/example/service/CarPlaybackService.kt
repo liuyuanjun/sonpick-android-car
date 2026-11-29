@@ -164,7 +164,7 @@ object CarPlaybackSessionBridge {
 }
 
 /**
- * Automotive Foreground Media Playback Service (API 24..36).
+ * Automotive Foreground Media Playback Service (API 21..36).
  *
  * Provides:
  * 1. `foregroundServiceType="mediaPlayback"` foreground execution so audio continues uninterrupted
@@ -208,6 +208,8 @@ class CarPlaybackService : Service() {
   private var cachedCoverPath: String? = null
   @Volatile
   private var cachedCoverBitmap: Bitmap? = null
+  @Volatile
+  private var lastMetadataSignature: String? = null
 
   private val becomingNoisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -249,7 +251,12 @@ class CarPlaybackService : Service() {
     }
 
     val currentState = CarPlaybackSessionBridge.latestState.value
-    applySessionState(currentState, forceNotificationUpdate = true, mustStartForeground = true)
+    val shouldStartForeground = intent?.action == ACTION_START_PLAYBACK || currentState.isPlaying
+    applySessionState(
+      state = currentState,
+      forceNotificationUpdate = true,
+      mustStartForeground = shouldStartForeground
+    )
     return START_NOT_STICKY
   }
 
@@ -293,10 +300,15 @@ class CarPlaybackService : Service() {
     mustStartForeground: Boolean = false
   ) {
     updateMediaSessionPlaybackState(state)
-    updateMediaSessionMetadata(state, cachedCoverBitmap.takeIf { cachedCoverPath == state.coverPath })
+    val activeBitmap = cachedCoverBitmap.takeIf { cachedCoverPath == state.coverPath }
+    val metadataSig = "${state.mediaId}|${state.title}|${state.artist}|${state.album}|${state.durationMs}|${state.coverPath}|${activeBitmap != null}"
+    if (metadataSig != lastMetadataSignature) {
+      lastMetadataSignature = metadataSig
+      updateMediaSessionMetadata(state, activeBitmap)
+    }
 
     if (forceNotificationUpdate || mustStartForeground || (state.isPlaying && !isInForeground)) {
-      val notification = buildMediaNotification(state, cachedCoverBitmap.takeIf { cachedCoverPath == state.coverPath })
+      val notification = buildMediaNotification(state, activeBitmap)
       if (state.isPlaying || mustStartForeground) {
         startForegroundCompat(notification)
       } else {
@@ -328,6 +340,7 @@ class CarPlaybackService : Service() {
         cachedCoverBitmap = loadedBitmap
         val latest = CarPlaybackSessionBridge.latestState.value
         if (latest.coverPath == targetCover) {
+          lastMetadataSignature = "${latest.mediaId}|${latest.title}|${latest.artist}|${latest.album}|${latest.durationMs}|${latest.coverPath}|${loadedBitmap != null}"
           updateMediaSessionMetadata(latest, loadedBitmap)
           val updatedNotification = buildMediaNotification(latest, loadedBitmap)
           if (isInForeground) {

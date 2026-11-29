@@ -29,10 +29,15 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.PlaybackMode
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
+import com.example.ui.theme.CarBorder
 import com.example.ui.theme.CarRed
 import com.example.ui.theme.CarSurface
 import com.example.ui.theme.CarSurfaceVariant
@@ -117,12 +123,16 @@ fun CarControlsBar(
     }
 
     // Top progress row: Elapsed Time, Dual-Layer Progress Slider, Total Time
+    var draggingPosition by remember { mutableStateOf<Float?>(null) }
+    val safeDuration = if (durationSec > 0) durationSec.toFloat() else 1f
+    val displayPositionSec = (draggingPosition ?: currentPositionSec).coerceIn(0f, safeDuration)
+
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
-        text = formatDuration(currentPositionSec.toInt()),
+        text = formatDuration(displayPositionSec.toInt()),
         fontSize = 11.5.sp,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
@@ -135,7 +145,6 @@ fun CarControlsBar(
           .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
       ) {
-        val safeDuration = if (durationSec > 0) durationSec.toFloat() else 1f
         val bufferFraction = (bufferedPositionSec / safeDuration).coerceIn(0f, 1f)
 
         // Buffer bar representation underneath
@@ -144,7 +153,7 @@ fun CarControlsBar(
             .fillMaxWidth()
             .height(3.dp)
             .clip(RoundedCornerShape(1.5.dp))
-            .background(Color(0xFF263244))
+            .background(CarBorder)
         ) {
           Box(
             modifier = Modifier
@@ -155,8 +164,12 @@ fun CarControlsBar(
         }
 
         Slider(
-          value = currentPositionSec.coerceIn(0f, safeDuration),
-          onValueChange = { onSeek(it) },
+          value = displayPositionSec,
+          onValueChange = { draggingPosition = it },
+          onValueChangeFinished = {
+            draggingPosition?.let { target -> onSeek(target) }
+            draggingPosition = null
+          },
           valueRange = 0f..safeDuration,
           colors = SliderDefaults.colors(
             thumbColor = themePrimary,
@@ -326,7 +339,7 @@ private fun TransportButtonsRow(
       Icon(
         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
         contentDescription = if (isPlaying) "暂停" else "播放",
-        tint = Color(0xFF04141B),
+        tint = MaterialTheme.colorScheme.onPrimary,
         modifier = Modifier.size(32.dp)
       )
     }
@@ -359,11 +372,11 @@ private fun PlaybackModePill(
 ) {
   Box(
     modifier = Modifier
-      .defaultMinSize(minHeight = 40.dp)
+      .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
       .clip(RoundedCornerShape(10.dp))
       .background(CarSurfaceVariant.copy(alpha = 0.75f))
       .clickable(onClick = onClick)
-      .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 7.dp)
+      .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 8.dp)
       .testTag("playback_mode_btn"),
     contentAlignment = Alignment.Center
   ) {
@@ -402,20 +415,20 @@ private fun VolumeSliderPill(
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier
-      .defaultMinSize(minHeight = 40.dp)
+      .defaultMinSize(minHeight = 48.dp)
       .clip(RoundedCornerShape(10.dp))
       .background(CarSurfaceVariant.copy(alpha = 0.75f))
-      .padding(horizontal = 6.dp, vertical = 2.dp)
+      .padding(end = 8.dp)
   ) {
     IconButton(
       onClick = onToggleMute,
-      modifier = Modifier.size(32.dp)
+      modifier = Modifier.size(48.dp)
     ) {
       Icon(
         imageVector = if (isMuted || volume == 0f) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
         contentDescription = "静音切换",
         tint = if (isMuted) CarRed else themePrimary,
-        modifier = Modifier.size(18.dp)
+        modifier = Modifier.size(20.dp)
       )
     }
 
@@ -426,7 +439,7 @@ private fun VolumeSliderPill(
       colors = SliderDefaults.colors(
         thumbColor = CarAmber,
         activeTrackColor = CarAmber,
-        inactiveTrackColor = Color(0xFF263244)
+        inactiveTrackColor = CarBorder
       ),
       modifier = Modifier
         .width(sliderWidth)
@@ -442,11 +455,11 @@ private fun PlaylistDrawerTriggerPill(
 ) {
   Box(
     modifier = Modifier
-      .defaultMinSize(minHeight = 40.dp)
+      .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
       .clip(RoundedCornerShape(10.dp))
       .background(CarSurfaceVariant.copy(alpha = 0.75f))
       .clickable(onClick = onClick)
-      .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 7.dp)
+      .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 8.dp)
       .testTag("playlist_drawer_btn"),
     contentAlignment = Alignment.Center
   ) {

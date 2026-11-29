@@ -40,8 +40,7 @@ class CarApplication : Application(), ImageLoaderFactory {
     val deviceProfile = CarDeviceProfile.detect(this)
     val isLegacy = deviceProfile.isLegacyRecommended
 
-    val authClient = OkHttpClient.Builder()
-      .apply { com.example.webdav.TrustAllCertsHelper.run { trustSelfSignedCertificates() } }
+    val authClient = sharedHttpClient.newBuilder()
       .connectTimeout(8, TimeUnit.SECONDS)
       .readTimeout(12, TimeUnit.SECONDS)
       .addInterceptor { chain ->
@@ -52,13 +51,7 @@ class CarApplication : Application(), ImageLoaderFactory {
         } catch (_: Throwable) {
           null
         }
-        val matchedConfig = repo?.getAllConfigs()?.firstOrNull { cfg ->
-          val base = cfg.url.trim().trimEnd('/')
-          base.isNotEmpty() && reqUrl.startsWith(base, ignoreCase = true)
-        } ?: repo?.getActiveConfig()?.takeIf { cfg ->
-          val host = cfg.url.substringAfter("://").substringBefore("/")
-          host.isNotEmpty() && original.url.host.equals(host.substringBefore(":"), ignoreCase = true)
-        }
+        val matchedConfig = repo?.findBestConfigForUrl(reqUrl)
 
         val request = if (matchedConfig != null && (matchedConfig.username.isNotBlank() || matchedConfig.password.isNotBlank())) {
           val creds = Credentials.basic(matchedConfig.username.trim(), matchedConfig.password, Charsets.UTF_8)
@@ -116,6 +109,23 @@ class CarApplication : Application(), ImageLoaderFactory {
 
     lateinit var instance: CarApplication
       private set
+
+    /**
+     * Shared base OkHttpClient with a single ConnectionPool & Dispatcher reused across
+     * Coil, WebDAV directory browsing, connectivity probing, lyrics, and offline caching.
+     */
+    val sharedHttpClient: OkHttpClient by lazy {
+      OkHttpClient.Builder()
+        .apply { com.example.webdav.TrustAllCertsHelper.run { trustSelfSignedCertificates() } }
+        .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+    }
 
     val safeContext: android.content.Context?
       get() = if (::instance.isInitialized) instance else fallbackContext

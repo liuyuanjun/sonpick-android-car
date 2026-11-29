@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.example.model.MediaItem
 import com.example.model.MediaSource
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 /**
  * Robust In-Car Media Scanner for Local Storage, TF Cards, and USB Disks.
@@ -72,6 +74,27 @@ class LocalMediaScanner(private val context: Context) {
       }
     }
 
+    fun hasVideoReadPermission(context: Context): Boolean {
+      return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+      } else {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+      }
+    }
+
+    private fun sha256Hex16(input: String): String {
+      return try {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(16)
+        for (i in 0 until 8) {
+          sb.append(String.format(java.util.Locale.US, "%02x", digest[i]))
+        }
+        sb.toString()
+      } catch (_: Throwable) {
+        Integer.toHexString(input.hashCode())
+      }
+    }
+
     @Volatile
     private var instance: LocalMediaScanner? = null
 
@@ -113,16 +136,10 @@ class LocalMediaScanner(private val context: Context) {
       }
 
       // Enumerate Android StorageVolumes (captures USB OTG & external TF cards on Android 7..15)
-      val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-      storageManager?.storageVolumes?.forEach { volume ->
-        val volumeDir = extractVolumeDirectory(volume)
-        if (volumeDir != null && volumeDir.exists() && volumeDir.canRead()) {
-          if (volume.isRemovable) {
-            candidateDirs.add(volumeDir)
-          } else {
-            candidateDirs.add(File(volumeDir, "Music"))
-            candidateDirs.add(File(volumeDir, "Download"))
-          }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        if (storageManager != null) {
+          collectStorageVolumesApi24(storageManager, candidateDirs)
         }
       }
 
@@ -135,7 +152,7 @@ class LocalMediaScanner(private val context: Context) {
           }
         }
       }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
       Log.w(TAG, "Error enumerating storage directories: ${e.message}")
     }
 
@@ -169,10 +186,26 @@ class LocalMediaScanner(private val context: Context) {
     items.sortedBy { it.title }
   }
 
-  private fun extractVolumeDirectory(volume: android.os.storage.StorageVolume): File? {
+  @RequiresApi(Build.VERSION_CODES.N)
+  private fun collectStorageVolumesApi24(storageManager: StorageManager, candidateDirs: MutableSet<File>) {
+    storageManager.storageVolumes.forEach { volume ->
+      val volumeDir = extractVolumeDirectoryApi24(volume)
+      if (volumeDir != null && volumeDir.exists() && volumeDir.canRead()) {
+        if (volume.isRemovable) {
+          candidateDirs.add(volumeDir)
+        } else {
+          candidateDirs.add(File(volumeDir, "Music"))
+          candidateDirs.add(File(volumeDir, "Download"))
+        }
+      }
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.N)
+  private fun extractVolumeDirectoryApi24(volume: android.os.storage.StorageVolume): File? {
     return try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        volume.directory
+        getVolumeDirectoryApi30(volume)
       } else {
         val method = volume.javaClass.getMethod("getPathFile")
         method.invoke(volume) as? File
@@ -185,6 +218,11 @@ class LocalMediaScanner(private val context: Context) {
         null
       }
     }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.R)
+  private fun getVolumeDirectoryApi30(volume: android.os.storage.StorageVolume): File? {
+    return volume.directory
   }
 
   internal fun isUDiskPath(path: String, file: File? = null): Boolean {
@@ -254,7 +292,7 @@ class LocalMediaScanner(private val context: Context) {
 
           items.add(
             MediaItem(
-              id = "local_${id}_${dedupKey.hashCode()}",
+              id = "local_${id}_${sha256Hex16(dedupKey)}",
               title = title,
               artist = artist,
               album = album,
@@ -264,7 +302,8 @@ class LocalMediaScanner(private val context: Context) {
               audioSpecs = if (ext == "FLAC" || ext == "WAV" || ext == "APE" || ext == "DSD") "无损硬件直解" else "高保真音频",
               mediaUrl = playableUrl,
               coverUrl = albumArtUri,
-              lyrics = file?.let { resolveLyrics(it) } ?: emptyList(),
+              // Lyrics are lazily loaded on playback selection to keep bulk MediaStore scans fast & low-RAM
+              lyrics = emptyList(),
               gradientStart = if (isUDisk) 0xFF422800 else 0xFF142C44,
               gradientEnd = if (isUDisk) 0xFFB36B00 else 0xFF0288D1
             )
@@ -277,6 +316,7 @@ class LocalMediaScanner(private val context: Context) {
   }
 
   private fun scanMediaStoreVideo(items: MutableList<MediaItem>, scannedPaths: MutableSet<String>) {
+    if (!hasVideoReadPermission(context)) return
     try {
       val projection = arrayOf(
         MediaStore.Video.Media._ID,
@@ -312,7 +352,7 @@ class LocalMediaScanner(private val context: Context) {
 
           items.add(
             MediaItem(
-              id = "video_${id}_${path.hashCode()}",
+              id = "video_${id}_${sha256Hex16(path)}",
               title = title,
               artist = if (isUDisk) "车载U盘视频" else "本机视频",
               album = file.parentFile?.name ?: "车载影院",
@@ -323,7 +363,7 @@ class LocalMediaScanner(private val context: Context) {
               mediaUrl = path,
               isVideo = true,
               coverUrl = resolveSiblingCoverArtOnly(file),
-              lyrics = resolveLyrics(file),
+              lyrics = emptyList(),
               gradientStart = if (isUDisk) 0xFF422800 else 0xFF142C44,
               gradientEnd = if (isUDisk) 0xFFB36B00 else 0xFF0288D1
             )
@@ -371,7 +411,7 @@ class LocalMediaScanner(private val context: Context) {
       val lyrics = resolveLyrics(file)
 
       MediaItem(
-        id = "file_${file.absolutePath.hashCode()}",
+        id = "file_${sha256Hex16(file.absolutePath)}",
         title = title,
         artist = artist,
         album = album,
@@ -389,7 +429,7 @@ class LocalMediaScanner(private val context: Context) {
     } catch (e: Throwable) {
       val ext = file.extension.uppercase()
       val isUDisk = isUDiskPath(file.absolutePath, file)
-      val trackId = "file_${file.absolutePath.hashCode()}"
+      val trackId = "file_${sha256Hex16(file.absolutePath)}"
       val coverUrl = com.example.engine.AudioCoverExtractor.extractAndSaveCoverFromLocalFile(
         context.cacheDir,
         trackId,
@@ -428,7 +468,7 @@ class LocalMediaScanner(private val context: Context) {
     }
     val pureKotlinEmbedded = com.example.engine.AudioCoverExtractor.extractAndSaveCoverFromLocalFile(
       context.cacheDir,
-      "file_${file.absolutePath.hashCode()}",
+      "file_${sha256Hex16(file.absolutePath)}",
       file
     )
     if (!pureKotlinEmbedded.isNullOrBlank()) {
@@ -465,6 +505,11 @@ class LocalMediaScanner(private val context: Context) {
 
     return null
   }
+
+  /**
+   * Public on-demand lyric resolver for local / USB files (sibling .lrc -> .txt -> embedded tags).
+   */
+  fun resolveLyricsForFile(file: File): List<com.example.model.LyricLine> = resolveLyrics(file)
 
   private fun resolveLyrics(file: File): List<com.example.model.LyricLine> {
     val parent = file.parentFile
@@ -520,7 +565,8 @@ class LocalMediaScanner(private val context: Context) {
   private fun extractEmbeddedCoverArt(retriever: MediaMetadataRetriever, namePrefix: String): File? {
     return try {
       val art = retriever.embeddedPicture ?: return null
-      val cacheFile = File(context.cacheDir, "cover_${namePrefix.hashCode()}.jpg")
+      val coverDir = com.example.engine.AudioCoverExtractor.getCoverCacheDir(context.cacheDir)
+      val cacheFile = File(coverDir, "local_cover_${sha256Hex16(namePrefix)}.jpg")
       if (!cacheFile.exists()) {
         FileOutputStream(cacheFile).use { it.write(art) }
       }
