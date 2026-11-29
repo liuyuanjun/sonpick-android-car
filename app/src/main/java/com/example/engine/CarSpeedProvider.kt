@@ -50,14 +50,20 @@ object CarSpeedProvider {
   fun hasLocationPermission(context: Context): Boolean {
     return ContextCompat.checkSelfPermission(
       context, Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
+    ) == PackageManager.PERMISSION_GRANTED ||
+      ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_COARSE_LOCATION
+      ) == PackageManager.PERMISSION_GRANTED
   }
 
   /**
    * 返回需要请求的权限数组。
    */
   fun requiredPermissions(): Array<String> {
-    return arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    return arrayOf(
+      Manifest.permission.ACCESS_FINE_LOCATION,
+      Manifest.permission.ACCESS_COARSE_LOCATION
+    )
   }
 
   /**
