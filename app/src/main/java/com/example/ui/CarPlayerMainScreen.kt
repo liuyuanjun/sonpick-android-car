@@ -123,6 +123,8 @@ fun CarPlayerMainScreen(
   val showHealthDialog by viewModel.showCarHealthDialog.collectAsState()
   val showThemeDialog by viewModel.showThemeDialog.collectAsState()
   val currentTheme by viewModel.currentTheme.collectAsState()
+  val isAutoCoverThemeEnabled by viewModel.isAutoCoverThemeEnabled.collectAsState()
+  val isCoverThemeApplied by viewModel.isCoverThemeApplied.collectAsState()
   val webDavServers by viewModel.webDavServers.collectAsState()
   val activeEqualizer by viewModel.activeEqualizer.collectAsState()
   val isGaplessEnabled by viewModel.isGaplessPreloadEnabled.collectAsState()
@@ -516,6 +518,9 @@ fun CarPlayerMainScreen(
   if (showThemeDialog) {
     CarThemeDialog(
       currentTheme = currentTheme,
+      isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
+      isCoverThemeApplied = isCoverThemeApplied,
+      onToggleAutoCoverTheme = { viewModel.toggleAutoCoverTheme() },
       onSelectPreset = { viewModel.selectThemePreset(it) },
       onToggleStealthNightMode = { viewModel.toggleStealthNightMode() },
       onSetCustomAccent = { viewModel.setCustomAccent(it) },

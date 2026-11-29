@@ -1,0 +1,191 @@
+package com.example
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.Color
+import androidx.test.core.app.ApplicationProvider
+import com.example.model.MediaItem
+import com.example.model.MediaSource
+import com.example.ui.theme.CarThemePresets
+import com.example.ui.theme.CoverThemeExtractor
+import com.example.ui.theme.ExtractedCoverPalette
+import com.example.viewmodel.CarPlayerViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.abs
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CoverThemeExtractorTest {
+
+  @Test
+  fun `extracts dominant hue and distinct secondary accent from chromatic pixels`() {
+    val pixels = IntArray(400) { idx ->
+      if (idx < 280) 0xFFE63946.toInt() else 0xFF00B4D8.toInt() // 70% crimson red, 30% bright cyan
+    }
+
+    val palette = CoverThemeExtractor.extractPaletteFromPixels(pixels)
+    assertNotNull("Chromatic pixels should yield an extracted palette", palette)
+
+    val primaryHue = palette!!.primaryHue
+    val redDistance = minOf(abs(primaryHue - 355f), 360f - abs(primaryHue - 355f))
+    assertTrue("Primary hue ($primaryHue) should be near crimson red", redDistance < 20f)
+
+    val accentHue = palette.accentHue
+    val cyanDistance = minOf(abs(accentHue - 190f), 360f - abs(accentHue - 190f))
+    assertTrue("Secondary accent hue ($accentHue) should detect cyan cluster", cyanDistance < 25f)
+  }
+
+  @Test
+  fun `rejects monochrome pure white and pure black covers for graceful fallback`() {
+    val whitePixels = IntArray(256) { 0xFFFFFFFF.toInt() }
+    val blackPixels = IntArray(256) { 0xFF0A0A0A.toInt() }
+    val grayPixels = IntArray(256) { 0xFF808080.toInt() }
+
+    assertNull(CoverThemeExtractor.extractPaletteFromPixels(whitePixels))
+    assertNull(CoverThemeExtractor.extractPaletteFromPixels(blackPixels))
+    assertNull(CoverThemeExtractor.extractPaletteFromPixels(grayPixels))
+  }
+
+  @Test
+  fun `automotive theme enforces anti-glare dark surfaces and WCAG contrast across all 360 hues`() {
+    val onPrimaryDark = Color(0xFF04141B)
+
+    for (hueStep in 0 until 360 step 15) {
+      val palette = ExtractedCoverPalette(
+        primaryHue = hueStep.toFloat(),
+        primarySaturation = 0.85f,
+        accentHue = ((hueStep + 45) % 360).toFloat(),
+        accentSaturation = 0.80f
+      )
+      val theme = CoverThemeExtractor.buildAutomotiveTheme(CarThemePresets.defaultPreset, palette)
+
+      val bgLum = CoverThemeExtractor.relativeLuminance(theme.background)
+      assertTrue(
+        "Background luminance ($bgLum) must stay anti-glare dark for hue=$hueStep",
+        bgLum < 0.02f
+      )
+
+      val primaryVsSurface = CoverThemeExtractor.contrastRatio(theme.primary, theme.surfaceVariant)
+      assertTrue(
+        "Primary contrast vs surfaceVariant ($primaryVsSurface) must be >= 4.5 for hue=$hueStep",
+        primaryVsSurface >= 4.5f
+      )
+
+      val primaryVsDarkText = CoverThemeExtractor.contrastRatio(theme.primary, onPrimaryDark)
+      assertTrue(
+        "Primary contrast vs dark button text ($primaryVsDarkText) must be >= 4.5 for hue=$hueStep",
+        primaryVsDarkText >= 4.5f
+      )
+
+      val accentVsSurface = CoverThemeExtractor.contrastRatio(theme.accent, theme.surfaceVariant)
+      assertTrue(
+        "Accent contrast vs surfaceVariant ($accentVsSurface) must be >= 4.5 for hue=$hueStep",
+        accentVsSurface >= 4.5f
+      )
+    }
+  }
+
+  @Test
+  fun `stealth night mode preserves pure black cabin surfaces when applying cover palette`() {
+    val stealthBase = CarThemePresets.defaultPreset.copy(isStealthNightMode = true)
+    val palette = ExtractedCoverPalette(
+      primaryHue = 35f,
+      primarySaturation = 0.90f,
+      accentHue = 210f,
+      accentSaturation = 0.85f
+    )
+
+    val theme = CoverThemeExtractor.buildAutomotiveTheme(stealthBase, palette)
+    assertTrue(theme.isStealthNightMode)
+    assertEquals(Color(0xFF000000), theme.background)
+    assertEquals(Color(0xFF0A0A0A), theme.surface)
+    assertTrue(CoverThemeExtractor.contrastRatio(theme.primary, theme.surfaceVariant) >= 4.5f)
+  }
+
+  @Test
+  fun `computes aggressive power-of-two downsampling for large covers`() {
+    assertEquals(64, CoverThemeExtractor.computeInSampleSize(4000, 4000, 40))
+    assertEquals(16, CoverThemeExtractor.computeInSampleSize(1000, 1000, 40))
+    assertEquals(1, CoverThemeExtractor.computeInSampleSize(32, 32, 40))
+  }
+
+  @Test
+  fun `extracts from local file with LRU caching and integrates cleanly with ViewModel`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    CoverThemeExtractor.clearCache()
+
+    val coverFile = File(context.cacheDir, "test_warm_amber_cover.png")
+    val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+    bmp.eraseColor(0xFFFF7A00.toInt()) // Warm orange-amber cover
+    FileOutputStream(coverFile).use { out ->
+      bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+    }
+    bmp.recycle()
+
+    try {
+      // 1. Direct extraction + LRU cache verification
+      assertFalse(CoverThemeExtractor.getCachedPalette(coverFile.absolutePath).first)
+      val palette = CoverThemeExtractor.extractFromCoverSource(context, coverFile.absolutePath)
+      assertNotNull(palette)
+      val (hit, cached) = CoverThemeExtractor.getCachedPalette(coverFile.absolutePath)
+      assertTrue("Second lookup should hit in-memory LRU cache", hit)
+      assertEquals(palette, cached)
+
+      // 2. ViewModel integration (cache hit applies synchronously)
+      val viewModel = CarPlayerViewModel()
+      viewModel.resetToDefaultTheme()
+      val basePrimary = viewModel.currentTheme.value.primary
+
+      val track = MediaItem(
+        id = "cover_theme_track_1",
+        title = "日落大道",
+        artist = "测试歌手",
+        album = "暖金专辑",
+        durationSec = 210,
+        source = MediaSource.LOCAL,
+        format = "FLAC",
+        audioSpecs = "本地无损",
+        mediaUrl = "",
+        coverUrl = coverFile.absolutePath,
+        gradientStart = 0xFF0D324D,
+        gradientEnd = 0xFF007A87
+      )
+      viewModel.selectMedia(track)
+
+      // Auto cover theme starts OFF -> theme stays default
+      assertFalse(viewModel.isAutoCoverThemeEnabled.value)
+      assertEquals(basePrimary, viewModel.currentTheme.value.primary)
+
+      // Toggle ON -> theme updates immediately to warm amber cover hue
+      viewModel.toggleAutoCoverTheme(true)
+      assertTrue(viewModel.isAutoCoverThemeEnabled.value)
+      assertTrue(viewModel.isCoverThemeApplied.value)
+      assertNotEquals(basePrimary, viewModel.currentTheme.value.primary)
+
+      // Toggling Stealth Night Mode keeps auto cover theme active while forcing pure black background
+      viewModel.toggleStealthNightMode()
+      assertTrue(viewModel.isAutoCoverThemeEnabled.value)
+      assertEquals(Color(0xFF000000), viewModel.currentTheme.value.background)
+
+      // Selecting a manual preset disables auto cover theme and applies that preset immediately
+      viewModel.selectThemePreset(CarThemePresets.TRACK_RED)
+      assertFalse(viewModel.isAutoCoverThemeEnabled.value)
+      assertFalse(viewModel.isCoverThemeApplied.value)
+      assertEquals(CarThemePresets.TRACK_RED.primary, viewModel.currentTheme.value.primary)
+    } finally {
+      coverFile.delete()
+      CoverThemeExtractor.clearCache()
+    }
+  }
+}

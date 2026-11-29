@@ -20,6 +20,8 @@ import com.example.model.WebDavServer
 import com.example.ui.theme.CarAccentColor
 import com.example.ui.theme.CarThemePreset
 import com.example.ui.theme.CarThemePresets
+import com.example.ui.theme.CoverThemeExtractor
+import com.example.ui.theme.ExtractedCoverPalette
 import com.example.webdav.WebDavConnectivityVerifier
 import com.example.webdav.WebDavDirectoryResult
 import com.example.webdav.WebDavDirectoryService
@@ -40,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -258,8 +262,17 @@ class CarPlayerViewModel(
   private val _showThemeDialog = MutableStateFlow(false)
   val showThemeDialog: StateFlow<Boolean> = _showThemeDialog.asStateFlow()
 
+  private var manualBaseTheme: CarThemePreset = CarThemePresets.defaultPreset
+  private var activeCoverPalette: ExtractedCoverPalette? = null
+
   private val _currentTheme = MutableStateFlow(CarThemePresets.defaultPreset)
   val currentTheme: StateFlow<CarThemePreset> = _currentTheme.asStateFlow()
+
+  private val _isAutoCoverThemeEnabled = MutableStateFlow(false)
+  val isAutoCoverThemeEnabled: StateFlow<Boolean> = _isAutoCoverThemeEnabled.asStateFlow()
+
+  private val _isCoverThemeApplied = MutableStateFlow(false)
+  val isCoverThemeApplied: StateFlow<Boolean> = _isCoverThemeApplied.asStateFlow()
 
   private val _simulatedSpeedKmh = MutableStateFlow(0)
   val simulatedSpeedKmh: StateFlow<Int> = _simulatedSpeedKmh.asStateFlow()
@@ -307,6 +320,8 @@ class CarPlayerViewModel(
   private var libraryCoverPrefetchJob: Job? = null
   private var cloudScanJob: Job? = null
   private var cloudDbObserveJob: Job? = null
+  private var coverThemeJob: Job? = null
+  private var coverThemeObserverJob: Job? = null
 
   private val lyricHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
@@ -359,6 +374,8 @@ class CarPlayerViewModel(
   init {
     try {
       CarPlaybackSessionBridge.registerDelegate(playbackCommandDelegate)
+      restoreThemePreferences()
+      observeCurrentCoverForTheme()
       loadPersistedWebDavConfigs()
       loadFavoriteIds()
       restorePlaybackProgress()
@@ -1331,14 +1348,33 @@ class CarPlayerViewModel(
   }
 
   fun selectThemePreset(preset: CarThemePreset) {
+    coverThemeJob?.cancel()
+    activeCoverPalette = null
+    _isCoverThemeApplied.value = false
+    _isAutoCoverThemeEnabled.value = false
+    manualBaseTheme = preset
     _currentTheme.value = preset
+    persistThemePreferences()
+  }
+
+  fun toggleAutoCoverTheme(enabled: Boolean? = null) {
+    val target = enabled ?: !_isAutoCoverThemeEnabled.value
+    _isAutoCoverThemeEnabled.value = target
+    persistThemePreferences()
+    if (target) {
+      applyCoverThemeForCurrentTrack(immediate = true)
+    } else {
+      coverThemeJob?.cancel()
+      activeCoverPalette = null
+      _isCoverThemeApplied.value = false
+      _currentTheme.value = manualBaseTheme
+    }
   }
 
   fun toggleStealthNightMode() {
-    val current = _currentTheme.value
-    val newStealth = !current.isStealthNightMode
-    if (newStealth) {
-      _currentTheme.value = current.copy(
+    val newStealth = !manualBaseTheme.isStealthNightMode
+    manualBaseTheme = if (newStealth) {
+      manualBaseTheme.copy(
         isStealthNightMode = true,
         background = androidx.compose.ui.graphics.Color(0xFF000000),
         surface = androidx.compose.ui.graphics.Color(0xFF0A0A0A),
@@ -1347,8 +1383,8 @@ class CarPlayerViewModel(
       )
     } else {
       // Find original preset or restore default surfaces
-      val basePreset = CarThemePresets.presets.find { it.id == current.id } ?: CarThemePresets.defaultPreset
-      _currentTheme.value = current.copy(
+      val basePreset = CarThemePresets.presets.find { it.id == manualBaseTheme.id } ?: CarThemePresets.defaultPreset
+      manualBaseTheme.copy(
         isStealthNightMode = false,
         background = basePreset.background,
         surface = basePreset.surface,
@@ -1356,18 +1392,152 @@ class CarPlayerViewModel(
         border = basePreset.border
       )
     }
+
+    val palette = activeCoverPalette
+    _currentTheme.value = if (_isAutoCoverThemeEnabled.value && palette != null) {
+      CoverThemeExtractor.buildAutomotiveTheme(manualBaseTheme, palette)
+    } else {
+      manualBaseTheme
+    }
+    persistThemePreferences()
   }
 
   fun setCustomAccent(accent: CarAccentColor) {
-    val current = _currentTheme.value
-    _currentTheme.value = current.copy(
+    coverThemeJob?.cancel()
+    activeCoverPalette = null
+    _isCoverThemeApplied.value = false
+    _isAutoCoverThemeEnabled.value = false
+    manualBaseTheme = manualBaseTheme.copy(
       primary = accent.color,
       primaryGlow = accent.glow
     )
+    _currentTheme.value = manualBaseTheme
+    persistThemePreferences()
   }
 
   fun resetToDefaultTheme() {
+    coverThemeJob?.cancel()
+    activeCoverPalette = null
+    _isCoverThemeApplied.value = false
+    _isAutoCoverThemeEnabled.value = false
+    manualBaseTheme = CarThemePresets.defaultPreset
     _currentTheme.value = CarThemePresets.defaultPreset
+    persistThemePreferences()
+  }
+
+  private fun observeCurrentCoverForTheme() {
+    coverThemeObserverJob?.cancel()
+    coverThemeObserverJob = viewModelScope.launch {
+      _currentMedia
+        .map { Triple(it.id, it.coverUrl, it.isVideo) }
+        .distinctUntilChanged()
+        .collect {
+          if (_isAutoCoverThemeEnabled.value) {
+            applyCoverThemeForCurrentTrack(immediate = false)
+          }
+        }
+    }
+  }
+
+  private fun applyCoverThemeForCurrentTrack(immediate: Boolean = false) {
+    coverThemeJob?.cancel()
+    if (!_isAutoCoverThemeEnabled.value) return
+
+    val media = _currentMedia.value
+    val coverUrl = media.coverUrl
+    if (media.id.isBlank() || media.isVideo || coverUrl.isNullOrBlank()) {
+      activeCoverPalette = null
+      _isCoverThemeApplied.value = false
+      _currentTheme.value = manualBaseTheme
+      return
+    }
+
+    // Fast path: 0ms hit from in-memory LRU cache (avoids coroutine & debounce overhead on repeat plays)
+    val (cacheHit, cachedPalette) = CoverThemeExtractor.getCachedPalette(coverUrl)
+    if (cacheHit) {
+      if (cachedPalette != null) {
+        activeCoverPalette = cachedPalette
+        _isCoverThemeApplied.value = true
+        _currentTheme.value = CoverThemeExtractor.buildAutomotiveTheme(manualBaseTheme, cachedPalette)
+      } else {
+        activeCoverPalette = null
+        _isCoverThemeApplied.value = false
+        _currentTheme.value = manualBaseTheme
+      }
+      return
+    }
+
+    // Remote http(s) covers will emit again once AudioCoverExtractor caches them locally
+    if (coverUrl.startsWith("http://", ignoreCase = true) || coverUrl.startsWith("https://", ignoreCase = true)) {
+      activeCoverPalette = null
+      _isCoverThemeApplied.value = false
+      _currentTheme.value = manualBaseTheme
+      return
+    }
+
+    val expectedTrackId = media.id
+    coverThemeJob = viewModelScope.launch {
+      if (!immediate) {
+        // Light debounce prevents redundant thumbnail decodes when rapidly skipping tracks on low-end head units
+        delay(60L)
+      }
+      val extracted = withContext(Dispatchers.Default) {
+        val ctx = try {
+          CarApplication.safeContext ?: CarApplication.instance
+        } catch (_: Throwable) {
+          null
+        }
+        CoverThemeExtractor.extractFromCoverSource(ctx, coverUrl)
+      }
+      if (!_isAutoCoverThemeEnabled.value || _currentMedia.value.id != expectedTrackId) return@launch
+
+      if (extracted != null) {
+        activeCoverPalette = extracted
+        _isCoverThemeApplied.value = true
+        _currentTheme.value = CoverThemeExtractor.buildAutomotiveTheme(manualBaseTheme, extracted)
+      } else {
+        activeCoverPalette = null
+        _isCoverThemeApplied.value = false
+        _currentTheme.value = manualBaseTheme
+      }
+    }
+  }
+
+  private fun persistThemePreferences() {
+    try {
+      progressPrefs?.edit()?.apply {
+        putString("theme_preset_id", manualBaseTheme.id)
+        putBoolean("theme_stealth_night", manualBaseTheme.isStealthNightMode)
+        putBoolean("theme_auto_cover_enabled", _isAutoCoverThemeEnabled.value)
+        apply()
+      }
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun restoreThemePreferences() {
+    try {
+      val prefs = progressPrefs ?: return
+      val savedPresetId = prefs.getString("theme_preset_id", null)
+      val savedStealth = prefs.getBoolean("theme_stealth_night", false)
+      val savedAutoCover = prefs.getBoolean("theme_auto_cover_enabled", false)
+
+      val base = CarThemePresets.presets.find { it.id == savedPresetId } ?: CarThemePresets.defaultPreset
+      manualBaseTheme = if (savedStealth) {
+        base.copy(
+          isStealthNightMode = true,
+          background = androidx.compose.ui.graphics.Color(0xFF000000),
+          surface = androidx.compose.ui.graphics.Color(0xFF0A0A0A),
+          surfaceVariant = androidx.compose.ui.graphics.Color(0xFF141414),
+          border = androidx.compose.ui.graphics.Color(0xFF222222)
+        )
+      } else {
+        base
+      }
+      _currentTheme.value = manualBaseTheme
+      _isAutoCoverThemeEnabled.value = savedAutoCover
+    } catch (_: Throwable) {
+    }
   }
 
   private fun observeActiveServerDatabase(serverId: String) {
@@ -1886,6 +2056,8 @@ class CarPlayerViewModel(
     libraryCoverPrefetchJob?.cancel()
     cloudScanJob?.cancel()
     cloudDbObserveJob?.cancel()
+    coverThemeJob?.cancel()
+    coverThemeObserverJob?.cancel()
     healthMonitorJob?.cancel()
     speedMonitorJob?.cancel()
     super.onCleared()

@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Palette
@@ -60,6 +61,9 @@ import com.example.ui.theme.CarThemePresets
 @Composable
 fun CarThemeDialog(
   currentTheme: CarThemePreset,
+  isAutoCoverThemeEnabled: Boolean = false,
+  isCoverThemeApplied: Boolean = false,
+  onToggleAutoCoverTheme: () -> Unit = {},
   onSelectPreset: (CarThemePreset) -> Unit,
   onToggleStealthNightMode: () -> Unit,
   onSetCustomAccent: (CarAccentColor) -> Unit,
@@ -155,6 +159,16 @@ fun CarThemeDialog(
         StealthNightModeCard(
           isEnabled = currentTheme.isStealthNightMode,
           onToggle = onToggleStealthNightMode
+        )
+      }
+
+      // Section: Album Cover Auto-Theme Toggle (Low-Overhead Automotive Engine)
+      item {
+        AutoCoverThemeCard(
+          isEnabled = isAutoCoverThemeEnabled,
+          isCoverThemeApplied = isCoverThemeApplied,
+          activeTheme = currentTheme,
+          onToggle = onToggleAutoCoverTheme
         )
       }
 
@@ -264,7 +278,7 @@ fun CarThemeDialog(
 
       // List of Presets
       items(CarThemePresets.presets) { preset ->
-        val isSelected = currentTheme.id == preset.id
+        val isSelected = !isAutoCoverThemeEnabled && currentTheme.id == preset.id
         ThemePresetCard(
           preset = preset,
           isSelected = isSelected,
@@ -359,6 +373,121 @@ private fun StealthNightModeCard(
         uncheckedTrackColor = Color(0xFF1E2838)
       ),
       modifier = Modifier.testTag("stealth_night_switch")
+    )
+  }
+}
+
+@Composable
+private fun AutoCoverThemeCard(
+  isEnabled: Boolean,
+  isCoverThemeApplied: Boolean,
+  activeTheme: CarThemePreset,
+  onToggle: () -> Unit
+) {
+  val statusBadgeText = when {
+    isEnabled && isCoverThemeApplied -> "已取色生效"
+    isEnabled -> "等待封面"
+    else -> "轻量低耗"
+  }
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(10.dp))
+      .background(if (isEnabled) CarCyan.copy(alpha = 0.08f) else CarSurfaceVariant)
+      .border(
+        width = 1.dp,
+        color = if (isEnabled) CarCyan else CarBorder,
+        shape = RoundedCornerShape(10.dp)
+      )
+      .clickable { onToggle() }
+      .padding(horizontal = 14.dp, vertical = 10.dp)
+      .testTag("auto_cover_theme_card"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.weight(1f)
+    ) {
+      Box(
+        modifier = Modifier
+          .size(36.dp)
+          .clip(CircleShape)
+          .background(if (isEnabled) CarCyan.copy(alpha = 0.2f) else Color(0xFF0C0E14)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.AutoAwesome,
+          contentDescription = null,
+          tint = if (isEnabled) CarCyan else CarTextSecondary,
+          modifier = Modifier.size(20.dp)
+        )
+      }
+      Spacer(modifier = Modifier.width(12.dp))
+      Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = "封面色彩自动随动",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isEnabled) CarCyan else CarTextPrimary
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(3.dp))
+              .background(if (isEnabled) CarCyan.copy(alpha = 0.2f) else Color(0xFF28344A))
+              .padding(horizontal = 5.dp, vertical = 1.5.dp)
+          ) {
+            Text(
+              text = statusBadgeText,
+              fontSize = 9.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (isEnabled) CarCyan else CarTextSecondary
+            )
+          }
+          if (isEnabled && isCoverThemeApplied) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+              modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(activeTheme.primary)
+                .border(0.6.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Box(
+              modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(activeTheme.accent)
+                .border(0.6.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = "极简缩略图异步取色并强制暗色防眩光校验，老旧车机流畅运行",
+          fontSize = 10.sp,
+          color = CarTextMuted,
+          lineHeight = 14.sp
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.width(10.dp))
+
+    Switch(
+      checked = isEnabled,
+      onCheckedChange = { onToggle() },
+      colors = SwitchDefaults.colors(
+        checkedThumbColor = CarCyan,
+        checkedTrackColor = CarCyan.copy(alpha = 0.3f),
+        uncheckedThumbColor = CarTextSecondary,
+        uncheckedTrackColor = Color(0xFF1E2838)
+      ),
+      modifier = Modifier.testTag("auto_cover_theme_switch")
     )
   }
 }
