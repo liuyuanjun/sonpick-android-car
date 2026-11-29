@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.model.MediaItem
 import com.example.model.MediaSource
+import com.example.model.PlaybackQueueContext
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
 import com.example.ui.theme.CarBorder
@@ -88,6 +89,8 @@ fun PlaylistDrawer(
   onSelectSource: (MediaSource?) -> Unit,
   onSelectTrack: (MediaItem) -> Unit,
   onToggleFavorite: (String) -> Unit = {},
+  activeQueueContext: PlaybackQueueContext? = null,
+  onClearActiveQueue: () -> Unit = {},
   onClose: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -204,6 +207,55 @@ fun PlaylistDrawer(
           fontSize = 11.sp,
           color = CarCyan,
           fontWeight = FontWeight.Medium
+        )
+      }
+    }
+
+    if (activeQueueContext != null) {
+      Spacer(modifier = Modifier.height(6.dp))
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(8.dp))
+          .background(CarCyan.copy(alpha = 0.14f))
+          .border(0.8.dp, CarCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+          .padding(horizontal = 10.dp, vertical = 6.dp)
+          .testTag("playlist_active_queue_banner"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
+        ) {
+          Icon(
+            imageVector = Icons.Default.GraphicEq,
+            contentDescription = null,
+            tint = CarCyan,
+            modifier = Modifier.size(14.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "专属队列：${activeQueueContext.label} (${activeQueueContext.tracks.size}首)",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarCyan,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "切回全部",
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          color = CarTextPrimary,
+          modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(CarSurfaceVariant)
+            .clickable { onClearActiveQueue() }
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .testTag("playlist_clear_queue_btn")
         )
       }
     }

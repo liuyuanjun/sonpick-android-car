@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.model.LibraryQueueType
 import com.example.model.MediaSource
 import com.example.scanner.LocalMediaScanner
 import com.example.ui.components.CarAmbientWaveBackground
@@ -42,6 +43,7 @@ import com.example.ui.dialogs.CarHealthDialog
 import com.example.ui.dialogs.CarThemeDialog
 import com.example.ui.dialogs.EqualizerSheet
 import com.example.ui.dialogs.SleepTimerDialog
+import com.example.ui.screens.MusicLibraryScreen
 import com.example.ui.screens.PrivateCloudScreen
 import com.example.ui.screens.WebDavConfigScreen
 import com.example.viewmodel.CarPlayerViewModel
@@ -106,6 +108,8 @@ fun CarPlayerMainScreen(
   }
 
   val showPlaylistDrawer by viewModel.showPlaylistDrawer.collectAsState()
+  val showMusicLibrary by viewModel.showMusicLibrary.collectAsState()
+  val activeQueueContext by viewModel.activeQueueContext.collectAsState()
   val showWebDavSheet by viewModel.showWebDavSheet.collectAsState()
   val showWebDavConfigScreen by viewModel.showWebDavConfigScreen.collectAsState()
   val savedWebDavConfigs by viewModel.savedWebDavConfigs.collectAsState()
@@ -161,10 +165,12 @@ fun CarPlayerMainScreen(
       isReverseMuted = isReverseMuted,
       carHealth = carHealth,
       isPlaylistOpen = showPlaylistDrawer,
+      isMusicLibraryOpen = showMusicLibrary,
       isSleepTimerActive = isSleepTimerActive,
       sleepTimerMinutes = sleepTimerRemainingMin,
       onViewModeChange = { viewModel.setViewMode(it) },
       onTogglePlaylist = { viewModel.togglePlaylistDrawer() },
+      onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
       onOpenWebDav = { viewModel.toggleWebDavSheet(true) },
       onOpenEqualizer = { viewModel.toggleEqualizerSheet(true) },
       onOpenTheme = { viewModel.toggleThemeDialog(true) },
@@ -285,6 +291,50 @@ fun CarPlayerMainScreen(
           }
         }
 
+        // Full-Screen Music Library (Albums & Artists) inside main display stage
+        androidx.compose.animation.AnimatedVisibility(
+          visible = showMusicLibrary,
+          enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
+          exit = slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
+          modifier = Modifier.fillMaxSize()
+        ) {
+          MusicLibraryScreen(
+            mediaList = mediaList,
+            currentMedia = currentMedia,
+            isPlaying = isPlaying,
+            selectedSource = sourceFilter,
+            sourceCounts = sourceCounts,
+            activeQueueContext = activeQueueContext,
+            favoriteIds = favoriteIds,
+            isTrackPreloaded = { viewModel.isTrackPreloaded(it) || it == preloadedTrackId },
+            onSelectSource = { viewModel.setSourceFilter(it) },
+            onPlayAlbum = { album, startTrack, shuffle ->
+              viewModel.playFromQueue(
+                tracks = album.tracks,
+                startTrack = startTrack,
+                label = "专辑 · ${album.name}",
+                groupType = LibraryQueueType.ALBUM,
+                groupId = album.id,
+                shuffle = shuffle
+              )
+            },
+            onPlayArtist = { artist, startTrack, shuffle ->
+              viewModel.playFromQueue(
+                tracks = artist.tracks,
+                startTrack = startTrack,
+                label = "艺术家 · ${artist.name}",
+                groupType = LibraryQueueType.ARTIST,
+                groupId = artist.id,
+                shuffle = shuffle
+              )
+            },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onScanLocalMedia = { triggerLocalAndUsbScan() },
+            onOpenPrivateCloud = { viewModel.toggleWebDavSheet(true) },
+            onClose = { viewModel.toggleMusicLibrary(false) }
+          )
+        }
+
         // Slide-in Playlist Drawer from Right
         androidx.compose.animation.AnimatedVisibility(
           visible = showPlaylistDrawer,
@@ -308,10 +358,12 @@ fun CarPlayerMainScreen(
             onSyncCloud = { viewModel.syncCloudMusicLibrary(fullRescan = true) },
             onSelectSource = { viewModel.setSourceFilter(it) },
             onSelectTrack = {
-              viewModel.selectMedia(it)
+              viewModel.selectMediaFromGlobalLibrary(it)
               viewModel.togglePlaylistDrawer(false)
             },
             onToggleFavorite = { viewModel.toggleFavorite(it) },
+            activeQueueContext = activeQueueContext,
+            onClearActiveQueue = { viewModel.clearActiveQueueContext() },
             onClose = { viewModel.togglePlaylistDrawer(false) },
             modifier = Modifier.width(if (isWideLayout) 360.dp else maxWidth * 0.9f)
           )

@@ -8,9 +8,11 @@ import com.example.data.WebDavConfigRepository
 import com.example.lyric.LrcParser
 import com.example.model.CarSystemHealth
 import com.example.model.EqualizerPreset
+import com.example.model.LibraryQueueType
 import com.example.model.MediaItem
 import com.example.model.MediaSource
 import com.example.model.PlaybackMode
+import com.example.model.PlaybackQueueContext
 import com.example.model.STANDBY_EMPTY_MEDIA
 import com.example.model.WebDavConfig
 import com.example.model.WebDavConnectivityResult
@@ -237,6 +239,12 @@ class CarPlayerViewModel(
 
   private val _showPlaylistDrawer = MutableStateFlow(false)
   val showPlaylistDrawer: StateFlow<Boolean> = _showPlaylistDrawer.asStateFlow()
+
+  private val _showMusicLibrary = MutableStateFlow(false)
+  val showMusicLibrary: StateFlow<Boolean> = _showMusicLibrary.asStateFlow()
+
+  private val _activeQueueContext = MutableStateFlow<PlaybackQueueContext?>(null)
+  val activeQueueContext: StateFlow<PlaybackQueueContext?> = _activeQueueContext.asStateFlow()
 
   private val _showWebDavSheet = MutableStateFlow(false)
   val showWebDavSheet: StateFlow<Boolean> = _showWebDavSheet.asStateFlow()
@@ -506,12 +514,12 @@ class CarPlayerViewModel(
   }
 
   fun getUpcomingNextTrack(): MediaItem? {
-    val currentList = getFilteredMediaList()
+    val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return null
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
     val nextIndex = when (_playbackMode.value) {
       PlaybackMode.SEQUENCE -> (currentIndex + 1) % currentList.size
-      PlaybackMode.REPEAT_ONE -> currentIndex
+      PlaybackMode.REPEAT_ONE -> if (currentIndex >= 0) currentIndex else 0
       PlaybackMode.SHUFFLE -> {
         if (currentList.size > 1) (currentIndex + 1) % currentList.size else 0
       }
@@ -651,7 +659,7 @@ class CarPlayerViewModel(
 
   fun togglePlayPause() {
     if (_currentMedia.value.id.isBlank()) {
-      val first = getFilteredMediaList().firstOrNull() ?: return
+      val first = getActivePlaybackQueue().firstOrNull() ?: return
       selectMedia(first)
       return
     }
@@ -675,7 +683,7 @@ class CarPlayerViewModel(
   }
 
   fun playNext() {
-    val currentList = getFilteredMediaList()
+    val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
     val nextIndex = when (_playbackMode.value) {
@@ -692,13 +700,54 @@ class CarPlayerViewModel(
   }
 
   fun playPrevious() {
-    val currentList = getFilteredMediaList()
+    val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
     val prevIndex = if (currentIndex <= 0) currentList.size - 1 else currentIndex - 1
     val prevItem = currentList[prevIndex]
     preloadEngine?.onTrackHandoff(prevItem.id)
     selectMedia(prevItem)
+  }
+
+  /**
+   * Switch active playback queue to a dedicated Album or Artist scope and start playback.
+   */
+  fun playFromQueue(
+    tracks: List<MediaItem>,
+    startTrack: MediaItem? = null,
+    label: String,
+    groupType: LibraryQueueType,
+    groupId: String,
+    shuffle: Boolean = false
+  ) {
+    val validTracks = tracks.filter { it.id.isNotBlank() }
+    if (validTracks.isEmpty()) return
+    _activeQueueContext.value = PlaybackQueueContext(
+      label = label,
+      groupType = groupType,
+      groupId = groupId,
+      tracks = validTracks
+    )
+    if (shuffle) {
+      _playbackMode.value = PlaybackMode.SHUFFLE
+    } else if (startTrack == null && _playbackMode.value == PlaybackMode.SHUFFLE) {
+      _playbackMode.value = PlaybackMode.SEQUENCE
+    }
+    val target = startTrack ?: if (shuffle) {
+      validTracks[Random.nextInt(validTracks.size)]
+    } else {
+      validTracks.first()
+    }
+    selectMedia(target)
+  }
+
+  fun clearActiveQueueContext() {
+    _activeQueueContext.value = null
+  }
+
+  fun selectMediaFromGlobalLibrary(item: MediaItem) {
+    _activeQueueContext.value = null
+    selectMedia(item)
   }
 
   fun selectMedia(item: MediaItem) {
@@ -1024,14 +1073,32 @@ class CarPlayerViewModel(
 
   fun setViewMode(mode: ViewMode) {
     _currentViewMode.value = mode
+    _showMusicLibrary.value = false
+    _showPlaylistDrawer.value = false
   }
 
   fun togglePlaylistDrawer(show: Boolean? = null) {
-    _showPlaylistDrawer.value = show ?: !_showPlaylistDrawer.value
+    val next = show ?: !_showPlaylistDrawer.value
+    _showPlaylistDrawer.value = next
+    if (next) {
+      _showMusicLibrary.value = false
+    }
+  }
+
+  fun toggleMusicLibrary(show: Boolean? = null) {
+    val next = show ?: !_showMusicLibrary.value
+    _showMusicLibrary.value = next
+    if (next) {
+      _showPlaylistDrawer.value = false
+    }
   }
 
   fun toggleWebDavSheet(show: Boolean? = null) {
-    _showWebDavSheet.value = show ?: !_showWebDavSheet.value
+    val next = show ?: !_showWebDavSheet.value
+    _showWebDavSheet.value = next
+    if (next) {
+      _showMusicLibrary.value = false
+    }
   }
 
   fun toggleEqualizerSheet(show: Boolean? = null) {
@@ -1568,6 +1635,20 @@ class CarPlayerViewModel(
   fun getFilteredMediaList(): List<MediaItem> {
     val filter = _sourceFilter.value ?: return _mediaList.value
     return _mediaList.value.filter { it.source == filter }
+  }
+
+  /**
+   * Returns the active playback queue: dedicated Album/Artist queue when active,
+   * overlaid with live metadata (favorites/cache/covers) from mediaList,
+   * or falls back to the source-filtered global library list.
+   */
+  fun getActivePlaybackQueue(): List<MediaItem> {
+    val ctx = _activeQueueContext.value
+    if (ctx != null && ctx.tracks.isNotEmpty()) {
+      val latestById = _mediaList.value.associateBy { it.id }
+      return ctx.tracks.map { queued -> latestById[queued.id] ?: queued }
+    }
+    return getFilteredMediaList()
   }
 
   // ===========================

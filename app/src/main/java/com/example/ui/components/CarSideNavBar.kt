@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QueueMusic
@@ -81,10 +82,12 @@ fun CarSideNavBar(
   isReverseMuted: Boolean,
   carHealth: CarSystemHealth,
   isPlaylistOpen: Boolean,
+  isMusicLibraryOpen: Boolean = false,
   isSleepTimerActive: Boolean = false,
   sleepTimerMinutes: Int = 0,
   onViewModeChange: (ViewMode) -> Unit,
   onTogglePlaylist: () -> Unit,
+  onToggleMusicLibrary: () -> Unit = {},
   onOpenWebDav: () -> Unit,
   onOpenEqualizer: () -> Unit,
   onOpenTheme: () -> Unit,
@@ -186,7 +189,7 @@ fun CarSideNavBar(
       NavRailItem(
         icon = Icons.Default.MusicNote,
         label = "正在播放",
-        isActive = currentViewMode == ViewMode.MUSIC && !isPlaylistOpen,
+        isActive = currentViewMode == ViewMode.MUSIC && !isPlaylistOpen && !isMusicLibraryOpen,
         activeColor = themePrimary,
         onClick = {
           onViewModeChange(ViewMode.MUSIC)
@@ -194,7 +197,17 @@ fun CarSideNavBar(
         testTag = "nav_item_music"
       )
 
-      // 2. Playlist Drawer Toggle
+      // 2. Music Library (Albums & Artists)
+      NavRailItem(
+        icon = Icons.Default.LibraryMusic,
+        label = "音乐库",
+        isActive = isMusicLibraryOpen,
+        activeColor = themePrimary,
+        onClick = onToggleMusicLibrary,
+        testTag = "nav_item_library"
+      )
+
+      // 3. Playlist Drawer Toggle
       NavRailItem(
         icon = Icons.Default.QueueMusic,
         label = "播放列表",

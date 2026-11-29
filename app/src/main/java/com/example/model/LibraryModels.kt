@@ -1,0 +1,416 @@
+package com.example.model
+
+import java.net.URI
+import java.net.URLDecoder
+import java.util.Locale
+
+enum class LibraryTab(val label: String) {
+  ALBUMS("专辑"),
+  ARTISTS("艺术家")
+}
+
+enum class LibraryQueueType(val prefix: String) {
+  ALBUM("专辑"),
+  ARTIST("艺术家")
+}
+
+data class AlbumGroup(
+  val id: String,
+  val name: String,
+  val artist: String,
+  val coverUrl: String?,
+  val gradientStart: Long,
+  val gradientEnd: Long,
+  val tracks: List<MediaItem>,
+  val totalDurationSec: Int,
+  val highlightFormat: String,
+  val sources: Set<MediaSource>
+) {
+  val trackCount: Int
+    get() = tracks.size
+}
+
+data class ArtistGroup(
+  val id: String,
+  val name: String,
+  val avatarCoverUrl: String?,
+  val gradientStart: Long,
+  val gradientEnd: Long,
+  val albums: List<AlbumGroup>,
+  val tracks: List<MediaItem>,
+  val sources: Set<MediaSource>
+) {
+  val trackCount: Int
+    get() = tracks.size
+
+  val albumCount: Int
+    get() = albums.size
+}
+
+data class PlaybackQueueContext(
+  val label: String,
+  val groupType: LibraryQueueType,
+  val groupId: String,
+  val tracks: List<MediaItem>
+)
+
+/**
+ * Pure, non-destructive audio library grouping engine.
+ * - Filters out video tracks and blank standby items
+ * - Normalizes missing/placeholder album and artist tags
+ * - Infers album names from meaningful parent folder paths (local paths & URL-encoded WebDAV URLs)
+ * - Aggregates into AlbumGroup and ArtistGroup collections with natural track sorting
+ */
+object LibraryGroupingEngine {
+  const val UNKNOWN_ALBUM = "未知专辑"
+  const val UNKNOWN_ARTIST = "未知艺术家"
+  const val VARIOUS_ARTISTS = "多位艺术家"
+
+  private val PLACEHOLDER_ALBUMS = setOf(
+    "",
+    "unknown",
+    "<unknown>",
+    "unknown album",
+    "未知",
+    "未知专辑",
+    "未分类",
+    "私有云曲库",
+    "云端曲库",
+    "本地音乐",
+    "车载u盘",
+    "车载u盘/tf",
+    "default",
+    "music",
+    "download",
+    "downloads",
+    "audio",
+    "songs",
+    "根目录"
+  )
+
+  private val PLACEHOLDER_ARTISTS = setOf(
+    "",
+    "unknown",
+    "<unknown>",
+    "unknown artist",
+    "未知",
+    "未知歌手",
+    "未知艺术家",
+    "佚名",
+    "群星"
+  )
+
+  private val GENERIC_FOLDER_NAMES = setOf(
+    "music",
+    "download",
+    "downloads",
+    "audio",
+    "songs",
+    "media",
+    "dav",
+    "webdav",
+    "alist",
+    "openlist",
+    "storage",
+    "emulated",
+    "0",
+    "sdcard",
+    "external",
+    "usb",
+    "udisk",
+    "mnt",
+    "media_rw",
+    "documents",
+    "recordings",
+    "podcasts",
+    "ringtones",
+    "alarms",
+    "notifications",
+    "root",
+    "files",
+    "public",
+    "home",
+    "根目录",
+    "音乐",
+    "歌曲",
+    "下载",
+    "本地音乐",
+    "我的音乐",
+    "私有云"
+  )
+
+  private val FORMAT_PRIORITY = mapOf(
+    "DSD" to 100,
+    "DSF" to 100,
+    "DFF" to 100,
+    "WAV" to 90,
+    "FLAC" to 85,
+    "ALAC" to 82,
+    "APE" to 80,
+    "AIFF" to 78,
+    "HI-RES" to 95,
+    "M4A" to 60,
+    "AAC" to 55,
+    "OGG" to 50,
+    "OPUS" to 50,
+    "MP3" to 40
+  )
+
+  private val NATURAL_TOKEN_REGEX = Regex("(\\d+|\\D+)")
+
+  fun normalizeArtist(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return UNKNOWN_ARTIST
+    val lower = trimmed.lowercase(Locale.ROOT)
+    if (PLACEHOLDER_ARTISTS.contains(lower)) return UNKNOWN_ARTIST
+    return trimmed
+  }
+
+  fun resolveAlbumName(item: MediaItem): String {
+    val rawAlbum = item.album.trim()
+    val lowerAlbum = rawAlbum.lowercase(Locale.ROOT)
+    if (rawAlbum.isNotEmpty() && !PLACEHOLDER_ALBUMS.contains(lowerAlbum)) {
+      return rawAlbum
+    }
+
+    val inferredFolder = extractParentFolderName(item.mediaUrl)
+    if (!inferredFolder.isNullOrBlank()) {
+      return inferredFolder
+    }
+
+    return UNKNOWN_ALBUM
+  }
+
+  internal fun extractParentFolderName(mediaUrl: String?): String? {
+    val raw = mediaUrl?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+
+    // Ignore opaque content:// URIs with no directory segments (e.g. content://media/external/audio/media/42)
+    if (raw.startsWith("content://", ignoreCase = true)) {
+      return null
+    }
+
+    val rawPath = try {
+      if (raw.startsWith("http://", ignoreCase = true) ||
+        raw.startsWith("https://", ignoreCase = true) ||
+        raw.startsWith("file://", ignoreCase = true)
+      ) {
+        URI(raw).rawPath ?: raw
+      } else {
+        raw.substringBefore('?').substringBefore('#')
+      }
+    } catch (_: Throwable) {
+      raw.substringAfter("://", raw)
+        .substringAfter('/', "")
+        .substringBefore('?')
+        .substringBefore('#')
+    }
+
+    val segments = rawPath
+      .replace('\\', '/')
+      .split('/')
+      .filter { it.isNotBlank() }
+
+    if (segments.size < 2) return null
+
+    // Parent folder is the segment immediately preceding the file name
+    val parentRaw = segments[segments.size - 2]
+    val decoded = decodePathSegment(parentRaw).trim()
+    if (decoded.isEmpty() || decoded == "." || decoded == "..") return null
+
+    val lower = decoded.lowercase(Locale.ROOT)
+    if (GENERIC_FOLDER_NAMES.contains(lower) || PLACEHOLDER_ALBUMS.contains(lower)) {
+      return null
+    }
+
+    // Reject numeric-only or drive-letter-like segments
+    if (decoded.all { it.isDigit() } || (decoded.length == 2 && decoded[1] == ':')) {
+      return null
+    }
+
+    return decoded
+  }
+
+  private fun decodePathSegment(segment: String): String {
+    return try {
+      // Preserve literal '+' characters when decoding URI path segments
+      URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
+    } catch (_: Throwable) {
+      segment
+    }
+  }
+
+  fun groupByAlbums(
+    items: List<MediaItem>,
+    query: String = ""
+  ): List<AlbumGroup> {
+    val audioItems = items.filter { it.id.isNotBlank() && !it.isVideo }
+    if (audioItems.isEmpty()) return emptyList()
+
+    val grouped = LinkedHashMap<String, MutableList<MediaItem>>()
+    val displayNames = HashMap<String, String>()
+
+    for (item in audioItems) {
+      val resolvedName = resolveAlbumName(item)
+      val key = resolvedName.lowercase(Locale.ROOT)
+      grouped.getOrPut(key) { mutableListOf() }.add(item)
+      if (!displayNames.containsKey(key)) {
+        displayNames[key] = resolvedName
+      }
+    }
+
+    val normalizedQuery = query.trim()
+    val albumGroups = grouped.entries.map { (key, rawTracks) ->
+      val displayName = displayNames[key] ?: UNKNOWN_ALBUM
+      val sortedTracks = rawTracks.sortedWith(trackNaturalComparator)
+      val distinctArtists = sortedTracks
+        .map { normalizeArtist(it.artist) }
+        .filter { it != UNKNOWN_ARTIST }
+        .distinct()
+
+      val albumArtist = when {
+        distinctArtists.isEmpty() -> UNKNOWN_ARTIST
+        distinctArtists.size == 1 -> distinctArtists[0]
+        distinctArtists.size == 2 -> "${distinctArtists[0]} / ${distinctArtists[1]}"
+        else -> VARIOUS_ARTISTS
+      }
+
+      val bestCover = pickBestCover(sortedTracks)
+      val leadTrack = sortedTracks.first()
+      val totalDuration = sortedTracks.sumOf { it.durationSec.coerceAtLeast(0) }
+      val highlightFormat = pickHighlightFormat(sortedTracks)
+      val sources = sortedTracks.map { it.source }.toSet()
+
+      AlbumGroup(
+        id = "album:$key",
+        name = displayName,
+        artist = albumArtist,
+        coverUrl = bestCover,
+        gradientStart = leadTrack.gradientStart,
+        gradientEnd = leadTrack.gradientEnd,
+        tracks = sortedTracks,
+        totalDurationSec = totalDuration,
+        highlightFormat = highlightFormat,
+        sources = sources
+      )
+    }
+
+    val filtered = if (normalizedQuery.isEmpty()) {
+      albumGroups
+    } else {
+      albumGroups.filter { group ->
+        group.name.contains(normalizedQuery, ignoreCase = true) ||
+          group.artist.contains(normalizedQuery, ignoreCase = true) ||
+          group.tracks.any { track ->
+            track.title.contains(normalizedQuery, ignoreCase = true) ||
+              track.artist.contains(normalizedQuery, ignoreCase = true)
+          }
+      }
+    }
+
+    return filtered.sortedWith(
+      compareBy<AlbumGroup> { it.name == UNKNOWN_ALBUM }
+        .thenComparator { a, b -> compareNatural(a.name, b.name) }
+    )
+  }
+
+  fun groupByArtists(
+    items: List<MediaItem>,
+    query: String = ""
+  ): List<ArtistGroup> {
+    val audioItems = items.filter { it.id.isNotBlank() && !it.isVideo }
+    if (audioItems.isEmpty()) return emptyList()
+
+    val grouped = LinkedHashMap<String, MutableList<MediaItem>>()
+    val displayNames = HashMap<String, String>()
+
+    for (item in audioItems) {
+      val resolvedArtist = normalizeArtist(item.artist)
+      val key = resolvedArtist.lowercase(Locale.ROOT)
+      grouped.getOrPut(key) { mutableListOf() }.add(item)
+      if (!displayNames.containsKey(key)) {
+        displayNames[key] = resolvedArtist
+      }
+    }
+
+    val normalizedQuery = query.trim()
+    val artistGroups = grouped.entries.map { (key, rawTracks) ->
+      val displayName = displayNames[key] ?: UNKNOWN_ARTIST
+      val albums = groupByAlbums(rawTracks)
+      val sortedTracks = albums.flatMap { it.tracks }
+      val bestCover = pickBestCover(sortedTracks)
+      val leadTrack = sortedTracks.first()
+      val sources = sortedTracks.map { it.source }.toSet()
+
+      ArtistGroup(
+        id = "artist:$key",
+        name = displayName,
+        avatarCoverUrl = bestCover,
+        gradientStart = leadTrack.gradientStart,
+        gradientEnd = leadTrack.gradientEnd,
+        albums = albums,
+        tracks = sortedTracks,
+        sources = sources
+      )
+    }
+
+    val filtered = if (normalizedQuery.isEmpty()) {
+      artistGroups
+    } else {
+      artistGroups.filter { group ->
+        group.name.contains(normalizedQuery, ignoreCase = true) ||
+          group.albums.any { it.name.contains(normalizedQuery, ignoreCase = true) } ||
+          group.tracks.any { it.title.contains(normalizedQuery, ignoreCase = true) }
+      }
+    }
+
+    return filtered.sortedWith(
+      compareBy<ArtistGroup> { it.name == UNKNOWN_ARTIST }
+        .thenComparator { a, b -> compareNatural(a.name, b.name) }
+    )
+  }
+
+  private fun pickBestCover(tracks: List<MediaItem>): String? {
+    // Prefer local file covers first for instant offline rendering, then any valid URL
+    val localCover = tracks.firstOrNull {
+      val url = it.coverUrl
+      !url.isNullOrBlank() && (url.startsWith("/") || url.startsWith("file://") || url.startsWith("content://"))
+    }?.coverUrl
+    if (!localCover.isNullOrBlank()) return localCover
+    return tracks.firstOrNull { !it.coverUrl.isNullOrBlank() }?.coverUrl
+  }
+
+  private fun pickHighlightFormat(tracks: List<MediaItem>): String {
+    return tracks
+      .map { it.format.trim().uppercase(Locale.ROOT) }
+      .filter { it.isNotBlank() }
+      .maxByOrNull { fmt -> FORMAT_PRIORITY[fmt] ?: 10 }
+      ?: "AUDIO"
+  }
+
+  private val trackNaturalComparator = Comparator<MediaItem> { a, b ->
+    val titleCmp = compareNatural(a.title, b.title)
+    if (titleCmp != 0) titleCmp else a.id.compareTo(b.id)
+  }
+
+  internal fun compareNatural(a: String, b: String): Int {
+    val tokensA = NATURAL_TOKEN_REGEX.findAll(a.trim().lowercase(Locale.ROOT)).map { it.value }.toList()
+    val tokensB = NATURAL_TOKEN_REGEX.findAll(b.trim().lowercase(Locale.ROOT)).map { it.value }.toList()
+    val minLen = minOf(tokensA.size, tokensB.size)
+    for (i in 0 until minLen) {
+      val tA = tokensA[i]
+      val tB = tokensB[i]
+      if (tA == tB) continue
+      val numA = tA.toLongOrNull()
+      val numB = tB.toLongOrNull()
+      if (numA != null && numB != null) {
+        val cmp = numA.compareTo(numB)
+        if (cmp != 0) return cmp
+      } else {
+        val cmp = tA.compareTo(tB)
+        if (cmp != 0) return cmp
+      }
+    }
+    return tokensA.size.compareTo(tokensB.size)
+  }
+}
