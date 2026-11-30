@@ -94,119 +94,135 @@ fun EqualizerSheet(
       }
     }
   ) {
-    Column(
+    EqualizerSettingsContent(
+      activePreset = activePreset,
+      onSelectPreset = onSelectPreset,
       modifier = Modifier
         .fillMaxWidth()
         .verticalScroll(rememberScrollState())
+    )
+  }
+}
+
+@Composable
+fun EqualizerSettingsContent(
+  activePreset: EqualizerPreset,
+  onSelectPreset: (EqualizerPreset) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val presets = EqualizerPresetRepository.getAllPresets()
+  val onAccentContent = MaterialTheme.colorScheme.onPrimary
+
+  Column(
+    modifier = modifier
+  ) {
+    Text(
+      text = "预设音效模式",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Bold,
+      color = CarTextSecondary
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // Presets list
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-      Text(
-        text = "预设音效模式",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        color = CarTextSecondary
-      )
-
-      Spacer(modifier = Modifier.height(8.dp))
-
-      // Presets list
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        presets.forEach { preset ->
-          val isSelected = preset.id == activePreset.id
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(6.dp))
-              .background(if (isSelected) CarAmber else CarSurfaceVariant)
-              .clickable { onSelectPreset(preset) }
-              .padding(vertical = 8.dp, horizontal = 4.dp)
-              .testTag("preset_${preset.id}"),
-            contentAlignment = Alignment.Center
-          ) {
-            Text(
-              text = preset.name.take(4),
-              fontSize = 11.sp,
-              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (isSelected) onAccentContent else CarTextPrimary
-            )
-          }
+      presets.forEach { preset ->
+        val isSelected = preset.id == activePreset.id
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isSelected) CarAmber else CarSurfaceVariant)
+            .clickable { onSelectPreset(preset) }
+            .padding(vertical = 8.dp, horizontal = 4.dp)
+            .testTag("preset_${preset.id}"),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = preset.name.take(4),
+            fontSize = 11.5.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) onAccentContent else CarTextPrimary
+          )
         }
       }
+    }
 
-      Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(8.dp))
 
-      Text(
-        text = activePreset.description,
-        fontSize = 11.sp,
-        color = CarCyan
-      )
+    Text(
+      text = activePreset.description,
+      fontSize = 11.5.sp,
+      color = CarCyan
+    )
 
-      Spacer(modifier = Modifier.height(14.dp))
+    Spacer(modifier = Modifier.height(16.dp))
 
-      // 5-band Equalizer Visuals (accurate dB offset display)
-      Text(
-        text = "5段 车载硬件直通频响 (60Hz ~ 14kHz)",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        color = CarTextSecondary
-      )
+    // 5-band Equalizer Visuals (accurate dB offset display)
+    Text(
+      text = "5段 车载硬件直通频响 (60Hz ~ 14kHz)",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Bold,
+      color = CarTextSecondary
+    )
 
-      Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(10.dp))
 
-      val bandLabels = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(8.dp))
-          .background(CarBg)
-          .padding(10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        bandLabels.forEachIndexed { idx, label ->
-          val gain = activePreset.bands.getOrElse(idx) { 0f }
-          val formattedGain = when {
-            gain > 0f -> "+${String.format(Locale.US, "%.1f", gain)}dB"
-            gain < 0f -> "${String.format(Locale.US, "%.1f", gain)}dB"
-            else -> "0.0dB"
-          }
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.weight(1f)
+    val bandLabels = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(10.dp))
+        .background(CarBg)
+        .padding(14.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      bandLabels.forEachIndexed { idx, label ->
+        val gain = activePreset.bands.getOrElse(idx) { 0f }
+        val formattedGain = when {
+          gain > 0f -> "+${String.format(Locale.US, "%.1f", gain)}dB"
+          gain < 0f -> "${String.format(Locale.US, "%.1f", gain)}dB"
+          else -> "0.0dB"
+        }
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.weight(1f)
+        ) {
+          Text(
+            text = formattedGain,
+            fontSize = 10.5.sp,
+            color = CarAmber,
+            fontWeight = FontWeight.Bold
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Box(
+            modifier = Modifier
+              .width(8.dp)
+              .height(64.dp)
+              .clip(RoundedCornerShape(4.dp))
+              .background(CarSurfaceVariant),
+            contentAlignment = Alignment.BottomCenter
           ) {
-            Text(
-              text = formattedGain,
-              fontSize = 10.sp,
-              color = CarAmber,
-              fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            val fillFraction = ((gain + 6f) / 14f).coerceIn(0.15f, 1f)
             Box(
               modifier = Modifier
-                .width(6.dp)
-                .height(48.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(CarSurfaceVariant),
-              contentAlignment = Alignment.BottomCenter
-            ) {
-              val fillFraction = ((gain + 6f) / 14f).coerceIn(0.15f, 1f)
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height((48 * fillFraction).dp)
-                  .background(CarCyan)
-              )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-              text = label,
-              fontSize = 9.sp,
-              color = CarTextMuted
+                .fillMaxWidth()
+                .height((64 * fillFraction).dp)
+                .background(CarCyan)
             )
           }
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = label,
+            fontSize = 10.sp,
+            color = CarTextMuted
+          )
         }
       }
     }

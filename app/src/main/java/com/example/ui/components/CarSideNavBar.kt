@@ -18,17 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
 import com.example.ui.theme.CarRed
 import com.example.ui.theme.CarSurface
@@ -64,35 +61,31 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Professional Automotive Left Navigation Rail.
+ * Streamlined Automotive Left Navigation Rail (1024x600 Zero-Scroll Ergonomics).
  *
- * First-Principles Design Rationale (1024x600 In-Car Display):
- * 1. Height Scarcity: Vertical space on 600px displays is precious. Removing the TopBar
- *    and using a Left Rail frees up +64px vertical space for the vinyl disc and scrolling lyrics.
- * 2. Fitts's Law: For left-hand drive vehicles, the left edge of the center console
- *    is closest to the driver's hand (35-45cm reach), enabling zero-reach blind operation.
- * 3. Centralized Operations: Non-playback operations (Playlist, WebDAV, EQ, Theme, Health, HUD)
- *    are logically consolidated in this single ergonomic touch strip.
- * 4. Optical Alignment: Strips Android default font padding on compact rail labels so icons
- *    have generous top breathing room inside the pill and sit tightly paired with their labels.
+ * Design Principles:
+ * 1. Compact Monogram Header: Integrates brand symbol + "拾音" typography inside a single
+ *    48x42dp automotive badge (also acts as a global one-tap Home / Back-to-Now-Playing trigger).
+ * 2. Zero-Scroll 4-Item Primary Dock: Retains only high-frequency domains (Music Library,
+ *    Private Cloud, HUD Driving, Settings) so all targets stay >= 58dp tall without vertical scroll.
+ * 3. Live Status Badges: Surfaces active Sleep Timer countdown or Reverse Gear Mute alert
+ *    directly on the Settings icon badge without cluttering the rail with low-frequency controls.
  */
 @Composable
 fun CarSideNavBar(
   currentViewMode: ViewMode,
+  isNowPlayingActive: Boolean,
+  isMusicLibraryOpen: Boolean,
+  isWebDavOpen: Boolean,
+  isSettingsOpen: Boolean,
   isReverseMuted: Boolean,
-  isPlaylistOpen: Boolean,
-  isMusicLibraryOpen: Boolean = false,
   isSleepTimerActive: Boolean = false,
   sleepTimerMinutes: Int = 0,
-  onViewModeChange: (ViewMode) -> Unit,
-  onTogglePlaylist: () -> Unit,
-  onToggleMusicLibrary: () -> Unit = {},
+  onReturnToNowPlaying: () -> Unit,
+  onToggleMusicLibrary: () -> Unit,
   onOpenWebDav: () -> Unit,
-  onOpenEqualizer: () -> Unit,
-  onOpenTheme: () -> Unit,
-  onOpenHealthDialog: () -> Unit,
-  onOpenSleepTimer: () -> Unit = {},
-  onToggleReverseGear: () -> Unit,
+  onToggleHudDriving: () -> Unit,
+  onToggleSettings: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
@@ -125,49 +118,61 @@ fun CarSideNavBar(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.SpaceBetween
   ) {
-    // Top Section: Brand Badge & Clean Digital Clock
+    // Top Section: Unified Brand Monogram Badge (also Home -> Now Playing) + Compact Clock
     Column(
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      // Brand Squircle
+      val badgeBorderColor by animateColorAsState(
+        targetValue = if (isNowPlayingActive) themePrimary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+        animationSpec = tween(durationMillis = 200),
+        label = "brand_badge_border"
+      )
+
       Box(
         modifier = Modifier
-          .size(36.dp)
-          .clip(RoundedCornerShape(10.dp))
+          .size(width = 50.dp, height = 44.dp)
+          .clip(RoundedCornerShape(12.dp))
           .background(
             Brush.linearGradient(
               colors = listOf(
-                themePrimary.copy(alpha = 0.35f),
+                themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
                 CarSurfaceVariant
               )
             )
-          ),
+          )
+          .border(width = 1.dp, color = badgeBorderColor, shape = RoundedCornerShape(12.dp))
+          .clickable { onReturnToNowPlaying() }
+          .testTag("nav_brand_home"),
         contentAlignment = Alignment.Center
       ) {
-        Icon(
-          imageVector = Icons.Default.MusicNote,
-          contentDescription = "拾音 Sonpick",
-          tint = themePrimary,
-          modifier = Modifier.size(20.dp)
-        )
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.GraphicEq,
+            contentDescription = "拾音 返回正在播放",
+            tint = themePrimary,
+            modifier = Modifier.size(14.dp)
+          )
+          Spacer(modifier = Modifier.height(1.dp))
+          Text(
+            text = "拾音",
+            fontSize = 11.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = CarTextPrimary,
+            letterSpacing = 0.8.sp,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+          )
+        }
       }
 
       Spacer(modifier = Modifier.height(4.dp))
 
       Text(
-        text = "拾音",
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        color = CarTextPrimary,
-        letterSpacing = 0.5.sp,
-        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-      )
-
-      Spacer(modifier = Modifier.height(2.dp))
-
-      Text(
         text = currentTimeString,
-        fontSize = 11.5.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = FontFamily.Monospace,
         color = CarTextSecondary,
@@ -175,28 +180,16 @@ fun CarSideNavBar(
       )
     }
 
-    // Middle Section: Consolidated Driving Operations (scrollable on compact landscape phones)
+    // Middle Section: Minimalist 4-Item Primary Automotive Dock (Zero-Scroll on 1024x600)
     Column(
       modifier = Modifier
         .weight(1f, fill = false)
-        .padding(vertical = 4.dp)
+        .padding(vertical = 8.dp)
         .verticalScroll(rememberScrollState()),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(5.dp)
+      verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-      // 1. Music / Now Playing
-      NavRailItem(
-        icon = Icons.Default.MusicNote,
-        label = "正在播放",
-        isActive = currentViewMode == ViewMode.MUSIC && !isPlaylistOpen && !isMusicLibraryOpen,
-        activeColor = themePrimary,
-        onClick = {
-          onViewModeChange(ViewMode.MUSIC)
-        },
-        testTag = "nav_item_music"
-      )
-
-      // 2. Music Library (Albums & Artists)
+      // 1. Music Library (Albums, Artists, Favorites)
       NavRailItem(
         icon = Icons.Default.LibraryMusic,
         label = "音乐库",
@@ -206,129 +199,60 @@ fun CarSideNavBar(
         testTag = "nav_item_library"
       )
 
-      // 3. Playlist Drawer Toggle
-      NavRailItem(
-        icon = Icons.AutoMirrored.Filled.QueueMusic,
-        label = "播放列表",
-        isActive = isPlaylistOpen,
-        activeColor = themePrimary,
-        onClick = onTogglePlaylist,
-        testTag = "nav_item_playlist"
-      )
-
-      // 4. HUD Driving Mode
-      NavRailItem(
-        icon = Icons.Default.Speed,
-        label = "HUD驾驶",
-        isActive = currentViewMode == ViewMode.HUD_DRIVING && !isPlaylistOpen && !isMusicLibraryOpen,
-        activeColor = themePrimary,
-        onClick = { onViewModeChange(ViewMode.HUD_DRIVING) },
-        testTag = "nav_item_hud"
-      )
-
-      // 5. WebDAV Cloud Music Storage
+      // 2. Private Cloud (WebDAV)
       NavRailItem(
         icon = Icons.Default.Cloud,
         label = "私有云",
-        isActive = false,
+        isActive = isWebDavOpen,
         activeColor = themePrimary,
         onClick = onOpenWebDav,
         testTag = "nav_item_webdav"
       )
 
-      // 6. Sound Equalizer
+      // 3. HUD Driving Mode (toggle on/off)
       NavRailItem(
-        icon = Icons.Default.Equalizer,
-        label = "车载音效",
-        isActive = false,
+        icon = Icons.Default.Speed,
+        label = "HUD驾驶",
+        isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
         activeColor = themePrimary,
-        onClick = onOpenEqualizer,
-        testTag = "nav_item_eq"
+        onClick = onToggleHudDriving,
+        testTag = "nav_item_hud"
       )
 
-      // 7. Cabin Atmosphere Theme
-      NavRailItem(
-        icon = Icons.Default.Palette,
-        label = "座舱主题",
-        isActive = false,
-        activeColor = themePrimary,
-        onClick = onOpenTheme,
-        testTag = "nav_item_theme"
-      )
-
-      // 8. System Health & Performance
-      NavRailItem(
-        icon = Icons.Default.DirectionsCar,
-        label = "性能监控",
-        isActive = false,
-        activeColor = themePrimary,
-        onClick = onOpenHealthDialog,
-        testTag = "nav_item_health"
-      )
-
-      // 9. 睡眠定时
-      NavRailItem(
-        icon = Icons.Default.Bedtime,
-        label = if (isSleepTimerActive) "${sleepTimerMinutes}分" else "睡眠定时",
-        isActive = isSleepTimerActive,
-        activeColor = com.example.ui.theme.CarAmber,
-        onClick = onOpenSleepTimer,
-        testTag = "nav_item_sleep_timer"
-      )
-    }
-
-    // Bottom Section: Safety Status & Reverse Mute Trigger
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      // Reverse Gear Mute Safety Quick Button
-      Box(
-        modifier = Modifier
-          .size(width = 60.dp, height = 48.dp)
-          .clip(RoundedCornerShape(13.dp))
-          .background(
-            if (isReverseMuted) CarRed.copy(alpha = 0.24f)
-            else CarSurfaceVariant.copy(alpha = 0.55f)
-          )
-          .border(
-            width = 0.8.dp,
-            color = if (isReverseMuted) CarRed.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.05f),
-            shape = RoundedCornerShape(13.dp)
-          )
-          .clickable { onToggleReverseGear() }
-          .testTag("nav_item_reverse_gear"),
-        contentAlignment = Alignment.Center
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.Center
-        ) {
-          Icon(
-            imageVector = if (isReverseMuted) Icons.Default.Warning else Icons.Default.DirectionsCar,
-            contentDescription = "倒车防惊吓状态",
-            tint = if (isReverseMuted) CarRed else CarTextMuted,
-            modifier = Modifier.size(18.dp)
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = if (isReverseMuted) "静音中" else "R档检测",
-            fontSize = 8.5.sp,
-            lineHeight = 10.sp,
-            color = if (isReverseMuted) CarRed else CarTextMuted,
-            fontWeight = FontWeight.Medium,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-          )
-        }
+      // 4. Unified Settings Center (with live Reverse Mute / Sleep Timer status badge)
+      val settingsBadgeText = when {
+        isReverseMuted -> "R"
+        isSleepTimerActive -> "${sleepTimerMinutes}m"
+        else -> null
       }
+      val settingsBadgeColor = if (isReverseMuted) CarRed else CarAmber
+      val settingsBadgeTag = when {
+        isReverseMuted -> "nav_settings_badge_reverse"
+        isSleepTimerActive -> "nav_settings_badge_sleep"
+        else -> null
+      }
+
+      NavRailItem(
+        icon = Icons.Default.Tune,
+        label = "设置",
+        isActive = isSettingsOpen,
+        activeColor = themePrimary,
+        badgeText = settingsBadgeText,
+        badgeColor = settingsBadgeColor,
+        badgeTestTag = settingsBadgeTag,
+        onClick = onToggleSettings,
+        testTag = "nav_item_settings"
+      )
     }
+
+    // Subtle bottom spacer to keep the 4-item dock optically centered
+    Spacer(modifier = Modifier.height(6.dp))
   }
 }
 
 /**
- * Ergonomic Navigation Rail Item with optical vertical balance:
- * - Generous top breathing space above the icon inside the 52dp pill
- * - Tight 2dp icon-to-label proximity (PlatformTextStyle includeFontPadding = false eliminates artificial text gap)
- * - Automotive gradient highlight capsule + sleek left accent bar when selected
+ * Ergonomic 62x58dp Navigation Rail Pill with optional top-right status badge
+ * and left automotive accent indicator.
  */
 @Composable
 private fun NavRailItem(
@@ -337,7 +261,10 @@ private fun NavRailItem(
   isActive: Boolean,
   activeColor: Color,
   onClick: () -> Unit,
-  testTag: String
+  testTag: String,
+  badgeText: String? = null,
+  badgeColor: Color = CarAmber,
+  badgeTestTag: String? = null
 ) {
   val animatedTopBg by animateColorAsState(
     targetValue = if (isActive) activeColor.copy(alpha = 0.22f) else Color.Transparent,
@@ -350,7 +277,7 @@ private fun NavRailItem(
     label = "nav_bg_bottom_anim"
   )
   val animatedBorder by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.38f) else Color.Transparent,
+    targetValue = if (isActive) activeColor.copy(alpha = 0.42f) else Color.Transparent,
     animationSpec = tween(durationMillis = 200),
     label = "nav_border_anim"
   )
@@ -365,18 +292,18 @@ private fun NavRailItem(
     label = "nav_label_tint_anim"
   )
 
-  val pillShape = RoundedCornerShape(14.dp)
+  val pillShape = RoundedCornerShape(15.dp)
 
   Box(
     modifier = Modifier
-      .size(width = 62.dp, height = 52.dp)
+      .size(width = 62.dp, height = 58.dp)
       .clip(pillShape)
       .background(
         Brush.verticalGradient(
           colors = listOf(animatedTopBg, animatedBottomBg)
         )
       )
-      .border(width = 0.8.dp, color = animatedBorder, shape = pillShape)
+      .border(width = 0.9.dp, color = animatedBorder, shape = pillShape)
       .clickable { onClick() }
       .testTag(testTag),
     contentAlignment = Alignment.Center
@@ -387,10 +314,34 @@ private fun NavRailItem(
         modifier = Modifier
           .align(Alignment.CenterStart)
           .padding(start = 3.dp)
-          .size(width = 3.dp, height = 22.dp)
+          .size(width = 3.dp, height = 24.dp)
           .clip(RoundedCornerShape(1.5.dp))
           .background(activeColor)
       )
+    }
+
+    // Optional high-contrast top-right status badge (e.g., Reverse Mute "R" or Sleep Timer "15m")
+    if (badgeText != null) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(top = 4.dp, end = 4.dp)
+          .clip(RoundedCornerShape(6.dp))
+          .background(badgeColor)
+          .padding(horizontal = 4.dp, vertical = 1.5.dp)
+          .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier),
+        contentAlignment = Alignment.Center
+      ) {
+        Text(
+          text = badgeText,
+          fontSize = 8.sp,
+          lineHeight = 9.sp,
+          fontWeight = FontWeight.ExtraBold,
+          color = MaterialTheme.colorScheme.onPrimary,
+          maxLines = 1,
+          style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        )
+      }
     }
 
     Column(
@@ -402,13 +353,13 @@ private fun NavRailItem(
         imageVector = icon,
         contentDescription = label,
         tint = iconTint,
-        modifier = Modifier.size(20.dp)
+        modifier = Modifier.size(22.dp)
       )
-      Spacer(modifier = Modifier.height(2.dp))
+      Spacer(modifier = Modifier.height(3.dp))
       Text(
         text = label,
-        fontSize = 9.5.sp,
-        lineHeight = 11.sp,
+        fontSize = 10.sp,
+        lineHeight = 11.5.sp,
         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
         color = labelTint,
         maxLines = 1,

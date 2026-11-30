@@ -151,142 +151,165 @@ fun CarThemeDialog(
       }
     }
   ) {
-    LazyColumn(
-      modifier = Modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-      contentPadding = PaddingValues(vertical = 4.dp)
-    ) {
-      // Section: Stealth Midnight Mode Toggle
-      item {
-        StealthNightModeCard(
-          isEnabled = currentTheme.isStealthNightMode,
-          onToggle = onToggleStealthNightMode
-        )
-      }
+    CarThemeSettingsContent(
+      currentTheme = currentTheme,
+      isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
+      isCoverThemeApplied = isCoverThemeApplied,
+      onToggleAutoCoverTheme = onToggleAutoCoverTheme,
+      onSelectPreset = onSelectPreset,
+      onToggleStealthNightMode = onToggleStealthNightMode,
+      onSetCustomAccent = onSetCustomAccent,
+      modifier = Modifier.fillMaxWidth()
+    )
+  }
+}
 
-      // Section: Album Cover Auto-Theme Toggle (Low-Overhead Automotive Engine)
-      item {
-        AutoCoverThemeCard(
-          isEnabled = isAutoCoverThemeEnabled,
-          isCoverThemeApplied = isCoverThemeApplied,
-          activeTheme = currentTheme,
-          onToggle = onToggleAutoCoverTheme
-        )
-      }
+@Composable
+fun CarThemeSettingsContent(
+  currentTheme: CarThemePreset,
+  isAutoCoverThemeEnabled: Boolean = false,
+  isCoverThemeApplied: Boolean = false,
+  onToggleAutoCoverTheme: () -> Unit = {},
+  onSelectPreset: (CarThemePreset) -> Unit,
+  onToggleStealthNightMode: () -> Unit,
+  onSetCustomAccent: (CarAccentColor) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  LazyColumn(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+    contentPadding = PaddingValues(vertical = 4.dp)
+  ) {
+    // Section: Stealth Midnight Mode Toggle
+    item {
+      StealthNightModeCard(
+        isEnabled = currentTheme.isStealthNightMode,
+        onToggle = onToggleStealthNightMode
+      )
+    }
 
-      // Section: Custom Ambient Hue Tuning
-      item {
-        Column(
+    // Section: Album Cover Auto-Theme Toggle (Low-Overhead Automotive Engine)
+    item {
+      AutoCoverThemeCard(
+        isEnabled = isAutoCoverThemeEnabled,
+        isCoverThemeApplied = isCoverThemeApplied,
+        activeTheme = currentTheme,
+        onToggle = onToggleAutoCoverTheme
+      )
+    }
+
+    // Section: Custom Ambient Hue Tuning
+    item {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .background(CarSurfaceVariant)
+          .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
+          .padding(12.dp)
+      ) {
+        Text(
+          text = "环境光基调微调 (Cabin Ambient Accent)",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          color = CarTextPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = "在当前模式下微调高光色温，适配不同车型内饰与氛围灯",
+          fontSize = 10.sp,
+          color = CarTextMuted
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val scrollState = rememberScrollState()
+        Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(CarSurfaceVariant)
-            .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
-            .padding(12.dp)
+            .horizontalScroll(scrollState),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
-            text = "环境光基调微调 (Cabin Ambient Accent)",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = CarTextPrimary
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(
-            text = "在当前模式下微调高光色温，适配不同车型内饰与氛围灯",
-            fontSize = 10.sp,
-            color = CarTextMuted
-          )
-          Spacer(modifier = Modifier.height(10.dp))
-
-          val scrollState = rememberScrollState()
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .horizontalScroll(scrollState),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            CarThemePresets.customAccents.forEach { accent ->
-              val isSelected = currentTheme.primary == accent.color
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+          CarThemePresets.customAccents.forEach { accent ->
+            val isSelected = currentTheme.primary == accent.color
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = Modifier
+                .clickable { onSetCustomAccent(accent) }
+                .padding(4.dp)
+                .testTag("accent_color_${accent.name}")
+            ) {
+              Box(
                 modifier = Modifier
-                  .clickable { onSetCustomAccent(accent) }
-                  .padding(4.dp)
-                  .testTag("accent_color_${accent.name}")
+                  .size(34.dp)
+                  .clip(CircleShape)
+                  .background(accent.color)
+                  .border(
+                    width = if (isSelected) 2.5.dp else 1.dp,
+                    color = if (isSelected) Color.White else Color(0x66FFFFFF),
+                    shape = CircleShape
+                  ),
+                contentAlignment = Alignment.Center
               ) {
-                Box(
-                  modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(accent.color)
-                    .border(
-                      width = if (isSelected) 2.5.dp else 1.dp,
-                      color = if (isSelected) Color.White else Color(0x66FFFFFF),
-                      shape = CircleShape
-                    ),
-                  contentAlignment = Alignment.Center
-                ) {
-                  if (isSelected) {
-                    Icon(
-                      imageVector = Icons.Default.Check,
-                      contentDescription = "已选中",
-                      tint = MaterialTheme.colorScheme.onPrimary,
-                      modifier = Modifier.size(16.dp)
-                    )
-                  }
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "已选中",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                  )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                  text = accent.name,
-                  fontSize = 10.sp,
-                  color = if (isSelected) CarTextPrimary else CarTextSecondary,
-                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                )
               }
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text = accent.name,
+                fontSize = 10.sp,
+                color = if (isSelected) CarTextPrimary else CarTextSecondary,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+              )
             }
           }
         }
       }
+    }
 
-      // Section Title: Master Designer Presets
-      item {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+    // Section Title: Master Designer Presets
+    item {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+      ) {
+        Text(
+          text = "大师场景预置方案 (Curated Scenarios)",
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+          color = CarTextPrimary
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(CarCyan.copy(alpha = 0.15f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
           Text(
-            text = "大师场景预置方案 (Curated Scenarios)",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = CarTextPrimary
+            text = "${CarThemePresets.presets.size} 套方案",
+            fontSize = 10.sp,
+            color = CarCyan,
+            fontWeight = FontWeight.Bold
           )
-          Spacer(modifier = Modifier.width(6.dp))
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(4.dp))
-              .background(CarCyan.copy(alpha = 0.15f))
-              .padding(horizontal = 6.dp, vertical = 2.dp)
-          ) {
-            Text(
-              text = "${CarThemePresets.presets.size} 套方案",
-              fontSize = 10.sp,
-              color = CarCyan,
-              fontWeight = FontWeight.Bold
-            )
-          }
         }
       }
+    }
 
-      // List of Presets
-      items(CarThemePresets.presets) { preset ->
-        val isSelected = !isAutoCoverThemeEnabled && currentTheme.id == preset.id
-        ThemePresetCard(
-          preset = preset,
-          isSelected = isSelected,
-          onClick = { onSelectPreset(preset) }
-        )
-      }
+    // List of Presets
+    items(CarThemePresets.presets) { preset ->
+      val isSelected = !isAutoCoverThemeEnabled && currentTheme.id == preset.id
+      ThemePresetCard(
+        preset = preset,
+        isSelected = isSelected,
+        onClick = { onSelectPreset(preset) }
+      )
     }
   }
 }

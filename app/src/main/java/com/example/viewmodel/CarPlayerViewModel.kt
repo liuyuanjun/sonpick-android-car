@@ -61,6 +61,13 @@ enum class ViewMode {
   HUD_DRIVING
 }
 
+enum class SettingsTab(val label: String, val subtitle: String) {
+  EQUALIZER("声学音效", "5段硬件均衡器与声场预设"),
+  THEME("座舱主题", "光学防眩光、封面随动与场景配色"),
+  PERFORMANCE("性能与缓存", "零感接力、离线缓存与老车机极速模式"),
+  DRIVING_TIMER("驾驶与定时", "睡眠自动淡出与倒车R档静音保护")
+}
+
 enum class RemoteMediaFilter(val label: String) {
   ALL("全部媒体"),
   AUDIO("音频"),
@@ -247,6 +254,12 @@ class CarPlayerViewModel(
 
   private val _showWebDavSheet = MutableStateFlow(false)
   val showWebDavSheet: StateFlow<Boolean> = _showWebDavSheet.asStateFlow()
+
+  private val _showSettingsCenter = MutableStateFlow(false)
+  val showSettingsCenter: StateFlow<Boolean> = _showSettingsCenter.asStateFlow()
+
+  private val _activeSettingsTab = MutableStateFlow(SettingsTab.EQUALIZER)
+  val activeSettingsTab: StateFlow<SettingsTab> = _activeSettingsTab.asStateFlow()
 
   private val _showEqualizerSheet = MutableStateFlow(false)
   val showEqualizerSheet: StateFlow<Boolean> = _showEqualizerSheet.asStateFlow()
@@ -980,9 +993,76 @@ class CarPlayerViewModel(
   fun setViewMode(mode: ViewMode) {
     _currentViewMode.value = mode
     _showMusicLibrary.value = false
+    _showSettingsCenter.value = false
     _showPlaylistDrawer.value = false
     if (mode == ViewMode.HUD_DRIVING) {
       startSpeedMonitorIfPermitted()
+    }
+    syncHealthMonitorLifecycle()
+  }
+
+  /**
+   * Toggles between HUD Driving mode and standard Now Playing (Music) stage.
+   * Ensures drivers can always enter and exit HUD with a single tap on the left rail.
+   */
+  fun toggleHudDrivingMode() {
+    val isPureHudActive = _currentViewMode.value == ViewMode.HUD_DRIVING &&
+      !_showMusicLibrary.value &&
+      !_showSettingsCenter.value &&
+      !_showPlaylistDrawer.value
+    if (isPureHudActive) {
+      setViewMode(ViewMode.MUSIC)
+    } else {
+      setViewMode(ViewMode.HUD_DRIVING)
+    }
+  }
+
+  /**
+   * One-tap return to the main Vinyl + Lyrics Now Playing stage from any sub-page,
+   * settings tab, drawer, or HUD mode.
+   */
+  fun returnToNowPlaying() {
+    _showSleepTimerDialog.value = false
+    _showThemeDialog.value = false
+    _showCarHealthDialog.value = false
+    _showEqualizerSheet.value = false
+    _showWebDavConfigScreen.value = false
+    _showWebDavSheet.value = false
+    _showSettingsCenter.value = false
+    _showMusicLibrary.value = false
+    _showPlaylistDrawer.value = false
+    _currentViewMode.value = ViewMode.MUSIC
+    syncHealthMonitorLifecycle()
+  }
+
+  fun toggleSettingsCenter(show: Boolean? = null, tab: SettingsTab? = null) {
+    val next = show ?: !_showSettingsCenter.value
+    if (tab != null) {
+      _activeSettingsTab.value = tab
+    }
+    _showSettingsCenter.value = next
+    if (next) {
+      _showMusicLibrary.value = false
+      _showPlaylistDrawer.value = false
+      if (_currentViewMode.value == ViewMode.HUD_DRIVING) {
+        _currentViewMode.value = ViewMode.MUSIC
+      }
+    }
+    syncHealthMonitorLifecycle()
+  }
+
+  fun selectSettingsTab(tab: SettingsTab) {
+    _activeSettingsTab.value = tab
+    syncHealthMonitorLifecycle()
+  }
+
+  private fun syncHealthMonitorLifecycle() {
+    val shouldSampleHealth = _showCarHealthDialog.value ||
+      (_showSettingsCenter.value && _activeSettingsTab.value == SettingsTab.PERFORMANCE)
+    if (shouldSampleHealth) {
+      startHealthMonitor()
+    } else {
+      stopHealthMonitor()
     }
   }
 
@@ -998,7 +1078,12 @@ class CarPlayerViewModel(
     val next = show ?: !_showMusicLibrary.value
     _showMusicLibrary.value = next
     if (next) {
+      _showSettingsCenter.value = false
       _showPlaylistDrawer.value = false
+      if (_currentViewMode.value == ViewMode.HUD_DRIVING) {
+        _currentViewMode.value = ViewMode.MUSIC
+      }
+      syncHealthMonitorLifecycle()
     }
   }
 
@@ -1007,6 +1092,8 @@ class CarPlayerViewModel(
     _showWebDavSheet.value = next
     if (next) {
       _showMusicLibrary.value = false
+      _showSettingsCenter.value = false
+      syncHealthMonitorLifecycle()
     }
   }
 
@@ -1017,11 +1104,7 @@ class CarPlayerViewModel(
   fun toggleCarHealthDialog(show: Boolean? = null) {
     val next = show ?: !_showCarHealthDialog.value
     _showCarHealthDialog.value = next
-    if (next) {
-      startHealthMonitor()
-    } else {
-      stopHealthMonitor()
-    }
+    syncHealthMonitorLifecycle()
   }
 
   fun toggleWebDavConfigScreen(show: Boolean? = null) {
@@ -1048,8 +1131,9 @@ class CarPlayerViewModel(
       _showEqualizerSheet.value -> { toggleEqualizerSheet(false); true }
       _showWebDavConfigScreen.value -> { toggleWebDavConfigScreen(false); true }
       _showWebDavSheet.value -> { toggleWebDavSheet(false); true }
-      _showMusicLibrary.value -> { toggleMusicLibrary(false); true }
       _showPlaylistDrawer.value -> { togglePlaylistDrawer(false); true }
+      _showSettingsCenter.value -> { toggleSettingsCenter(false); true }
+      _showMusicLibrary.value -> { toggleMusicLibrary(false); true }
       _currentViewMode.value != ViewMode.MUSIC -> { setViewMode(ViewMode.MUSIC); true }
       else -> false
     }

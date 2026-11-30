@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,9 +50,11 @@ import com.example.ui.components.PlaylistDrawer
 import com.example.ui.components.VideoPlayerView
 import com.example.ui.components.VinylDiscView
 import com.example.ui.dialogs.CarHealthDialog
+import com.example.ui.dialogs.CarPerformanceSettingsContent
 import com.example.ui.dialogs.CarThemeDialog
 import com.example.ui.dialogs.EqualizerSheet
 import com.example.ui.dialogs.SleepTimerDialog
+import com.example.ui.screens.CarSettingsScreen
 import com.example.ui.screens.MusicLibraryScreen
 import com.example.ui.screens.PrivateCloudScreen
 import com.example.ui.screens.WebDavConfigScreen
@@ -160,6 +164,8 @@ fun CarPlayerMainScreen(
 
   val showPlaylistDrawer by viewModel.showPlaylistDrawer.collectAsStateWithLifecycle()
   val showMusicLibrary by viewModel.showMusicLibrary.collectAsStateWithLifecycle()
+  val showSettingsCenter by viewModel.showSettingsCenter.collectAsStateWithLifecycle()
+  val activeSettingsTab by viewModel.activeSettingsTab.collectAsStateWithLifecycle()
   val activeQueueContext by viewModel.activeQueueContext.collectAsStateWithLifecycle()
   val showWebDavSheet by viewModel.showWebDavSheet.collectAsStateWithLifecycle()
   val showWebDavConfigScreen by viewModel.showWebDavConfigScreen.collectAsStateWithLifecycle()
@@ -194,6 +200,13 @@ fun CarPlayerMainScreen(
   val isSleepTimerActive by viewModel.isSleepTimerActive.collectAsStateWithLifecycle()
   val sleepTimerRemainingMin by viewModel.sleepTimerRemainingMin.collectAsStateWithLifecycle()
 
+  val isNowPlayingStageActive = viewMode == ViewMode.MUSIC &&
+    !showMusicLibrary &&
+    !showSettingsCenter &&
+    !showPlaylistDrawer &&
+    !showWebDavSheet &&
+    !showWebDavConfigScreen
+
   val hasDismissibleOverlayOrSubMode = showSleepTimerDialog ||
     showThemeDialog ||
     showHealthDialog ||
@@ -201,6 +214,7 @@ fun CarPlayerMainScreen(
     showWebDavConfigScreen ||
     showWebDavSheet ||
     showPlaylistDrawer ||
+    showSettingsCenter ||
     showMusicLibrary ||
     viewMode != ViewMode.MUSIC
 
@@ -222,23 +236,21 @@ fun CarPlayerMainScreen(
         .fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-      // 1. Left Ergonomic Automotive Side Navigation Rail (76dp)
+      // 1. Streamlined Zero-Scroll Left Navigation Rail (76dp, 4 primary items + monogram Home badge)
       CarSideNavBar(
         currentViewMode = viewMode,
-        isReverseMuted = isReverseMuted,
-        isPlaylistOpen = showPlaylistDrawer,
+        isNowPlayingActive = isNowPlayingStageActive,
         isMusicLibraryOpen = showMusicLibrary,
+        isWebDavOpen = showWebDavSheet || showWebDavConfigScreen,
+        isSettingsOpen = showSettingsCenter,
+        isReverseMuted = isReverseMuted,
         isSleepTimerActive = isSleepTimerActive,
         sleepTimerMinutes = sleepTimerRemainingMin,
-        onViewModeChange = { viewModel.setViewMode(it) },
-        onTogglePlaylist = { viewModel.togglePlaylistDrawer() },
+        onReturnToNowPlaying = { viewModel.returnToNowPlaying() },
         onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
         onOpenWebDav = { viewModel.toggleWebDavSheet(true) },
-        onOpenEqualizer = { viewModel.toggleEqualizerSheet(true) },
-        onOpenTheme = { viewModel.toggleThemeDialog(true) },
-        onOpenHealthDialog = { viewModel.toggleCarHealthDialog(true) },
-        onOpenSleepTimer = { viewModel.toggleSleepTimerDialog(true) },
-        onToggleReverseGear = { viewModel.toggleReverseGearMute() }
+        onToggleHudDriving = { viewModel.toggleHudDrivingMode() },
+        onToggleSettings = { viewModel.toggleSettingsCenter() }
       )
 
       // 2. Main Display Area: Stage + Bottom Controls Bar
@@ -306,6 +318,40 @@ fun CarPlayerMainScreen(
             )
           }
 
+          // Embedded Automotive Settings Center inside main display stage (keeps rail & bottom bar visible)
+          androidx.compose.animation.AnimatedVisibility(
+            visible = showSettingsCenter,
+            enter = slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 5 }) + fadeOut(),
+            modifier = Modifier.fillMaxSize()
+          ) {
+            CarSettingsScreen(
+              activeTab = activeSettingsTab,
+              activeEqualizer = activeEqualizer,
+              currentTheme = currentTheme,
+              isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
+              isCoverThemeApplied = isCoverThemeApplied,
+              isLitePerformanceMode = isLitePerformanceMode,
+              isSleepTimerActive = isSleepTimerActive,
+              sleepTimerRemainingMin = sleepTimerRemainingMin,
+              isReverseMuted = isReverseMuted,
+              onSelectTab = { viewModel.selectSettingsTab(it) },
+              onSelectEqualizerPreset = { viewModel.setEqualizerPreset(it) },
+              onToggleAutoCoverTheme = { viewModel.toggleAutoCoverTheme() },
+              onSelectThemePreset = { viewModel.selectThemePreset(it) },
+              onToggleStealthNightMode = { viewModel.toggleStealthNightMode() },
+              onSetCustomAccent = { viewModel.setCustomAccent(it) },
+              onResetDefaultTheme = { viewModel.resetToDefaultTheme() },
+              onSetSleepTimer = { viewModel.startSleepTimer(it) },
+              onCancelSleepTimer = { viewModel.cancelSleepTimer() },
+              onToggleReverseGear = { viewModel.toggleReverseGearMute() },
+              onClose = { viewModel.toggleSettingsCenter(false) },
+              performanceContent = {
+                CarPerformanceSettingsTabHost(viewModel = viewModel)
+              }
+            )
+          }
+
           // Slide-in Playlist Drawer from Right
           androidx.compose.animation.AnimatedVisibility(
             visible = showPlaylistDrawer,
@@ -343,7 +389,11 @@ fun CarPlayerMainScreen(
 
         // Bottom Floating Controls Bar (isolated high-frequency progress collection)
         if (viewMode != ViewMode.HUD_DRIVING) {
-          BottomControlsHost(viewModel = viewModel)
+          BottomControlsHost(
+            viewModel = viewModel,
+            isNowPlayingStageActive = isNowPlayingStageActive,
+            isLitePerformanceMode = isLitePerformanceMode
+          )
         }
       }
     }
@@ -598,7 +648,9 @@ private fun MainPlaybackStage(
 
 @Composable
 private fun BottomControlsHost(
-  viewModel: CarPlayerViewModel
+  viewModel: CarPlayerViewModel,
+  isNowPlayingStageActive: Boolean,
+  isLitePerformanceMode: Boolean
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -610,6 +662,9 @@ private fun BottomControlsHost(
   val isReverseMuted by viewModel.isReverseMuted.collectAsStateWithLifecycle()
 
   CarControlsBar(
+    currentMedia = currentMedia,
+    isNowPlayingStageActive = isNowPlayingStageActive,
+    isLiteMode = isLitePerformanceMode,
     isPlaying = isPlaying,
     currentPositionSec = currentPos,
     bufferedPositionSec = bufferedPos,
@@ -618,6 +673,7 @@ private fun BottomControlsHost(
     volume = volume,
     isMuted = isMuted,
     isReverseMuted = isReverseMuted,
+    onOpenNowPlaying = { viewModel.returnToNowPlaying() },
     onPlayPauseToggle = { viewModel.togglePlayPause() },
     onPrevious = { viewModel.playPrevious() },
     onNext = { viewModel.playNext() },
@@ -626,6 +682,44 @@ private fun BottomControlsHost(
     onVolumeChange = { viewModel.setVolume(it) },
     onToggleMute = { viewModel.toggleMute() },
     onTogglePlaylistDrawer = { viewModel.togglePlaylistDrawer() }
+  )
+}
+
+@Composable
+private fun CarPerformanceSettingsTabHost(
+  viewModel: CarPlayerViewModel
+) {
+  val carHealth by viewModel.carHealth.collectAsStateWithLifecycle()
+  val isGaplessEnabled by viewModel.isGaplessPreloadEnabled.collectAsStateWithLifecycle()
+  val preloadStatus by viewModel.preloadStatus.collectAsStateWithLifecycle()
+  val currentCacheSizeMb by viewModel.currentCacheSizeMb.collectAsStateWithLifecycle()
+  val maxCacheSizeMb by viewModel.maxCacheSizeMb.collectAsStateWithLifecycle()
+  val cachedTrackIds by viewModel.cachedTrackIds.collectAsStateWithLifecycle()
+  val autoCacheWhilePlaying by viewModel.autoCacheWhilePlaying.collectAsStateWithLifecycle()
+  val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsStateWithLifecycle()
+  val totalZeroGapHandoffs by viewModel.totalZeroGapHandoffs.collectAsStateWithLifecycle()
+  val totalLatencySavedMs by viewModel.totalLatencySavedMs.collectAsStateWithLifecycle()
+
+  CarPerformanceSettingsContent(
+    health = carHealth,
+    isGaplessEnabled = isGaplessEnabled,
+    preloadStatus = preloadStatus,
+    cacheSizeMb = currentCacheSizeMb,
+    maxCacheSizeMb = maxCacheSizeMb,
+    cachedTracksCount = cachedTrackIds.size,
+    autoCacheWhilePlaying = autoCacheWhilePlaying,
+    isLitePerformanceMode = isLitePerformanceMode,
+    isLegacyHardwareDetected = viewModel.isLegacyHardwareDetected,
+    totalZeroGapHandoffs = totalZeroGapHandoffs,
+    totalLatencySavedMs = totalLatencySavedMs,
+    onToggleGapless = { viewModel.toggleGaplessPreload() },
+    onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
+    onToggleLitePerformanceMode = { viewModel.toggleLitePerformanceMode() },
+    onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
+    onClearCache = { viewModel.clearAudioPreloadCache() },
+    modifier = Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
   )
 }
 

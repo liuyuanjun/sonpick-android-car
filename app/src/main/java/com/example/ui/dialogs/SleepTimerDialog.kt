@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,92 +91,122 @@ fun SleepTimerDialog(
     },
     actions = {}
   ) {
-    Column(
+    SleepTimerSettingsContent(
+      remainingMinutes = remainingMinutes,
+      isTimerActive = isTimerActive,
+      onSetTimer = onSetTimer,
+      onCancelTimer = onCancelTimer,
       modifier = Modifier.fillMaxWidth()
-    ) {
-      // 当前状态
-      if (isTimerActive) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(CarAmber.copy(alpha = 0.12f))
-            .border(1.dp, CarAmber.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-            .padding(12.dp),
-          contentAlignment = Alignment.Center
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Timer, contentDescription = null, tint = CarAmber)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "将在 $remainingMinutes 分钟后自动暂停",
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              color = CarAmber
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
+    )
+  }
+}
 
-        // 取消按钮
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(CarRed.copy(alpha = 0.12f))
-            .clickable { onCancelTimer() }
-            .padding(12.dp),
-          contentAlignment = Alignment.Center
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.TimerOff, contentDescription = null, tint = CarRed)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("取消定时", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CarRed)
-          }
-        }
-      } else {
-        Text(
-          text = "选择定时时长，到期后播放将自动淡出暂停",
-          fontSize = 12.sp,
-          color = CarTextMuted
-        )
-      }
-
-      Spacer(modifier = Modifier.height(16.dp))
-
-      // 时长选择按钮
-      Text(
-        text = "快捷设置",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        color = CarTextSecondary
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SleepTimerSettingsContent(
+  remainingMinutes: Int,
+  isTimerActive: Boolean,
+  onSetTimer: (Int) -> Unit,
+  onCancelTimer: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Column(
+    modifier = modifier
+  ) {
+    // 当前状态
+    if (isTimerActive) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .background(CarAmber.copy(alpha = 0.12f))
+          .border(1.dp, CarAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+          .padding(12.dp)
+          .testTag("sleep_timer_active_banner"),
+        contentAlignment = Alignment.Center
       ) {
-        listOf(10, 15, 20, 30, 45, 60, 90, 120).forEach { minutes ->
-          val label = if (minutes >= 60) {
-            "${minutes / 60}小时${if (minutes % 60 > 0) "${minutes % 60}分" else ""}"
-          } else {
-            "${minutes}分钟"
-          }
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .background(CarSurfaceVariant)
-              .clickable { onSetTimer(minutes) }
-              .padding(horizontal = 14.dp, vertical = 10.dp)
-          ) {
-            Text(
-              text = label,
-              fontSize = 13.sp,
-              fontWeight = FontWeight.Medium,
-              color = CarTextPrimary
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Default.Timer, contentDescription = null, tint = CarAmber)
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "将在 $remainingMinutes 分钟后自动暂停",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarAmber
+          )
+        }
+      }
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // 取消按钮
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = 48.dp)
+          .clip(RoundedCornerShape(10.dp))
+          .background(CarRed.copy(alpha = 0.12f))
+          .clickable { onCancelTimer() }
+          .padding(12.dp)
+          .testTag("sleep_timer_cancel_btn"),
+        contentAlignment = Alignment.Center
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Default.TimerOff, contentDescription = null, tint = CarRed)
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("取消定时", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CarRed)
+        }
+      }
+    } else {
+      Text(
+        text = "选择定时时长，到期后播放将自动淡出暂停",
+        fontSize = 12.sp,
+        color = CarTextMuted
+      )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    // 时长选择按钮
+    Text(
+      text = "快捷定时时长",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Bold,
+      color = CarTextSecondary
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      listOf(10, 15, 20, 30, 45, 60, 90, 120).forEach { minutes ->
+        val label = if (minutes >= 60) {
+          "${minutes / 60}小时${if (minutes % 60 > 0) "${minutes % 60}分" else ""}"
+        } else {
+          "${minutes}分钟"
+        }
+        val isSelected = isTimerActive && remainingMinutes == minutes
+        Box(
+          modifier = Modifier
+            .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) CarAmber.copy(alpha = 0.22f) else CarSurfaceVariant)
+            .border(
+              width = 1.dp,
+              color = if (isSelected) CarAmber else CarSurfaceVariant,
+              shape = RoundedCornerShape(10.dp)
             )
-          }
+            .clickable { onSetTimer(minutes) }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("sleep_timer_option_$minutes"),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) CarAmber else CarTextPrimary
+          )
         }
       }
     }

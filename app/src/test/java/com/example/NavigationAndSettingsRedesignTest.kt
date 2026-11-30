@@ -1,0 +1,148 @@
+package com.example
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.example.ui.CarPlayerMainScreen
+import com.example.ui.theme.MyApplicationTheme
+import com.example.viewmodel.CarPlayerViewModel
+import com.example.viewmodel.SettingsTab
+import com.example.viewmodel.ViewMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Verifies the 1024x600 car landscape navigation redesign:
+ * - Streamlined zero-scroll 4-item left rail + unified brand Home badge
+ * - Bottom controls bar left mini Now-Playing card returning to main stage
+ * - Embedded 4-tab Settings Center keeping rail & bottom controls bar visible
+ * - Live Settings badges for active Sleep Timer & Reverse Gear Mute
+ * - HUD toggle & brand badge one-tap exit back to Now Playing
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w1024dp-h600dp-mdpi", sdk = [30])
+class NavigationAndSettingsRedesignTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  @Test
+  fun sideNavRailShowsMinimalFourItemsAndUnifiedBrandBadge() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Unified brand monogram Home badge + 4 core nav items must be displayed
+    composeTestRule.onNodeWithTag("nav_brand_home").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_library").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_webdav").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_hud").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_settings").assertIsDisplayed()
+
+    // Removed clutter items must no longer exist in the left navigation rail
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_music").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_playlist").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_eq").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_theme").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_health").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_sleep_timer").fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_reverse_gear").fetchSemanticsNodes().size)
+  }
+
+  @Test
+  fun embeddedSettingsCenterTabsAndLiveBadgesWorkWithBottomControlsVisible() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Open embedded Settings Center
+    composeTestRule.onNodeWithTag("nav_item_settings").performClick()
+    composeTestRule.onNodeWithTag("car_settings_screen").assertIsDisplayed()
+    // Primary left rail and bottom controls bar must remain visible
+    composeTestRule.onNodeWithTag("car_side_nav_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("controls_now_playing_card").assertIsDisplayed()
+    assertEquals(SettingsTab.EQUALIZER, viewModel.activeSettingsTab.value)
+    composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
+
+    // Switch to Theme tab
+    composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
+    assertEquals(SettingsTab.THEME, viewModel.activeSettingsTab.value)
+    composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_reset_theme_btn").assertIsDisplayed()
+
+    // Switch to Performance & Cache tab
+    composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
+    assertEquals(SettingsTab.PERFORMANCE, viewModel.activeSettingsTab.value)
+    composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
+
+    // Switch to Driving & Timer tab -> activate Sleep Timer & Reverse Gear Mute
+    composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
+    assertEquals(SettingsTab.DRIVING_TIMER, viewModel.activeSettingsTab.value)
+    composeTestRule.onNodeWithTag("sleep_timer_option_15").performClick()
+    assertTrue(viewModel.isSleepTimerActive.value)
+    assertEquals(15, viewModel.sleepTimerRemainingMin.value)
+    composeTestRule.onNodeWithTag("nav_settings_badge_sleep").assertIsDisplayed()
+
+    // Toggle Reverse Gear Mute -> red R badge takes priority on left rail + bottom warning banner appears
+    composeTestRule.onNodeWithTag("settings_reverse_gear_toggle").performClick()
+    assertTrue(viewModel.isReverseMuted.value)
+    composeTestRule.onNodeWithTag("nav_settings_badge_reverse").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("reverse_mute_banner").assertIsDisplayed()
+
+    // Tap bottom-left Now Playing mini card -> closes Settings Center and returns to Now Playing
+    composeTestRule.onNodeWithTag("controls_now_playing_card").performClick()
+    composeTestRule.waitForIdle()
+    assertFalse(viewModel.showSettingsCenter.value)
+    assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+
+    // Clean up timer coroutine
+    viewModel.cancelSleepTimer()
+  }
+
+  @Test
+  fun hudModeTogglesOffAndBrandBadgeReturnsToNowPlaying() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Enter HUD mode
+    composeTestRule.onNodeWithTag("nav_item_hud").performClick()
+    assertEquals(ViewMode.HUD_DRIVING, viewModel.currentViewMode.value)
+
+    // Clicking HUD again exits back to Now Playing
+    composeTestRule.onNodeWithTag("nav_item_hud").performClick()
+    assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+
+    // Enter HUD again and click top brand monogram badge -> returns to Now Playing
+    composeTestRule.onNodeWithTag("nav_item_hud").performClick()
+    assertEquals(ViewMode.HUD_DRIVING, viewModel.currentViewMode.value)
+    composeTestRule.onNodeWithTag("nav_brand_home").performClick()
+    assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+
+    // Open Music Library then tap bottom Now-Playing mini card -> returns to Now Playing
+    composeTestRule.onNodeWithTag("nav_item_library").performClick()
+    assertTrue(viewModel.showMusicLibrary.value)
+    composeTestRule.onNodeWithTag("controls_now_playing_card").performClick()
+    assertFalse(viewModel.showMusicLibrary.value)
+    assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+  }
+}
