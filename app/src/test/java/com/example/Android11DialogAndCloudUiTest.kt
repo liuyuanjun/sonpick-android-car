@@ -144,9 +144,9 @@ class Android11DialogAndCloudUiTest {
     composeTestRule.onNodeWithTag("playlist_drawer").assertIsDisplayed()
     composeTestRule.onNodeWithTag("filter_webdav").performClick()
     composeTestRule.onNodeWithText("(1首)").assertIsDisplayed()
-    composeTestRule.onAllNodesWithText("晴天", substring = true).assertCountEquals(3)
+    composeTestRule.onAllNodesWithText("晴天", substring = true).assertCountEquals(4)
 
-    // Switch to 车载U盘 -> drawer list becomes empty (only 2 VinylDiscView nodes remain)
+    // Switch to 车载U盘 -> drawer list becomes empty (VinylDiscView + bottom Now-Playing card remain)
     composeTestRule.onNodeWithTag("filter_udisk").performClick()
     composeTestRule.onNodeWithTag("playlist_empty_state").assertIsDisplayed()
     composeTestRule.onNodeWithText("(0首)").assertIsDisplayed()
@@ -160,12 +160,14 @@ class Android11DialogAndCloudUiTest {
     // Switch back to 全部 -> cloud track reappears in drawer
     composeTestRule.onNodeWithTag("filter_all").performClick()
     composeTestRule.onNodeWithText("(1首)").assertIsDisplayed()
-    composeTestRule.onAllNodesWithText("晴天", substring = true).assertCountEquals(3)
+    composeTestRule.onAllNodesWithText("晴天", substring = true).assertCountEquals(4)
 
-    // Close drawer and toggle Vinyl -> Poster (画框)
+    // Close drawer and toggle Vinyl -> Poster directly via disc clickable area (no redundant text badge)
     composeTestRule.onNodeWithTag("close_playlist_btn").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("disc_mode_badge").performClick()
+    composeTestRule.onNodeWithTag("vinyl_source_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("vinyl_format_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("vinyl_disc_clickable_area").performClick()
     composeTestRule.mainClock.advanceTimeBy(500)
     composeTestRule.waitForIdle()
     val posterNode = composeTestRule.onNodeWithTag("poster_album_card", useUnmergedTree = true).fetchSemanticsNode()
@@ -173,7 +175,6 @@ class Android11DialogAndCloudUiTest {
     org.junit.Assert.assertTrue("Expected positive square bounds but got $bounds", bounds.width > 10f && bounds.height > 10f)
     org.junit.Assert.assertEquals(bounds.width, bounds.height, 1.5f)
     composeTestRule.onNodeWithTag("poster_album_card", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("画框").assertIsDisplayed()
 
     repo.clearAllConfigs()
   }

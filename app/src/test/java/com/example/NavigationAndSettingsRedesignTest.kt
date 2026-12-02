@@ -145,4 +145,49 @@ class NavigationAndSettingsRedesignTest {
     assertFalse(viewModel.showMusicLibrary.value)
     assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
   }
+
+  @Test
+  fun vinylDiscOptionBShowsTopRightSourceAndInlineFormatBitrateWithoutRedundantRow() {
+    val flacWithSize = com.example.model.MediaItem(
+      id = "track_flac_1",
+      title = "晴天",
+      artist = "周杰伦",
+      album = "叶惠美",
+      durationSec = 269,
+      format = "FLAC",
+      audioSpecs = "云端无损母带",
+      source = com.example.model.MediaSource.WEBDAV,
+      contentLength = 32_280_000L, // ~960 kbps
+      gradientStart = 0xFF0D324D,
+      gradientEnd = 0xFF007A87
+    )
+    assertEquals(
+      "FLAC · 960k",
+      com.example.ui.components.formatCompactAudioBadge(flacWithSize)
+    )
+    assertEquals(
+      "FLAC",
+      com.example.ui.components.formatCompactAudioBadge(flacWithSize.copy(contentLength = 0L))
+    )
+    assertEquals(
+      null,
+      com.example.ui.components.formatCompactAudioBadge(com.example.model.STANDBY_EMPTY_MEDIA)
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        com.example.ui.components.VinylDiscView(
+          mediaItem = flacWithSize,
+          isPlaying = false
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("vinyl_source_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithText("私有云").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("vinyl_format_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithText("FLAC · 960k").assertIsDisplayed()
+    // Redundant Vinyl/Poster text badge must be completely absent
+    assertEquals(0, composeTestRule.onAllNodesWithTag("disc_mode_badge").fetchSemanticsNodes().size)
+  }
 }

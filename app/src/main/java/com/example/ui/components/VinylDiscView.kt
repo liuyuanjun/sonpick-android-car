@@ -26,11 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
@@ -53,6 +51,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +70,7 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
 import com.example.ui.theme.LocalCarTheme
+import java.util.Locale
 
 /**
  * Display modes inspired by mature automotive music systems (NIO, Tesla, Li Auto, NetEase Car Edition).
@@ -139,7 +141,7 @@ fun VinylDiscView(
       .testTag("vinyl_disc_view"),
     contentAlignment = Alignment.Center
   ) {
-    val stageSize = minOf(maxWidth - 12.dp, maxHeight - 90.dp).coerceIn(136.dp, 290.dp)
+    val stageSize = minOf(maxWidth - 4.dp, maxHeight - 62.dp).coerceIn(148.dp, 344.dp)
     val scale = stageSize / 290.dp
     val vinylBodySize = stageSize * (280f / 290f)
     val vinylArtSize = stageSize * (173f / 290f)
@@ -153,21 +155,25 @@ fun VinylDiscView(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center
     ) {
-      // Stage Area: Big Immersive Vinyl Disc / Square Poster
-      // Entire record area is directly clickable to toggle between Vinyl and Poster modes
+      // Stage Area: Big Immersive Vinyl Disc / Square Poster + Top-Right Floating Source Pill
       val stageShape = if (displayMode == DiscDisplayMode.VINYL) CircleShape else RoundedCornerShape(20.dp)
       Box(
-        modifier = Modifier
-          .size(stageSize)
-          .clip(stageShape)
-          .clickable(
-            onClick = {
-              displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
-            }
-          )
-          .testTag("vinyl_disc_clickable_area"),
+        modifier = Modifier.size(stageSize),
         contentAlignment = Alignment.Center
       ) {
+        // Entire record/poster area is directly clickable to toggle between Vinyl and Poster modes
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .clip(stageShape)
+            .clickable(
+              onClick = {
+                displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+              }
+            )
+            .testTag("vinyl_disc_clickable_area"),
+          contentAlignment = Alignment.Center
+        ) {
         Crossfade(
           targetState = displayMode,
           animationSpec = tween(durationMillis = 350),
@@ -557,135 +563,156 @@ fun VinylDiscView(
             }
           }
         }
-      }
-
-      Spacer(modifier = Modifier.height(6.dp))
-
-    // Track Title (High-contrast, Large Automotive Typography)
-    Text(
-      text = mediaItem.title,
-      fontSize = if (scale < 0.78f) 16.sp else 20.sp,
-      fontWeight = FontWeight.Bold,
-      color = CarTextPrimary,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = TextAlign.Center,
-      modifier = Modifier
-        .fillMaxWidth(0.94f)
-        .testTag("track_title_text")
-    )
-
-    Spacer(modifier = Modifier.height(3.dp))
-
-    // Artist & Album Info
-    Text(
-      text = "${mediaItem.artist} • ${mediaItem.album}",
-      fontSize = 13.sp,
-      color = CarTextSecondary,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = TextAlign.Center,
-      modifier = Modifier
-        .fillMaxWidth(0.90f)
-        .testTag("track_artist_album_text")
-    )
-
-    Spacer(modifier = Modifier.height(6.dp))
-
-    // Automotive Specs, Media Source, and Tap-to-Switch Badges Row
-    Row(
-      horizontalArrangement = Arrangement.Center,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      // Source badge (WebDAV / U-Disk / Local)
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .background(CarSurfaceVariant.copy(alpha = 0.85f))
-          .padding(horizontal = 7.dp, vertical = 2.5.dp)
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = when (mediaItem.source) {
-              MediaSource.WEBDAV -> Icons.Default.Cloud
-              MediaSource.U_DISK -> Icons.Default.Usb
-              MediaSource.LOCAL -> Icons.Default.Folder
-            },
-            contentDescription = null,
-            tint = when (mediaItem.source) {
-              MediaSource.WEBDAV -> themePrimary
-              MediaSource.U_DISK -> CarAmber
-              MediaSource.LOCAL -> CarTextSecondary
-            },
-            modifier = Modifier.size(12.dp)
-          )
-          Spacer(modifier = Modifier.width(3.dp))
-          Text(
-            text = mediaItem.source.label,
-            fontSize = 10.sp,
-            color = CarTextPrimary,
-            fontWeight = FontWeight.Medium
-          )
         }
-      }
 
-      Spacer(modifier = Modifier.width(6.dp))
-
-      // Lossless Audio Specs Badge
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .background(CarSurfaceVariant.copy(alpha = 0.65f))
-          .padding(horizontal = 7.dp, vertical = 2.5.dp)
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Default.GraphicEq,
-            contentDescription = null,
-            tint = themePrimary,
-            modifier = Modifier.size(11.dp)
-          )
-          Spacer(modifier = Modifier.width(3.dp))
-          Text(
-            text = mediaItem.audioSpecs,
-            fontSize = 10.sp,
-            color = themePrimary,
-            fontWeight = FontWeight.Medium
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(6.dp))
-
-      // Active Mode / Tap Hint Badge
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .background(themePrimary.copy(alpha = 0.12f))
-          .clickable {
-            displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+        // Top-Right Floating Source Pill (sits cleanly in circular corner negative space / poster corner)
+        if (mediaItem.id.isNotBlank()) {
+          val sourceTint = when (mediaItem.source) {
+            MediaSource.WEBDAV -> themePrimary
+            MediaSource.U_DISK -> CarAmber
+            MediaSource.LOCAL -> CarTextSecondary
           }
-          .padding(horizontal = 7.dp, vertical = 2.5.dp)
-          .testTag("disc_mode_badge")
+          val sourceShortLabel = when (mediaItem.source) {
+            MediaSource.WEBDAV -> "私有云"
+            MediaSource.U_DISK -> "U盘"
+            MediaSource.LOCAL -> "本地"
+          }
+          val cornerInset = if (displayMode == DiscDisplayMode.VINYL) 4.dp else 14.dp
+          Box(
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(top = cornerInset, end = cornerInset)
+              .clip(RoundedCornerShape(8.dp))
+              .background(CarSurface.copy(alpha = 0.84f))
+              .border(0.8.dp, sourceTint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+              .padding(horizontal = 7.dp, vertical = 3.dp)
+              .testTag("vinyl_source_badge")
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = when (mediaItem.source) {
+                  MediaSource.WEBDAV -> Icons.Default.Cloud
+                  MediaSource.U_DISK -> Icons.Default.Usb
+                  MediaSource.LOCAL -> Icons.Default.Folder
+                },
+                contentDescription = mediaItem.source.label,
+                tint = sourceTint,
+                modifier = Modifier.size(11.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = sourceShortLabel,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
+                color = CarTextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Track Title (High-contrast, Large Automotive Typography)
+      Text(
+        text = mediaItem.title,
+        fontSize = if (scale < 0.78f) 16.sp else 20.sp,
+        fontWeight = FontWeight.Bold,
+        color = CarTextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+          .fillMaxWidth(0.94f)
+          .testTag("track_title_text")
+      )
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      // Artist • Album + Inline Format/Bitrate Tag (single compact row so disc gets maximum height)
+      val formatBadgeText = remember(
+        mediaItem.id,
+        mediaItem.format,
+        mediaItem.durationSec,
+        mediaItem.contentLength,
+        mediaItem.cachedFileSizeBytes
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = if (displayMode == DiscDisplayMode.VINYL) Icons.Default.Album else Icons.Default.Image,
-            contentDescription = null,
-            tint = themePrimary,
-            modifier = Modifier.size(11.dp)
-          )
-          Spacer(modifier = Modifier.width(3.dp))
-          Text(
-            text = if (displayMode == DiscDisplayMode.VINYL) "黑胶" else "画框",
-            fontSize = 10.sp,
-            color = themePrimary,
-            fontWeight = FontWeight.SemiBold
-          )
+        formatCompactAudioBadge(mediaItem)
+      }
+      val isLosslessFormat = remember(mediaItem.format) {
+        isLosslessAudioFormat(mediaItem.format)
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(0.94f),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "${mediaItem.artist} • ${mediaItem.album}",
+          fontSize = 13.sp,
+          color = CarTextSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .testTag("track_artist_album_text")
+        )
+
+        if (formatBadgeText != null) {
+          val badgeAccent = if (isLosslessFormat) CarAmber else themePrimary
+          Spacer(modifier = Modifier.width(6.dp))
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(5.dp))
+              .background(badgeAccent.copy(alpha = 0.14f))
+              .border(0.7.dp, badgeAccent.copy(alpha = 0.40f), RoundedCornerShape(5.dp))
+              .padding(horizontal = 5.dp, vertical = 1.5.dp)
+              .testTag("vinyl_format_badge")
+          ) {
+            Text(
+              text = formatBadgeText,
+              fontSize = 9.5.sp,
+              lineHeight = 11.sp,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              color = badgeAccent,
+              maxLines = 1,
+              style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+            )
+          }
         }
       }
     }
+  }
+}
+
+internal fun formatCompactAudioBadge(mediaItem: MediaItem): String? {
+  if (mediaItem.id.isBlank()) return null
+  val rawFormat = mediaItem.format.trim().uppercase(Locale.US)
+  if (rawFormat.isBlank() || rawFormat == "待机") return null
+
+  val sizeBytes = when {
+    mediaItem.cachedFileSizeBytes > 0L -> mediaItem.cachedFileSizeBytes
+    mediaItem.contentLength > 0L -> mediaItem.contentLength
+    else -> 0L
+  }
+  if (sizeBytes > 0L && mediaItem.durationSec > 0) {
+    val kbps = ((sizeBytes * 8L) / mediaItem.durationSec / 1000L).toInt()
+    if (kbps in 32..9999) {
+      return "$rawFormat · ${kbps}k"
     }
+  }
+  return rawFormat
+}
+
+private fun isLosslessAudioFormat(format: String): Boolean {
+  return when (format.trim().uppercase(Locale.US)) {
+    "FLAC", "WAV", "DSD", "DSF", "DFF", "APE", "ALAC", "AIFF", "PCM" -> true
+    else -> false
   }
 }
 
