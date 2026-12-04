@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.model.ChinesePinyinIndex
 import com.example.model.LibraryGroupingEngine
 import com.example.model.LibraryQueueType
 import com.example.model.MediaItem
@@ -168,5 +169,87 @@ class LibraryGroupingAndQueueTest {
     // Returning to Now Playing closes music library
     vm.setViewMode(ViewMode.MUSIC)
     assertFalse(vm.showMusicLibrary.value)
+  }
+
+  @Test
+  fun chinesePinyinIndex_extractsInitialsForSurnamesTraditionalArticlesAndSymbols() {
+    // Multi-pronunciation surnames & artist names
+    assertEquals('Z', ChinesePinyinIndex.extractInitial("曾轶可"))
+    assertEquals('R', ChinesePinyinIndex.extractInitial("任贤齐"))
+    assertEquals('S', ChinesePinyinIndex.extractInitial("单依纯"))
+    assertEquals('P', ChinesePinyinIndex.extractInitial("朴树"))
+
+    // Common Simplified Hanzi
+    assertEquals('Z', ChinesePinyinIndex.extractInitial("周杰伦"))
+    assertEquals('L', ChinesePinyinIndex.extractInitial("林俊杰"))
+    assertEquals('C', ChinesePinyinIndex.extractInitial("陈奕迅"))
+    assertEquals('D', ChinesePinyinIndex.extractInitial("邓紫棋"))
+    assertEquals('W', ChinesePinyinIndex.extractInitial("王菲"))
+
+    // Traditional Chinese overrides
+    assertEquals('C', ChinesePinyinIndex.extractInitial("陳奕迅"))
+    assertEquals('Z', ChinesePinyinIndex.extractInitial("張學友"))
+
+    // English leading article stripping & punctuation tolerance
+    assertEquals('B', ChinesePinyinIndex.extractInitial("The Beatles"))
+    assertEquals('D', ChinesePinyinIndex.extractInitial("A Day in the Life"))
+    assertEquals('Q', ChinesePinyinIndex.extractInitial("《晴天》"))
+
+    // Numbers & symbols bucket into '#'
+    assertEquals('#', ChinesePinyinIndex.extractInitial("1989"))
+    assertEquals('#', ChinesePinyinIndex.extractInitial("   "))
+  }
+
+  @Test
+  fun libraryGrouping_sortsSongsAlbumsArtistsByPinyinAndFiltersFavorites() {
+    val items = listOf(
+      track(id = "s1", title = "周大侠", artist = "周杰伦", album = "叶惠美"),
+      track(id = "s2", title = "爱你", artist = "王心凌", album = "爱你"),
+      track(id = "s3", title = "The Blower's Daughter", artist = "陈奕迅", album = "U87"),
+      track(id = "s4", title = "1989", artist = "林俊杰", album = "第二天堂"),
+      track(id = "s5", title = "浮夸", artist = "陈奕迅", album = "U87")
+    )
+
+    // All songs sorted by Pinyin A-Z then '#'
+    val songs = LibraryGroupingEngine.buildSongList(items)
+    assertEquals(listOf('A', 'B', 'F', 'Z', '#'), songs.map { it.indexLetter })
+    assertEquals(listOf("爱你", "The Blower's Daughter", "浮夸", "周大侠", "1989"), songs.map { it.item.title })
+
+    // Favorites filter retains only favorited IDs in Pinyin order
+    val favorites = LibraryGroupingEngine.buildSongList(items, favoriteIds = setOf("s1", "s2"))
+    assertEquals(listOf("s2", "s1"), favorites.map { it.item.id })
+
+    // Artists sorted by Pinyin initial: 陈(C) -> 林(L) -> 王(W) -> 周(Z)
+    val artists = LibraryGroupingEngine.groupByArtists(items)
+    assertEquals(listOf("陈奕迅", "林俊杰", "王心凌", "周杰伦"), artists.map { it.name })
+    assertEquals(listOf('C', 'L', 'W', 'Z'), artists.map { it.indexLetter })
+
+    // Albums sorted by Pinyin initial: 爱你(A) -> 第二天堂(D) -> U87(U) -> 叶惠美(Y)
+    val albums = LibraryGroupingEngine.groupByAlbums(items)
+    assertEquals(listOf("爱你", "第二天堂", "U87", "叶惠美"), albums.map { it.name })
+    assertEquals(listOf('A', 'D', 'U', 'Y'), albums.map { it.indexLetter })
+  }
+
+  @Test
+  fun viewModel_supportsAllSongsAndFavoritesScopedQueues() {
+    val vm = CarPlayerViewModel()
+    val favTracks = listOf(
+      track(id = "f1", title = "爱你"),
+      track(id = "f2", title = "晴天")
+    )
+
+    vm.playFromQueue(
+      tracks = favTracks,
+      startTrack = favTracks[1],
+      label = "我喜欢",
+      groupType = LibraryQueueType.FAVORITES,
+      groupId = "favorites:ALL",
+      shuffle = false
+    )
+
+    assertEquals(LibraryQueueType.FAVORITES, vm.activeQueueContext.value?.groupType)
+    assertEquals("f2", vm.currentMedia.value.id)
+    vm.playNext()
+    assertEquals("f1", vm.currentMedia.value.id)
   }
 }

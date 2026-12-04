@@ -5,14 +5,24 @@ import java.net.URLDecoder
 import java.util.Locale
 
 enum class LibraryTab(val label: String) {
+  SONGS("全部歌曲"),
   ALBUMS("专辑"),
-  ARTISTS("艺术家")
+  ARTISTS("艺术家"),
+  FAVORITES("我喜欢")
 }
 
 enum class LibraryQueueType(val prefix: String) {
+  ALL_SONGS("全部歌曲"),
   ALBUM("专辑"),
-  ARTIST("艺术家")
+  ARTIST("艺术家"),
+  FAVORITES("我喜欢")
 }
+
+data class IndexedSong(
+  val item: MediaItem,
+  val indexLetter: Char,
+  val sortKey: String
+)
 
 data class AlbumGroup(
   val id: String,
@@ -24,7 +34,9 @@ data class AlbumGroup(
   val tracks: List<MediaItem>,
   val totalDurationSec: Int,
   val highlightFormat: String,
-  val sources: Set<MediaSource>
+  val sources: Set<MediaSource>,
+  val indexLetter: Char = '#',
+  val sortKey: String = ""
 ) {
   val trackCount: Int
     get() = tracks.size
@@ -38,7 +50,9 @@ data class ArtistGroup(
   val gradientEnd: Long,
   val albums: List<AlbumGroup>,
   val tracks: List<MediaItem>,
-  val sources: Set<MediaSource>
+  val sources: Set<MediaSource>,
+  val indexLetter: Char = '#',
+  val sortKey: String = ""
 ) {
   val trackCount: Int
     get() = tracks.size
@@ -240,6 +254,45 @@ object LibraryGroupingEngine {
     }
   }
 
+  fun buildSongList(
+    items: List<MediaItem>,
+    query: String = "",
+    favoriteIds: Set<String>? = null
+  ): List<IndexedSong> {
+    val audioItems = items.filter { item ->
+      item.id.isNotBlank() &&
+        !item.isVideo &&
+        (favoriteIds == null || favoriteIds.contains(item.id))
+    }
+    if (audioItems.isEmpty()) return emptyList()
+
+    val normalizedQuery = query.trim()
+    val filtered = if (normalizedQuery.isEmpty()) {
+      audioItems
+    } else {
+      audioItems.filter { item ->
+        item.title.contains(normalizedQuery, ignoreCase = true) ||
+          item.artist.contains(normalizedQuery, ignoreCase = true) ||
+          item.album.contains(normalizedQuery, ignoreCase = true)
+      }
+    }
+
+    return filtered
+      .map { item ->
+        IndexedSong(
+          item = item,
+          indexLetter = ChinesePinyinIndex.extractInitial(item.title),
+          sortKey = ChinesePinyinIndex.buildSortKey(item.title)
+        )
+      }
+      .sortedWith(
+        Comparator { a, b ->
+          val cmp = ChinesePinyinIndex.compareLibraryNames(a.item.title, b.item.title)
+          if (cmp != 0) cmp else a.item.id.compareTo(b.item.id)
+        }
+      )
+  }
+
   fun groupByAlbums(
     items: List<MediaItem>,
     query: String = ""
@@ -281,6 +334,17 @@ object LibraryGroupingEngine {
       val highlightFormat = pickHighlightFormat(sortedTracks)
       val sources = sortedTracks.map { it.source }.toSet()
 
+      val indexLetter = if (displayName == UNKNOWN_ALBUM) {
+        '#'
+      } else {
+        ChinesePinyinIndex.extractInitial(displayName)
+      }
+      val sortKey = if (displayName == UNKNOWN_ALBUM) {
+        "1#"
+      } else {
+        ChinesePinyinIndex.buildSortKey(displayName)
+      }
+
       AlbumGroup(
         id = "album:$key",
         name = displayName,
@@ -291,7 +355,9 @@ object LibraryGroupingEngine {
         tracks = sortedTracks,
         totalDurationSec = totalDuration,
         highlightFormat = highlightFormat,
-        sources = sources
+        sources = sources,
+        indexLetter = indexLetter,
+        sortKey = sortKey
       )
     }
 
@@ -310,7 +376,7 @@ object LibraryGroupingEngine {
 
     return filtered.sortedWith(
       compareBy<AlbumGroup> { it.name == UNKNOWN_ALBUM }
-        .thenComparator { a, b -> compareNatural(a.name, b.name) }
+        .thenComparator { a, b -> ChinesePinyinIndex.compareLibraryNames(a.name, b.name) }
     )
   }
 
@@ -342,6 +408,17 @@ object LibraryGroupingEngine {
       val leadTrack = sortedTracks.first()
       val sources = sortedTracks.map { it.source }.toSet()
 
+      val indexLetter = if (displayName == UNKNOWN_ARTIST) {
+        '#'
+      } else {
+        ChinesePinyinIndex.extractInitial(displayName)
+      }
+      val sortKey = if (displayName == UNKNOWN_ARTIST) {
+        "1#"
+      } else {
+        ChinesePinyinIndex.buildSortKey(displayName)
+      }
+
       ArtistGroup(
         id = "artist:$key",
         name = displayName,
@@ -350,7 +427,9 @@ object LibraryGroupingEngine {
         gradientEnd = leadTrack.gradientEnd,
         albums = albums,
         tracks = sortedTracks,
-        sources = sources
+        sources = sources,
+        indexLetter = indexLetter,
+        sortKey = sortKey
       )
     }
 
@@ -366,7 +445,7 @@ object LibraryGroupingEngine {
 
     return filtered.sortedWith(
       compareBy<ArtistGroup> { it.name == UNKNOWN_ARTIST }
-        .thenComparator { a, b -> compareNatural(a.name, b.name) }
+        .thenComparator { a, b -> ChinesePinyinIndex.compareLibraryNames(a.name, b.name) }
     )
   }
 

@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,8 +33,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -65,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,10 +91,13 @@ import coil.compose.AsyncImage
 import com.example.model.AlbumGroup
 import com.example.model.ArtistGroup
 import com.example.model.LibraryGroupingEngine
+import com.example.model.LibraryQueueType
 import com.example.model.LibraryTab
 import com.example.model.MediaItem
 import com.example.model.MediaSource
 import com.example.model.PlaybackQueueContext
+import com.example.ui.components.AlphabetIndexBar
+import com.example.ui.components.AlphabetScrubBubble
 import com.example.ui.components.resolveCoilCoverModel
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
@@ -103,6 +110,7 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private sealed class LibraryDetailTarget {
@@ -133,6 +141,16 @@ fun MusicLibraryScreen(
   onScanLocalMedia: () -> Unit,
   onOpenPrivateCloud: () -> Unit,
   onClose: () -> Unit,
+  isLiteMode: Boolean = false,
+  onPlayTrackList: (
+    tracks: List<MediaItem>,
+    startTrack: MediaItem?,
+    label: String,
+    groupType: LibraryQueueType,
+    groupId: String,
+    shuffle: Boolean
+  ) -> Unit = { _, _, _, _, _, _ -> },
+  onReturnToNowPlaying: () -> Unit = onClose,
   modifier: Modifier = Modifier
 ) {
   var activeTab by rememberSaveable { mutableStateOf(LibraryTab.ALBUMS) }
@@ -140,19 +158,35 @@ fun MusicLibraryScreen(
   var detailTarget by remember { mutableStateOf<LibraryDetailTarget>(LibraryDetailTarget.Root) }
 
   // Full groups under current source filter (used for detail lookup & tab counts)
+  val allSongs = remember(mediaList) {
+    LibraryGroupingEngine.buildSongList(mediaList)
+  }
   val allAlbums = remember(mediaList) {
     LibraryGroupingEngine.groupByAlbums(mediaList)
   }
   val allArtists = remember(mediaList) {
     LibraryGroupingEngine.groupByArtists(mediaList)
   }
+  val allFavorites = remember(mediaList, favoriteIds) {
+    LibraryGroupingEngine.buildSongList(mediaList, favoriteIds = favoriteIds)
+  }
 
-  // Search-filtered groups for root grid/list display
+  // Search-filtered collections for root grid/list display
+  val displayedSongs = remember(mediaList, searchQuery) {
+    if (searchQuery.isBlank()) allSongs else LibraryGroupingEngine.buildSongList(mediaList, query = searchQuery)
+  }
   val displayedAlbums = remember(mediaList, searchQuery) {
     if (searchQuery.isBlank()) allAlbums else LibraryGroupingEngine.groupByAlbums(mediaList, searchQuery)
   }
   val displayedArtists = remember(mediaList, searchQuery) {
     if (searchQuery.isBlank()) allArtists else LibraryGroupingEngine.groupByArtists(mediaList, searchQuery)
+  }
+  val displayedFavorites = remember(mediaList, searchQuery, favoriteIds) {
+    if (searchQuery.isBlank()) {
+      allFavorites
+    } else {
+      LibraryGroupingEngine.buildSongList(mediaList, query = searchQuery, favoriteIds = favoriteIds)
+    }
   }
 
   val selectedAlbum = remember(detailTarget, allAlbums) {
@@ -181,7 +215,7 @@ fun MusicLibraryScreen(
     }
   }
 
-  Column(
+  Box(
     modifier = modifier
       .fillMaxSize()
       .background(
@@ -192,87 +226,213 @@ fun MusicLibraryScreen(
           )
         )
       )
-      .padding(horizontal = 16.dp, vertical = 10.dp)
       .testTag("music_library_screen")
   ) {
-    AnimatedContent(
-      targetState = detailTarget,
-      transitionSpec = {
-        if (targetState != LibraryDetailTarget.Root) {
-          (slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn()) togetherWith
-            (slideOutHorizontally(targetOffsetX = { -it / 6 }) + fadeOut())
-        } else {
-          (slideInHorizontally(initialOffsetX = { -it / 5 }) + fadeIn()) togetherWith
-            (slideOutHorizontally(targetOffsetX = { it / 6 }) + fadeOut())
-        }
-      },
-      label = "library_detail_transition",
-      modifier = Modifier.fillMaxSize()
-    ) { target ->
-      when (target) {
-        LibraryDetailTarget.Root -> {
-          Column(modifier = Modifier.fillMaxSize()) {
-            LibraryRootHeader(
-              activeTab = activeTab,
-              albumCount = allAlbums.size,
-              artistCount = allArtists.size,
-              searchQuery = searchQuery,
-              selectedSource = selectedSource,
-              sourceCounts = sourceCounts,
-              activeQueueContext = activeQueueContext,
-              onSelectTab = { activeTab = it },
-              onSearchChange = { searchQuery = it },
-              onSelectSource = onSelectSource,
-              onClose = onClose
-            )
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+      AnimatedContent(
+        targetState = detailTarget,
+        transitionSpec = {
+          if (targetState != LibraryDetailTarget.Root) {
+            (slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn()) togetherWith
+              (slideOutHorizontally(targetOffsetX = { -it / 6 }) + fadeOut())
+          } else {
+            (slideInHorizontally(initialOffsetX = { -it / 5 }) + fadeIn()) togetherWith
+              (slideOutHorizontally(targetOffsetX = { it / 6 }) + fadeOut())
+          }
+        },
+        label = "library_detail_transition",
+        modifier = Modifier.fillMaxSize()
+      ) { target ->
+        when (target) {
+          LibraryDetailTarget.Root -> {
+            Column(modifier = Modifier.fillMaxSize()) {
+              LibraryRootHeader(
+                activeTab = activeTab,
+                songCount = allSongs.size,
+                albumCount = allAlbums.size,
+                artistCount = allArtists.size,
+                favoriteCount = allFavorites.size,
+                searchQuery = searchQuery,
+                selectedSource = selectedSource,
+                sourceCounts = sourceCounts,
+                activeQueueContext = activeQueueContext,
+                onSelectTab = { activeTab = it },
+                onSearchChange = { searchQuery = it },
+                onSelectSource = onSelectSource,
+                onClose = onClose
+              )
 
-            Spacer(modifier = Modifier.height(10.dp))
+              Spacer(modifier = Modifier.height(10.dp))
 
-            if (activeTab == LibraryTab.ALBUMS) {
-              if (displayedAlbums.isEmpty()) {
-                LibraryEmptyState(
-                  isSearchEmpty = searchQuery.isNotBlank(),
-                  selectedSource = selectedSource,
-                  tab = LibraryTab.ALBUMS,
-                  onClearSearch = { searchQuery = "" },
-                  onScanLocalMedia = onScanLocalMedia,
-                  onOpenPrivateCloud = onOpenPrivateCloud,
-                  modifier = Modifier.weight(1f)
-                )
-              } else {
-                AlbumGridContent(
-                  albums = displayedAlbums,
-                  activeQueueContext = activeQueueContext,
-                  isPlaying = isPlaying,
-                  onOpenAlbum = { album -> detailTarget = LibraryDetailTarget.Album(album.id) },
-                  onQuickPlayAlbum = { album -> onPlayAlbum(album, null, false) },
-                  modifier = Modifier.weight(1f)
-                )
-              }
-            } else {
-              if (displayedArtists.isEmpty()) {
-                LibraryEmptyState(
-                  isSearchEmpty = searchQuery.isNotBlank(),
-                  selectedSource = selectedSource,
-                  tab = LibraryTab.ARTISTS,
-                  onClearSearch = { searchQuery = "" },
-                  onScanLocalMedia = onScanLocalMedia,
-                  onOpenPrivateCloud = onOpenPrivateCloud,
-                  modifier = Modifier.weight(1f)
-                )
-              } else {
-                ArtistListContent(
-                  artists = displayedArtists,
-                  activeQueueContext = activeQueueContext,
-                  isPlaying = isPlaying,
-                  onOpenArtist = { artist -> detailTarget = LibraryDetailTarget.Artist(artist.id) },
-                  onQuickPlayArtist = { artist -> onPlayArtist(artist, null, false) },
-                  modifier = Modifier.weight(1f)
-                )
+              when (activeTab) {
+                LibraryTab.SONGS -> {
+                  if (displayedSongs.isEmpty()) {
+                    LibraryEmptyState(
+                      isSearchEmpty = searchQuery.isNotBlank(),
+                      selectedSource = selectedSource,
+                      tab = LibraryTab.SONGS,
+                      onClearSearch = { searchQuery = "" },
+                      onScanLocalMedia = onScanLocalMedia,
+                      onOpenPrivateCloud = onOpenPrivateCloud,
+                      modifier = Modifier.weight(1f)
+                    )
+                  } else {
+                    val queueTracks = remember(displayedSongs) { displayedSongs.map { it.item } }
+                    val sourceScopeTag = selectedSource?.name ?: "ALL"
+                    SongsListContent(
+                      songs = displayedSongs,
+                      sectionLabel = "全部歌曲",
+                      listTestTag = "all_songs_list",
+                      currentMedia = currentMedia,
+                      isPlaying = isPlaying,
+                      favoriteIds = favoriteIds,
+                      isTrackPreloaded = isTrackPreloaded,
+                      onPlayAll = {
+                        onPlayTrackList(
+                          queueTracks,
+                          null,
+                          "全部歌曲",
+                          LibraryQueueType.ALL_SONGS,
+                          "all_songs:$sourceScopeTag",
+                          false
+                        )
+                      },
+                      onShuffleAll = {
+                        onPlayTrackList(
+                          queueTracks,
+                          null,
+                          "全部歌曲",
+                          LibraryQueueType.ALL_SONGS,
+                          "all_songs:$sourceScopeTag",
+                          true
+                        )
+                      },
+                      onPlayTrack = { track ->
+                        onPlayTrackList(
+                          queueTracks,
+                          track,
+                          "全部歌曲",
+                          LibraryQueueType.ALL_SONGS,
+                          "all_songs:$sourceScopeTag",
+                          false
+                        )
+                      },
+                      onToggleFavorite = onToggleFavorite,
+                      modifier = Modifier.weight(1f)
+                    )
+                  }
+                }
+
+                LibraryTab.ALBUMS -> {
+                  if (displayedAlbums.isEmpty()) {
+                    LibraryEmptyState(
+                      isSearchEmpty = searchQuery.isNotBlank(),
+                      selectedSource = selectedSource,
+                      tab = LibraryTab.ALBUMS,
+                      onClearSearch = { searchQuery = "" },
+                      onScanLocalMedia = onScanLocalMedia,
+                      onOpenPrivateCloud = onOpenPrivateCloud,
+                      modifier = Modifier.weight(1f)
+                    )
+                  } else {
+                    AlbumGridContent(
+                      albums = displayedAlbums,
+                      activeQueueContext = activeQueueContext,
+                      isPlaying = isPlaying,
+                      onOpenAlbum = { album -> detailTarget = LibraryDetailTarget.Album(album.id) },
+                      onQuickPlayAlbum = { album -> onPlayAlbum(album, null, false) },
+                      modifier = Modifier.weight(1f)
+                    )
+                  }
+                }
+
+                LibraryTab.ARTISTS -> {
+                  if (displayedArtists.isEmpty()) {
+                    LibraryEmptyState(
+                      isSearchEmpty = searchQuery.isNotBlank(),
+                      selectedSource = selectedSource,
+                      tab = LibraryTab.ARTISTS,
+                      onClearSearch = { searchQuery = "" },
+                      onScanLocalMedia = onScanLocalMedia,
+                      onOpenPrivateCloud = onOpenPrivateCloud,
+                      modifier = Modifier.weight(1f)
+                    )
+                  } else {
+                    ArtistCircleGridContent(
+                      artists = displayedArtists,
+                      activeQueueContext = activeQueueContext,
+                      isPlaying = isPlaying,
+                      onOpenArtist = { artist -> detailTarget = LibraryDetailTarget.Artist(artist.id) },
+                      onQuickPlayArtist = { artist -> onPlayArtist(artist, null, false) },
+                      modifier = Modifier.weight(1f)
+                    )
+                  }
+                }
+
+                LibraryTab.FAVORITES -> {
+                  if (displayedFavorites.isEmpty()) {
+                    LibraryEmptyState(
+                      isSearchEmpty = searchQuery.isNotBlank(),
+                      selectedSource = selectedSource,
+                      tab = LibraryTab.FAVORITES,
+                      onClearSearch = { searchQuery = "" },
+                      onScanLocalMedia = onScanLocalMedia,
+                      onOpenPrivateCloud = onOpenPrivateCloud,
+                      modifier = Modifier.weight(1f)
+                    )
+                  } else {
+                    val favTracks = remember(displayedFavorites) { displayedFavorites.map { it.item } }
+                    val sourceScopeTag = selectedSource?.name ?: "ALL"
+                    SongsListContent(
+                      songs = displayedFavorites,
+                      sectionLabel = "我喜欢",
+                      listTestTag = "favorites_songs_list",
+                      currentMedia = currentMedia,
+                      isPlaying = isPlaying,
+                      favoriteIds = favoriteIds,
+                      isTrackPreloaded = isTrackPreloaded,
+                      onPlayAll = {
+                        onPlayTrackList(
+                          favTracks,
+                          null,
+                          "我喜欢",
+                          LibraryQueueType.FAVORITES,
+                          "favorites:$sourceScopeTag",
+                          false
+                        )
+                      },
+                      onShuffleAll = {
+                        onPlayTrackList(
+                          favTracks,
+                          null,
+                          "我喜欢",
+                          LibraryQueueType.FAVORITES,
+                          "favorites:$sourceScopeTag",
+                          true
+                        )
+                      },
+                      onPlayTrack = { track ->
+                        onPlayTrackList(
+                          favTracks,
+                          track,
+                          "我喜欢",
+                          LibraryQueueType.FAVORITES,
+                          "favorites:$sourceScopeTag",
+                          false
+                        )
+                      },
+                      onToggleFavorite = onToggleFavorite,
+                      modifier = Modifier.weight(1f)
+                    )
+                  }
+                }
               }
             }
           }
-        }
 
         is LibraryDetailTarget.Album -> {
           val album = selectedAlbum
@@ -321,6 +481,21 @@ fun MusicLibraryScreen(
         }
       }
     }
+    }
+
+    // Floating circular Now-Playing cover badge (replaces hidden bottom bar in Music Library)
+    FloatingMiniPlayerBadge(
+      currentMedia = currentMedia,
+      isPlaying = isPlaying,
+      isLiteMode = isLiteMode,
+      onClick = onReturnToNowPlaying,
+      modifier = Modifier
+        .align(Alignment.BottomEnd)
+        .padding(
+          end = if (detailTarget == LibraryDetailTarget.Root) 52.dp else 18.dp,
+          bottom = 14.dp
+        )
+    )
   }
 }
 
@@ -328,8 +503,10 @@ fun MusicLibraryScreen(
 @Composable
 private fun LibraryRootHeader(
   activeTab: LibraryTab,
+  songCount: Int,
   albumCount: Int,
   artistCount: Int,
+  favoriteCount: Int,
   searchQuery: String,
   selectedSource: MediaSource?,
   sourceCounts: Map<MediaSource?, Int>,
@@ -346,7 +523,7 @@ private fun LibraryRootHeader(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      // Row 1: Title + Segmented Switcher + Search + Close
+      // Row 1: Title + 4-Tab Segmented Switcher + Search + Close
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -354,49 +531,67 @@ private fun LibraryRootHeader(
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp)
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f, fill = false)
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
               imageVector = Icons.Default.LibraryMusic,
               contentDescription = null,
               tint = CarCyan,
-              modifier = Modifier.size(22.dp)
+              modifier = Modifier.size(21.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
               text = "音乐库",
-              fontSize = 20.sp,
+              fontSize = 19.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
             )
           }
 
-          // Segmented Tab Switcher: 专辑 / 艺术家
+          // 4-Tab Segmented Switcher: 全部歌曲 / 专辑 / 艺术家 / 我喜欢
           Row(
             modifier = Modifier
+              .horizontalScroll(rememberScrollState())
               .clip(RoundedCornerShape(12.dp))
               .background(CarSurfaceVariant.copy(alpha = 0.85f))
               .border(0.8.dp, CarBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
               .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
           ) {
             LibrarySegmentedTab(
-              label = "专辑 ($albumCount)",
+              label = "全部歌曲 $songCount",
+              icon = Icons.Default.MusicNote,
+              isSelected = activeTab == LibraryTab.SONGS,
+              onClick = { onSelectTab(LibraryTab.SONGS) },
+              testTag = "library_tab_songs"
+            )
+            LibrarySegmentedTab(
+              label = "专辑 $albumCount",
               icon = Icons.Default.Album,
               isSelected = activeTab == LibraryTab.ALBUMS,
               onClick = { onSelectTab(LibraryTab.ALBUMS) },
               testTag = "library_tab_albums"
             )
             LibrarySegmentedTab(
-              label = "艺术家 ($artistCount)",
+              label = "艺术家 $artistCount",
               icon = Icons.Default.Person,
               isSelected = activeTab == LibraryTab.ARTISTS,
               onClick = { onSelectTab(LibraryTab.ARTISTS) },
               testTag = "library_tab_artists"
             )
+            LibrarySegmentedTab(
+              label = "我喜欢 $favoriteCount",
+              icon = Icons.Default.Favorite,
+              isSelected = activeTab == LibraryTab.FAVORITES,
+              onClick = { onSelectTab(LibraryTab.FAVORITES) },
+              testTag = "library_tab_favorites"
+            )
           }
         }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -406,7 +601,7 @@ private fun LibraryRootHeader(
             LibrarySearchInput(
               value = searchQuery,
               onValueChange = onSearchChange,
-              modifier = Modifier.width(230.dp)
+              modifier = Modifier.width(184.dp)
             )
           }
 
@@ -544,7 +739,7 @@ private fun LibrarySegmentedTab(
       .clip(RoundedCornerShape(9.dp))
       .background(if (isSelected) CarCyan else Color.Transparent)
       .clickable { onClick() }
-      .padding(horizontal = 12.dp, vertical = 7.dp)
+      .padding(horizontal = 10.dp, vertical = 7.dp)
       .testTag(testTag),
     contentAlignment = Alignment.Center
   ) {
@@ -686,23 +881,62 @@ private fun AlbumGridContent(
   onQuickPlayAlbum: (AlbumGroup) -> Unit,
   modifier: Modifier = Modifier
 ) {
-  LazyVerticalGrid(
-    columns = GridCells.Adaptive(minSize = 160.dp),
-    contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = modifier
-      .fillMaxWidth()
-      .testTag("album_grid")
-  ) {
-    items(albums, key = { it.id }) { album ->
-      val isActive = activeQueueContext?.groupId == album.id
-      AlbumGridCard(
-        album = album,
-        isActive = isActive,
-        isPlaying = isActive && isPlaying,
-        onClick = { onOpenAlbum(album) },
-        onQuickPlay = { onQuickPlayAlbum(album) }
+  val gridState = rememberLazyGridState()
+  val coroutineScope = rememberCoroutineScope()
+  var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
+
+  val letterIndexMap = remember(albums) {
+    val map = LinkedHashMap<Char, Int>()
+    albums.forEachIndexed { idx, album ->
+      if (!map.containsKey(album.indexLetter)) {
+        map[album.indexLetter] = idx
+      }
+    }
+    map
+  }
+
+  Box(modifier = modifier.fillMaxWidth()) {
+    LazyVerticalGrid(
+      columns = GridCells.Adaptive(minSize = 156.dp),
+      state = gridState,
+      contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp, end = 36.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier
+        .fillMaxSize()
+        .testTag("album_grid")
+    ) {
+      items(albums, key = { it.id }) { album ->
+        val isActive = activeQueueContext?.groupId == album.id
+        AlbumGridCard(
+          album = album,
+          isActive = isActive,
+          isPlaying = isActive && isPlaying,
+          onClick = { onOpenAlbum(album) },
+          onQuickPlay = { onQuickPlayAlbum(album) }
+        )
+      }
+    }
+
+    if (letterIndexMap.isNotEmpty()) {
+      AlphabetIndexBar(
+        availableLetters = letterIndexMap.keys,
+        activeLetter = activeScrubLetter,
+        onSelectLetter = { letter ->
+          val targetIndex = letterIndexMap[letter] ?: return@AlphabetIndexBar
+          coroutineScope.launch {
+            gridState.scrollToItem(targetIndex)
+          }
+        },
+        onActiveLetterChanged = { activeScrubLetter = it },
+        modifier = Modifier.align(Alignment.CenterEnd)
+      )
+
+      AlphabetScrubBubble(
+        letter = activeScrubLetter,
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .padding(end = 42.dp)
       )
     }
   }
@@ -808,144 +1042,6 @@ private fun AlbumGridCard(
   }
 }
 
-@Composable
-private fun ArtistListContent(
-  artists: List<ArtistGroup>,
-  activeQueueContext: PlaybackQueueContext?,
-  isPlaying: Boolean,
-  onOpenArtist: (ArtistGroup) -> Unit,
-  onQuickPlayArtist: (ArtistGroup) -> Unit,
-  modifier: Modifier = Modifier
-) {
-  LazyColumn(
-    contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-    modifier = modifier
-      .fillMaxWidth()
-      .testTag("artist_list")
-  ) {
-    items(artists, key = { it.id }) { artist ->
-      val isActive = activeQueueContext?.groupId == artist.id
-      ArtistListRow(
-        artist = artist,
-        isActive = isActive,
-        isPlaying = isActive && isPlaying,
-        onClick = { onOpenArtist(artist) },
-        onQuickPlay = { onQuickPlayArtist(artist) }
-      )
-    }
-  }
-}
-
-@Composable
-private fun ArtistListRow(
-  artist: ArtistGroup,
-  isActive: Boolean,
-  isPlaying: Boolean,
-  onClick: () -> Unit,
-  onQuickPlay: () -> Unit
-) {
-  val rowShape = RoundedCornerShape(14.dp)
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(rowShape)
-      .background(if (isActive) CarCyan.copy(alpha = 0.14f) else CarSurface.copy(alpha = 0.78f))
-      .border(
-        width = if (isActive) 1.2.dp else 0.7.dp,
-        color = if (isActive) CarCyan.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
-        shape = rowShape
-      )
-      .clickable { onClick() }
-      .padding(horizontal = 14.dp, vertical = 11.dp)
-      .testTag("artist_row_${artist.id}"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.weight(1f)
-    ) {
-      ArtistAvatar(
-        name = artist.name,
-        coverUrl = artist.avatarCoverUrl,
-        gradientStart = artist.gradientStart,
-        gradientEnd = artist.gradientEnd,
-        size = 52.dp,
-        highlightBorder = isActive
-      )
-
-      Spacer(modifier = Modifier.width(14.dp))
-
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = artist.name,
-          fontSize = 15.5.sp,
-          fontWeight = FontWeight.Bold,
-          color = if (isActive) CarCyan else CarTextPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          Text(
-            text = "${artist.albumCount} 张专辑 · ${artist.trackCount} 首曲目",
-            fontSize = 12.sp,
-            color = CarTextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          artist.sources.take(2).forEach { source ->
-            SourceMiniBadge(source = source)
-          }
-        }
-      }
-    }
-
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      val quickPlayContentColor = if (isActive) MaterialTheme.colorScheme.onPrimary else CarCyan
-      Box(
-        modifier = Modifier
-          .defaultMinSize(minHeight = 44.dp)
-          .clip(RoundedCornerShape(10.dp))
-          .background(if (isActive) CarCyan else CarCyan.copy(alpha = 0.16f))
-          .clickable { onQuickPlay() }
-          .padding(horizontal = 12.dp, vertical = 8.dp)
-          .testTag("artist_quick_play_${artist.id}"),
-        contentAlignment = Alignment.Center
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-            contentDescription = "播放全部",
-            tint = quickPlayContentColor,
-            modifier = Modifier.size(16.dp)
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(
-            text = if (isPlaying) "播放中" else "播放全部",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = quickPlayContentColor
-          )
-        }
-      }
-
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-        contentDescription = "查看艺术家详情",
-        tint = CarTextMuted,
-        modifier = Modifier.size(22.dp)
-      )
-    }
-  }
-}
 
 @Composable
 private fun AlbumDetailView(
@@ -1396,7 +1492,7 @@ private fun DetailTopBar(
 }
 
 @Composable
-private fun PrimaryActionButton(
+internal fun PrimaryActionButton(
   label: String,
   icon: ImageVector,
   onClick: () -> Unit,
@@ -1429,7 +1525,7 @@ private fun PrimaryActionButton(
 }
 
 @Composable
-private fun SecondaryActionButton(
+internal fun SecondaryActionButton(
   label: String,
   icon: ImageVector,
   onClick: () -> Unit,
@@ -1597,7 +1693,7 @@ private fun LibraryTrackRow(
 }
 
 @Composable
-private fun AlbumArtThumbnail(
+internal fun AlbumArtThumbnail(
   coverUrl: String?,
   gradientStart: Long,
   gradientEnd: Long,
@@ -1645,7 +1741,7 @@ private fun AlbumArtThumbnail(
 }
 
 @Composable
-private fun ArtistAvatar(
+internal fun ArtistAvatar(
   name: String,
   coverUrl: String?,
   gradientStart: Long,
@@ -1740,7 +1836,12 @@ private fun LibraryEmptyState(
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       Icon(
-        imageVector = if (tab == LibraryTab.ALBUMS) Icons.Default.Album else Icons.Default.Person,
+        imageVector = when (tab) {
+          LibraryTab.SONGS -> Icons.Default.MusicNote
+          LibraryTab.ALBUMS -> Icons.Default.Album
+          LibraryTab.ARTISTS -> Icons.Default.Person
+          LibraryTab.FAVORITES -> Icons.Default.FavoriteBorder
+        },
         contentDescription = null,
         tint = CarTextMuted,
         modifier = Modifier.size(44.dp)
@@ -1748,6 +1849,7 @@ private fun LibraryEmptyState(
       Text(
         text = when {
           isSearchEmpty -> "未找到匹配的${tab.label}"
+          tab == LibraryTab.FAVORITES -> "还没有收藏的歌曲"
           selectedSource == MediaSource.WEBDAV -> "私有云暂无音频曲目"
           selectedSource == MediaSource.U_DISK -> "暂未检测到车载U盘音频"
           selectedSource == MediaSource.LOCAL -> "暂未发现本地音频曲目"
@@ -1760,6 +1862,7 @@ private fun LibraryEmptyState(
       Text(
         text = when {
           isSearchEmpty -> "尝试更换专辑名、艺术家名或歌曲关键词"
+          tab == LibraryTab.FAVORITES -> "在播放页面或全部歌曲中点击红心即可加入「我喜欢」"
           else -> "请扫描本地/车载U盘曲目，或前往私有云连接 WebDAV 同步无损曲库"
         },
         fontSize = 12.5.sp,
@@ -1776,7 +1879,7 @@ private fun LibraryEmptyState(
             onClick = onClearSearch,
             testTag = "library_empty_clear_search_btn"
           )
-        } else {
+        } else if (tab != LibraryTab.FAVORITES) {
           PrimaryActionButton(
             label = "扫描本地 / U盘",
             icon = Icons.Default.Sync,
@@ -1795,7 +1898,7 @@ private fun LibraryEmptyState(
   }
 }
 
-private fun formatTrackTime(totalSeconds: Int): String {
+internal fun formatTrackTime(totalSeconds: Int): String {
   val safe = totalSeconds.coerceAtLeast(0)
   val min = safe / 60
   val sec = safe % 60

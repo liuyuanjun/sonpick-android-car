@@ -13,6 +13,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.model.ChinesePinyinIndex
 import com.example.model.MediaItem
 import com.example.model.MediaSource
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +50,10 @@ data class CloudTrackEntity(
   val etag: String = "",
   val localCachedPath: String? = null,
   val cachedFileSizeBytes: Long = 0L,
+  val titleInitial: String = "#",
+  val artistInitial: String = "#",
+  val albumInitial: String = "#",
+  val titleSortKey: String = "",
   val updatedAt: Long = System.currentTimeMillis()
 ) {
   fun toMediaItem(): MediaItem {
@@ -102,6 +107,10 @@ data class CloudTrackEntity(
         etag = item.etag,
         localCachedPath = item.localCachedPath?.takeIf { it.isNotBlank() },
         cachedFileSizeBytes = item.cachedFileSizeBytes,
+        titleInitial = ChinesePinyinIndex.extractInitial(item.title).toString(),
+        artistInitial = ChinesePinyinIndex.extractInitial(item.artist).toString(),
+        albumInitial = ChinesePinyinIndex.extractInitial(item.album).toString(),
+        titleSortKey = ChinesePinyinIndex.buildSortKey(item.title),
         updatedAt = updatedAt
       )
     }
@@ -286,7 +295,7 @@ interface PlayHistoryDao {
     FavoriteTrackEntity::class,
     PlayHistoryEntity::class
   ],
-  version = 5,
+  version = 6,
   exportSchema = false
 )
 abstract class CarMusicDatabase : RoomDatabase() {
@@ -303,6 +312,15 @@ abstract class CarMusicDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE webdav_tracks ADD COLUMN titleInitial TEXT NOT NULL DEFAULT '#'")
+        db.execSQL("ALTER TABLE webdav_tracks ADD COLUMN artistInitial TEXT NOT NULL DEFAULT '#'")
+        db.execSQL("ALTER TABLE webdav_tracks ADD COLUMN albumInitial TEXT NOT NULL DEFAULT '#'")
+        db.execSQL("ALTER TABLE webdav_tracks ADD COLUMN titleSortKey TEXT NOT NULL DEFAULT ''")
+      }
+    }
+
     @Volatile
     private var instance: CarMusicDatabase? = null
 
@@ -313,7 +331,7 @@ abstract class CarMusicDatabase : RoomDatabase() {
           CarMusicDatabase::class.java,
           DB_NAME
         )
-          .addMigrations(MIGRATION_4_5)
+          .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
           .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
           .fallbackToDestructiveMigrationOnDowngrade(true)
           .build()

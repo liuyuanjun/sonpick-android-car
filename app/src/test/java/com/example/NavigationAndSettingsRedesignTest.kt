@@ -138,12 +138,23 @@ class NavigationAndSettingsRedesignTest {
     composeTestRule.onNodeWithTag("nav_brand_home").performClick()
     assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
 
-    // Open Music Library then tap bottom Now-Playing mini card -> returns to Now Playing
+    // Open Music Library -> bottom CarControlsBar hides to maximize browse area;
+    // all 4 library tabs & floating circular Now-Playing badge are displayed
     composeTestRule.onNodeWithTag("nav_item_library").performClick()
     assertTrue(viewModel.showMusicLibrary.value)
-    composeTestRule.onNodeWithTag("controls_now_playing_card").performClick()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
+    composeTestRule.onNodeWithTag("library_tab_songs").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("library_tab_artists").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("library_tab_favorites").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("library_floating_now_playing_btn").assertIsDisplayed()
+
+    // Tap floating circular Now-Playing cover badge -> returns to Now Playing & restores bottom bar
+    composeTestRule.onNodeWithTag("library_floating_now_playing_btn").performClick()
+    composeTestRule.waitForIdle()
     assertFalse(viewModel.showMusicLibrary.value)
     assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
   }
 
   @Test

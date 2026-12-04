@@ -314,7 +314,19 @@ fun CarPlayerMainScreen(
               onToggleFavorite = { viewModel.toggleFavorite(it) },
               onScanLocalMedia = { triggerLocalAndUsbScan() },
               onOpenPrivateCloud = { viewModel.toggleWebDavSheet(true) },
-              onClose = { viewModel.toggleMusicLibrary(false) }
+              onClose = { viewModel.toggleMusicLibrary(false) },
+              isLiteMode = isLitePerformanceMode,
+              onPlayTrackList = { tracks, startTrack, label, groupType, groupId, shuffle ->
+                viewModel.playFromQueue(
+                  tracks = tracks,
+                  startTrack = startTrack,
+                  label = label,
+                  groupType = groupType,
+                  groupId = groupId,
+                  shuffle = shuffle
+                )
+              },
+              onReturnToNowPlaying = { viewModel.returnToNowPlaying() }
             )
           }
 
@@ -387,8 +399,8 @@ fun CarPlayerMainScreen(
           }
         }
 
-        // Bottom Floating Controls Bar (isolated high-frequency progress collection)
-        if (viewMode != ViewMode.HUD_DRIVING) {
+        // Bottom Floating Controls Bar (hidden in HUD Driving & Music Library to maximize browse area)
+        if (viewMode != ViewMode.HUD_DRIVING && !showMusicLibrary) {
           BottomControlsHost(
             viewModel = viewModel,
             isNowPlayingStageActive = isNowPlayingStageActive,

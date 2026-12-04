@@ -1829,9 +1829,12 @@ class CarPlayerViewModel(
   }
 
   private fun stopHealthMonitor() {
-    healthMonitorJob?.cancel()
+    val job = healthMonitorJob ?: return
+    job.cancel()
     healthMonitorJob = null
-    CarSystemHealthMonitor.stopMonitoring()
+    try {
+      CarSystemHealthMonitor.stopMonitoring()
+    } catch (_: Throwable) {}
   }
 
   // ===========================
