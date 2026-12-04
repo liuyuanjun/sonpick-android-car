@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Button
@@ -64,7 +65,9 @@ fun CarThemeDialog(
   currentTheme: CarThemePreset,
   isAutoCoverThemeEnabled: Boolean = false,
   isCoverThemeApplied: Boolean = false,
+  isAutoNightModeEnabled: Boolean = false,
   onToggleAutoCoverTheme: () -> Unit = {},
+  onToggleAutoNightMode: () -> Unit = {},
   onSelectPreset: (CarThemePreset) -> Unit,
   onToggleStealthNightMode: () -> Unit,
   onSetCustomAccent: (CarAccentColor) -> Unit,
@@ -155,7 +158,9 @@ fun CarThemeDialog(
       currentTheme = currentTheme,
       isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
       isCoverThemeApplied = isCoverThemeApplied,
+      isAutoNightModeEnabled = isAutoNightModeEnabled,
       onToggleAutoCoverTheme = onToggleAutoCoverTheme,
+      onToggleAutoNightMode = onToggleAutoNightMode,
       onSelectPreset = onSelectPreset,
       onToggleStealthNightMode = onToggleStealthNightMode,
       onSetCustomAccent = onSetCustomAccent,
@@ -169,7 +174,9 @@ fun CarThemeSettingsContent(
   currentTheme: CarThemePreset,
   isAutoCoverThemeEnabled: Boolean = false,
   isCoverThemeApplied: Boolean = false,
+  isAutoNightModeEnabled: Boolean = false,
   onToggleAutoCoverTheme: () -> Unit = {},
+  onToggleAutoNightMode: () -> Unit = {},
   onSelectPreset: (CarThemePreset) -> Unit,
   onToggleStealthNightMode: () -> Unit,
   onSetCustomAccent: (CarAccentColor) -> Unit,
@@ -185,6 +192,14 @@ fun CarThemeSettingsContent(
       StealthNightModeCard(
         isEnabled = currentTheme.isStealthNightMode,
         onToggle = onToggleStealthNightMode
+      )
+    }
+
+    // Section: Automatic Night Anti-Glare Scheduler
+    item {
+      AutoNightModeCard(
+        isEnabled = isAutoNightModeEnabled,
+        onToggle = onToggleAutoNightMode
       )
     }
 
@@ -398,6 +413,95 @@ private fun StealthNightModeCard(
         uncheckedTrackColor = Color(0xFF1E2838)
       ),
       modifier = Modifier.testTag("stealth_night_switch")
+    )
+  }
+}
+
+@Composable
+private fun AutoNightModeCard(
+  isEnabled: Boolean,
+  onToggle: () -> Unit
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(10.dp))
+      .background(if (isEnabled) CarAmber.copy(alpha = 0.08f) else CarSurfaceVariant)
+      .border(
+        width = 1.dp,
+        color = if (isEnabled) CarAmber.copy(alpha = 0.7f) else CarBorder,
+        shape = RoundedCornerShape(10.dp)
+      )
+      .clickable { onToggle() }
+      .padding(horizontal = 14.dp, vertical = 10.dp)
+      .testTag("auto_night_mode_card"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.weight(1f)
+    ) {
+      Box(
+        modifier = Modifier
+          .size(36.dp)
+          .clip(CircleShape)
+          .background(if (isEnabled) CarAmber.copy(alpha = 0.2f) else Color(0xFF0C0E14)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.NightsStay,
+          contentDescription = null,
+          tint = if (isEnabled) CarAmber else CarTextSecondary,
+          modifier = Modifier.size(20.dp)
+        )
+      }
+      Spacer(modifier = Modifier.width(12.dp))
+      Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = "夜间自动防眩光切换",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isEnabled) CarAmber else CarTextPrimary
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(3.dp))
+              .background(if (isEnabled) CarAmber.copy(alpha = 0.2f) else Color(0xFF28344A))
+              .padding(horizontal = 5.dp, vertical = 1.5.dp)
+          ) {
+            Text(
+              text = if (isEnabled) "自动托管" else "19:00-07:00",
+              fontSize = 9.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (isEnabled) CarAmber else CarTextSecondary
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = "日落后（19:00–07:00）或跟随车机系统深色状态自动切入极暗护眼，白天自动恢复原主题",
+          fontSize = 10.sp,
+          color = CarTextMuted,
+          lineHeight = 14.sp
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.width(10.dp))
+
+    Switch(
+      checked = isEnabled,
+      onCheckedChange = { onToggle() },
+      colors = SwitchDefaults.colors(
+        checkedThumbColor = CarAmber,
+        checkedTrackColor = CarAmber.copy(alpha = 0.3f),
+        uncheckedThumbColor = CarTextSecondary,
+        uncheckedTrackColor = Color(0xFF1E2838)
+      ),
+      modifier = Modifier.testTag("settings_auto_night_toggle")
     )
   }
 }

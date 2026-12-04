@@ -721,6 +721,20 @@ private fun LibraryRootHeader(
         }
       }
     }
+
+    // Floating circular Now-Playing cover badge (replaces hidden bottom bar in Music Library)
+    FloatingMiniPlayerBadge(
+      currentMedia = currentMedia,
+      isPlaying = isPlaying,
+      isLiteMode = isLiteMode,
+      onClick = onReturnToNowPlaying,
+      modifier = Modifier
+        .align(Alignment.BottomEnd)
+        .padding(
+          end = if (detailTarget == LibraryDetailTarget.Root) 52.dp else 18.dp,
+          bottom = 14.dp
+        )
+    )
   }
 }
 

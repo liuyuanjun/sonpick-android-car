@@ -40,10 +40,16 @@ data class MediaItem(
   val etag: String = "",
   val localCachedPath: String? = null,
   val cachedFileSizeBytes: Long = 0L,
-  val isFavorite: Boolean = false
+  val isFavorite: Boolean = false,
+  val cueStartSec: Float = 0f,
+  val cueEndSec: Float? = null,
+  val replayGainDb: Float? = null
 ) {
   val isOfflineCached: Boolean
     get() = !localCachedPath.isNullOrBlank()
+
+  val isCueTrack: Boolean
+    get() = cueStartSec > 0f || cueEndSec != null
 }
 
 /**

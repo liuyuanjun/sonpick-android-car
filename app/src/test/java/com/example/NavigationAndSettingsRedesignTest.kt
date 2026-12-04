@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.ui.CarPlayerMainScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.CarPlayerViewModel
@@ -78,11 +79,14 @@ class NavigationAndSettingsRedesignTest {
     composeTestRule.onNodeWithTag("controls_now_playing_card").assertIsDisplayed()
     assertEquals(SettingsTab.EQUALIZER, viewModel.activeSettingsTab.value)
     composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("eq_replay_gain_toggle").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("eq_audio_fade_toggle").performScrollTo().assertIsDisplayed()
 
     // Switch to Theme tab
     composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
     assertEquals(SettingsTab.THEME, viewModel.activeSettingsTab.value)
     composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_auto_night_toggle").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_reset_theme_btn").assertIsDisplayed()
 
     // Switch to Performance & Cache tab
@@ -91,16 +95,18 @@ class NavigationAndSettingsRedesignTest {
     composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
     composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
 
-    // Switch to Driving & Timer tab -> activate Sleep Timer & Reverse Gear Mute
+    // Switch to Driving & Timer tab -> verify Auto-Resume & Keep Screen On, then Sleep Timer & Reverse Gear Mute
     composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
     assertEquals(SettingsTab.DRIVING_TIMER, viewModel.activeSettingsTab.value)
-    composeTestRule.onNodeWithTag("sleep_timer_option_15").performClick()
+    composeTestRule.onNodeWithTag("settings_auto_resume_toggle").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_keep_screen_on_toggle").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("sleep_timer_option_15").performScrollTo().performClick()
     assertTrue(viewModel.isSleepTimerActive.value)
     assertEquals(15, viewModel.sleepTimerRemainingMin.value)
     composeTestRule.onNodeWithTag("nav_settings_badge_sleep").assertIsDisplayed()
 
     // Toggle Reverse Gear Mute -> red R badge takes priority on left rail + bottom warning banner appears
-    composeTestRule.onNodeWithTag("settings_reverse_gear_toggle").performClick()
+    composeTestRule.onNodeWithTag("settings_reverse_gear_toggle").performScrollTo().performClick()
     assertTrue(viewModel.isReverseMuted.value)
     composeTestRule.onNodeWithTag("nav_settings_badge_reverse").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reverse_mute_banner").assertIsDisplayed()

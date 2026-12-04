@@ -93,9 +93,18 @@ class CarMediaPlayerEngine(
   private var isDucked = false
   private var isReverseMuted = false
   private var userVolume = 1.0f
+  private var stereoBalance = 0.0f // -1.0f (left/driver) .. 0.0f (center) .. +1.0f (right)
+  private var audioFadeEnabled = true
+  private var replayGainEnabled = true
+  private var trackReplayGainDb: Float? = null
+  private var speedVolumeMultiplier = 1.0f
+  private var currentFadeScale = 1.0f
+  private var activeCueStartSec = 0f
+  private var activeCueEndSec: Float? = null
   private var onCompletionCallback: (() -> Unit)? = null
   private var onGaplessTransitionCallback: ((handedOffTrackId: String) -> Unit)? = null
   private var positionTickerJob: Job? = null
+  private var volumeFadeJob: Job? = null
 
   private var equalizer: android.media.audiofx.Equalizer? = null
   private var bassBoostEffect: android.media.audiofx.BassBoost? = null
@@ -215,6 +224,9 @@ class CarMediaPlayerEngine(
     serverPassword: String? = null,
     autoPlay: Boolean = false,
     initialSeekSec: Float = 0f,
+    cueStartSec: Float = 0f,
+    cueEndSec: Float? = null,
+    replayGainDb: Float? = null,
     onCompleted: (() -> Unit)? = null,
     onGaplessTransition: ((handedOffTrackId: String) -> Unit)? = null
   ) {
@@ -223,8 +235,17 @@ class CarMediaPlayerEngine(
     onGaplessTransitionCallback = onGaplessTransition
     playWhenReady = autoPlay
     pausedByTransientFocusLoss = false
-    pendingSeekMs = if (initialSeekSec > 0f) (initialSeekSec * 1000f).toLong() else null
-    _durationSec.value = estimatedDuration
+    activeCueStartSec = cueStartSec.coerceAtLeast(0f)
+    activeCueEndSec = cueEndSec?.takeIf { it > activeCueStartSec }
+    trackReplayGainDb = replayGainDb
+    currentFadeScale = if (autoPlay && audioFadeEnabled && !isReverseMuted) 0.06f else 1.0f
+    val absoluteStartSec = activeCueStartSec + initialSeekSec.coerceAtLeast(0f)
+    pendingSeekMs = if (absoluteStartSec > 0f) (absoluteStartSec * 1000f).toLong() else null
+    val initialDur = when {
+      activeCueEndSec != null -> (activeCueEndSec!! - activeCueStartSec).roundToInt().coerceAtLeast(1)
+      else -> estimatedDuration
+    }
+    _durationSec.value = initialDur
     _currentPositionSec.value = initialSeekSec.coerceAtLeast(0f)
     _bufferedPositionSec.value = 0f
     _isPlaying.value = autoPlay
@@ -291,22 +312,28 @@ class CarMediaPlayerEngine(
           isMainPlayerPrepared = true
           val durMs = mp.duration
           if (durMs > 0) {
-            _durationSec.value = (durMs / 1000).coerceAtLeast(1)
+            val fileDurSec = durMs / 1000f
+            val effectiveTrackDur = when {
+              activeCueEndSec != null -> (activeCueEndSec!! - activeCueStartSec).roundToInt().coerceAtLeast(1)
+              activeCueStartSec > 0f -> (fileDurSec - activeCueStartSec).roundToInt().coerceAtLeast(1)
+              else -> (durMs / 1000).coerceAtLeast(1)
+            }
+            _durationSec.value = effectiveTrackDur
           }
           pendingSeekMs?.let { seekMs ->
             val clampedMs = if (durMs > 0) seekMs.coerceIn(0L, durMs.toLong()) else seekMs.coerceAtLeast(0L)
             try {
               mp.seekTo(clampedMs.toInt())
-              _currentPositionSec.value = clampedMs / 1000f
+              _currentPositionSec.value = ((clampedMs / 1000f) - activeCueStartSec).coerceAtLeast(0f)
             } catch (_: Throwable) {}
             pendingSeekMs = null
           }
           applyEffectiveVolume()
           initAudioEffectsAndReapply(mp.audioSessionId)
 
-          // 若下一首已预先准备就绪，立即绑定到硬件无缝接力
+          // 若下一首已预先准备就绪且当前非 CUE 分轨，立即绑定到硬件无缝接力
           val preparedNext = nextMediaPlayer
-          if (preparedNext != null && isNextPlayerPrepared) {
+          if (preparedNext != null && isNextPlayerPrepared && activeCueEndSec == null) {
             try {
               mp.setNextMediaPlayer(preparedNext)
             } catch (_: Throwable) {}
@@ -314,7 +341,16 @@ class CarMediaPlayerEngine(
 
           if (playWhenReady || _isPlaying.value) {
             try {
-              mp.start()
+              if (audioFadeEnabled && !isReverseMuted) {
+                currentFadeScale = 0.06f
+                applyEffectiveVolume()
+                mp.start()
+                startFadeIn()
+              } else {
+                currentFadeScale = 1.0f
+                applyEffectiveVolume()
+                mp.start()
+              }
               _isPlaying.value = true
               startPositionTicker()
             } catch (e: Exception) {
@@ -447,17 +483,26 @@ class CarMediaPlayerEngine(
       Log.w(TAG, "AudioFocus request denied, skipping playback start")
       return
     }
+    volumeFadeJob?.cancel()
     pausedByTransientFocusLoss = false
     playWhenReady = true
     _isPlaying.value = true
     if (isMainPlayerPrepared) {
       try {
-        mediaPlayer?.start()
+        if (audioFadeEnabled && !isReverseMuted) {
+          currentFadeScale = 0.06f
+          applyEffectiveVolume()
+          mediaPlayer?.start()
+          startFadeIn()
+        } else {
+          currentFadeScale = 1.0f
+          applyEffectiveVolume()
+          mediaPlayer?.start()
+        }
         startPositionTicker()
       } catch (e: Exception) {
         Log.w(TAG, "MediaPlayer start failed: ${e.message}")
       }
-      applyEffectiveVolume()
     }
   }
 
@@ -470,27 +515,64 @@ class CarMediaPlayerEngine(
     playWhenReady = false
     _isPlaying.value = false
     stopPositionTicker()
+    volumeFadeJob?.cancel()
     if (isMainPlayerPrepared) {
-      try {
-        mediaPlayer?.pause()
-      } catch (e: Exception) {
-        Log.w(TAG, "MediaPlayer pause failed: ${e.message}")
+      val mp = mediaPlayer
+      if (audioFadeEnabled && !isReverseMuted && !fromTransientFocusLoss && mp != null) {
+        val targetPlayer = mp
+        volumeFadeJob = scope.launch {
+          val steps = 6
+          for (i in steps - 1 downTo 0) {
+            currentFadeScale = i.toFloat() / steps.toFloat()
+            applyEffectiveVolume()
+            delay(26L)
+          }
+          try {
+            if (targetPlayer === mediaPlayer && !playWhenReady) {
+              targetPlayer.pause()
+            }
+          } catch (e: Exception) {
+            Log.w(TAG, "MediaPlayer fade-out pause failed: ${e.message}")
+          } finally {
+            currentFadeScale = 1.0f
+          }
+        }
+      } else {
+        try {
+          mp?.pause()
+        } catch (e: Exception) {
+          Log.w(TAG, "MediaPlayer pause failed: ${e.message}")
+        }
       }
+    }
+  }
+
+  private fun startFadeIn() {
+    volumeFadeJob?.cancel()
+    volumeFadeJob = scope.launch {
+      val steps = 8
+      for (i in 1..steps) {
+        currentFadeScale = (i.toFloat() / steps.toFloat()).coerceIn(0.06f, 1.0f)
+        applyEffectiveVolume()
+        if (i < steps) delay(25L)
+      }
+      currentFadeScale = 1.0f
+      applyEffectiveVolume()
     }
   }
 
   fun seekTo(seconds: Float) {
     val clamped = seconds.coerceAtLeast(0f)
     _currentPositionSec.value = clamped
-    val targetMs = (clamped * 1000f).toLong()
+    val absoluteTargetMs = ((activeCueStartSec + clamped) * 1000f).toLong()
     if (isMainPlayerPrepared) {
       try {
-        mediaPlayer?.seekTo(targetMs.toInt())
+        mediaPlayer?.seekTo(absoluteTargetMs.toInt())
       } catch (e: Exception) {
         Log.w(TAG, "MediaPlayer seek failed: ${e.message}")
       }
     } else {
-      pendingSeekMs = targetMs
+      pendingSeekMs = absoluteTargetMs
     }
   }
 
@@ -501,17 +583,60 @@ class CarMediaPlayerEngine(
 
   fun setReverseMuted(muted: Boolean) {
     isReverseMuted = muted
+    if (muted) {
+      volumeFadeJob?.cancel()
+      currentFadeScale = 1.0f
+    }
     applyEffectiveVolume()
   }
 
-  private fun applyEffectiveVolume() {
-    val effective = when {
-      isReverseMuted -> 0.0f
-      isDucked -> userVolume * DUCK_VOLUME
-      else -> userVolume * FULL_VOLUME
+  fun setAudioFadeEnabled(enabled: Boolean) {
+    audioFadeEnabled = enabled
+    if (!enabled) {
+      volumeFadeJob?.cancel()
+      currentFadeScale = 1.0f
+      applyEffectiveVolume()
     }
+  }
+
+  fun setReplayGainEnabled(enabled: Boolean) {
+    replayGainEnabled = enabled
+    applyEffectiveVolume()
+  }
+
+  fun setTrackReplayGainDb(gainDb: Float?) {
+    trackReplayGainDb = gainDb
+    applyEffectiveVolume()
+  }
+
+  fun setStereoBalance(balance: Float) {
+    stereoBalance = balance.coerceIn(-1f, 1f)
+    applyEffectiveVolume()
+  }
+
+  fun setSpeedVolumeMultiplier(multiplier: Float) {
+    val clamped = multiplier.coerceIn(0.55f, 1.0f)
+    if (kotlin.math.abs(clamped - speedVolumeMultiplier) >= 0.005f) {
+      speedVolumeMultiplier = clamped
+      applyEffectiveVolume()
+    }
+  }
+
+  private fun applyEffectiveVolume() {
+    val rgMultiplier = ReplayGainParser.dbToLinearMultiplier(trackReplayGainDb, replayGainEnabled)
+    val base = when {
+      isReverseMuted -> 0.0f
+      isDucked -> userVolume * DUCK_VOLUME * rgMultiplier * speedVolumeMultiplier
+      else -> userVolume * FULL_VOLUME * rgMultiplier * speedVolumeMultiplier
+    } * currentFadeScale
+
+    val leftScale = if (stereoBalance > 0f) (1f - stereoBalance).coerceIn(0f, 1f) else 1f
+    val rightScale = if (stereoBalance < 0f) (1f + stereoBalance).coerceIn(0f, 1f) else 1f
+    val leftVol = (base * leftScale).coerceIn(0f, 1f)
+    val rightVol = (base * rightScale).coerceIn(0f, 1f)
+
     try {
-      mediaPlayer?.setVolume(effective, effective)
+      mediaPlayer?.setVolume(leftVol, rightVol)
     } catch (e: Exception) {
       Log.w(TAG, "Set volume failed: ${e.message}")
     }
@@ -521,12 +646,20 @@ class CarMediaPlayerEngine(
     positionTickerJob?.cancel()
     positionTickerJob = scope.launch {
       while (isActive && _isPlaying.value) {
-        delay(400)
+        delay(350)
         try {
           mediaPlayer?.let { mp ->
             if (isMainPlayerPrepared && mp.isPlaying) {
-              val currentMs = mp.currentPosition
-              _currentPositionSec.value = (currentMs / 1000f).coerceAtLeast(0f)
+              val absoluteSec = (mp.currentPosition / 1000f).coerceAtLeast(0f)
+              val cueEnd = activeCueEndSec
+              if (cueEnd != null && absoluteSec >= cueEnd - 0.15f) {
+                playWhenReady = false
+                _isPlaying.value = false
+                stopPositionTicker()
+                onCompletionCallback?.invoke()
+                return@launch
+              }
+              _currentPositionSec.value = (absoluteSec - activeCueStartSec).coerceAtLeast(0f)
             }
           }
         } catch (_: Exception) {}
@@ -661,6 +794,11 @@ class CarMediaPlayerEngine(
 
   private fun releasePlayer() {
     stopPositionTicker()
+    volumeFadeJob?.cancel()
+    volumeFadeJob = null
+    currentFadeScale = 1.0f
+    activeCueStartSec = 0f
+    activeCueEndSec = null
     isMainPlayerPrepared = false
     playWhenReady = false
     pendingSeekMs = null

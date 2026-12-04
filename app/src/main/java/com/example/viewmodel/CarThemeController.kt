@@ -1,12 +1,14 @@
 package com.example.viewmodel
 
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import com.example.CarApplication
 import com.example.engine.CarDeviceProfile
 import com.example.engine.DevicePerformanceProfile
 import com.example.model.MediaItem
 import com.example.ui.theme.CarAccentColor
+import java.util.Calendar
 import com.example.ui.theme.CarThemePreset
 import com.example.ui.theme.CarThemePresets
 import com.example.ui.theme.CoverThemeExtractor
@@ -54,8 +56,12 @@ internal class CarThemeController(
   private val _isCoverThemeApplied = MutableStateFlow(false)
   val isCoverThemeApplied: StateFlow<Boolean> = _isCoverThemeApplied.asStateFlow()
 
+  private val _isAutoNightModeEnabled = MutableStateFlow(false)
+  val isAutoNightModeEnabled: StateFlow<Boolean> = _isAutoNightModeEnabled.asStateFlow()
+
   private var coverThemeJob: Job? = null
   private var coverThemeObserverJob: Job? = null
+  private var autoNightMonitorJob: Job? = null
   private var currentMediaProvider: (() -> MediaItem)? = null
 
   fun observeCurrentMedia(mediaFlow: StateFlow<MediaItem>) {
@@ -79,7 +85,7 @@ internal class CarThemeController(
     _isCoverThemeApplied.value = false
     _isAutoCoverThemeEnabled.value = false
     manualBaseTheme = preset
-    _currentTheme.value = preset
+    _currentTheme.value = resolveEffectiveTheme(manualBaseTheme)
     persistPreferences()
   }
 
@@ -108,16 +114,23 @@ internal class CarThemeController(
     }
   }
 
+  fun toggleAutoNightMode(enabled: Boolean? = null) {
+    val target = enabled ?: !_isAutoNightModeEnabled.value
+    _isAutoNightModeEnabled.value = target
+    persistPreferences()
+    if (target) {
+      startAutoNightMonitor()
+    } else {
+      autoNightMonitorJob?.cancel()
+      autoNightMonitorJob = null
+    }
+    refreshDisplayedTheme()
+  }
+
   fun toggleStealthNightMode() {
     val newStealth = !manualBaseTheme.isStealthNightMode
     manualBaseTheme = if (newStealth) {
-      manualBaseTheme.copy(
-        isStealthNightMode = true,
-        background = Color(0xFF000000),
-        surface = Color(0xFF0A0A0A),
-        surfaceVariant = Color(0xFF141414),
-        border = Color(0xFF222222)
-      )
+      applyStealthSurfaces(manualBaseTheme)
     } else {
       val basePreset = CarThemePresets.presets.find { it.id == manualBaseTheme.id } ?: CarThemePresets.defaultPreset
       manualBaseTheme.copy(
@@ -128,13 +141,7 @@ internal class CarThemeController(
         border = basePreset.border
       )
     }
-
-    val palette = activeCoverPalette
-    _currentTheme.value = if (_isAutoCoverThemeEnabled.value && palette != null) {
-      CoverThemeExtractor.buildAutomotiveTheme(manualBaseTheme, palette)
-    } else {
-      manualBaseTheme
-    }
+    refreshDisplayedTheme()
     persistPreferences()
   }
 
@@ -147,18 +154,76 @@ internal class CarThemeController(
       primary = accent.color,
       primaryGlow = accent.glow
     )
-    _currentTheme.value = manualBaseTheme
+    refreshDisplayedTheme()
     persistPreferences()
   }
 
   fun resetToDefaultTheme() {
     coverThemeJob?.cancel()
+    autoNightMonitorJob?.cancel()
+    autoNightMonitorJob = null
     activeCoverPalette = null
     _isCoverThemeApplied.value = false
     _isAutoCoverThemeEnabled.value = false
+    _isAutoNightModeEnabled.value = false
     manualBaseTheme = CarThemePresets.defaultPreset
     _currentTheme.value = CarThemePresets.defaultPreset
     persistPreferences()
+  }
+
+  private fun applyStealthSurfaces(theme: CarThemePreset): CarThemePreset {
+    return theme.copy(
+      isStealthNightMode = true,
+      background = Color(0xFF000000),
+      surface = Color(0xFF0A0A0A),
+      surfaceVariant = Color(0xFF141414),
+      border = Color(0xFF222222)
+    )
+  }
+
+  private fun resolveEffectiveTheme(base: CarThemePreset): CarThemePreset {
+    val nightEngaged = _isAutoNightModeEnabled.value && evaluateIsNightNow()
+    val effectiveBase = if (nightEngaged && !base.isStealthNightMode) {
+      applyStealthSurfaces(base)
+    } else {
+      base
+    }
+    val palette = activeCoverPalette
+    return if (_isAutoCoverThemeEnabled.value && palette != null) {
+      CoverThemeExtractor.buildAutomotiveTheme(effectiveBase, palette)
+    } else {
+      effectiveBase
+    }
+  }
+
+  private fun refreshDisplayedTheme() {
+    _currentTheme.value = resolveEffectiveTheme(manualBaseTheme)
+  }
+
+  private fun evaluateIsNightNow(): Boolean {
+    val hour = try {
+      Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    } catch (_: Throwable) {
+      12
+    }
+    val systemNight = try {
+      val ctx = CarApplication.safeContext
+      val uiMode = ctx?.resources?.configuration?.uiMode ?: 0
+      (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    } catch (_: Throwable) {
+      false
+    }
+    return isNightTimeHour(hour, systemNight)
+  }
+
+  private fun startAutoNightMonitor() {
+    autoNightMonitorJob?.cancel()
+    autoNightMonitorJob = scope.launch {
+      while (_isAutoNightModeEnabled.value) {
+        refreshDisplayedTheme()
+        delay(60_000L)
+      }
+    }
   }
 
   fun restorePreferences() {
@@ -167,21 +232,16 @@ internal class CarThemeController(
       val savedPresetId = prefs.getString(KEY_THEME_PRESET_ID, null)
       val savedStealth = prefs.getBoolean(KEY_THEME_STEALTH_NIGHT, false)
       val savedAutoCover = prefs.getBoolean(KEY_THEME_AUTO_COVER, false)
+      val savedAutoNight = prefs.getBoolean(KEY_THEME_AUTO_NIGHT, false)
 
       val base = CarThemePresets.presets.find { it.id == savedPresetId } ?: CarThemePresets.defaultPreset
-      manualBaseTheme = if (savedStealth) {
-        base.copy(
-          isStealthNightMode = true,
-          background = Color(0xFF000000),
-          surface = Color(0xFF0A0A0A),
-          surfaceVariant = Color(0xFF141414),
-          border = Color(0xFF222222)
-        )
-      } else {
-        base
-      }
-      _currentTheme.value = manualBaseTheme
+      manualBaseTheme = if (savedStealth) applyStealthSurfaces(base) else base
       _isAutoCoverThemeEnabled.value = savedAutoCover
+      _isAutoNightModeEnabled.value = savedAutoNight
+      _currentTheme.value = resolveEffectiveTheme(manualBaseTheme)
+      if (savedAutoNight) {
+        startAutoNightMonitor()
+      }
       _isLitePerformanceMode.value = if (prefs.contains(KEY_LITE_PERFORMANCE_MODE)) {
         prefs.getBoolean(KEY_LITE_PERFORMANCE_MODE, deviceProfile.isLegacyRecommended)
       } else {
@@ -196,6 +256,7 @@ internal class CarThemeController(
         putString(KEY_THEME_PRESET_ID, manualBaseTheme.id)
         putBoolean(KEY_THEME_STEALTH_NIGHT, manualBaseTheme.isStealthNightMode)
         putBoolean(KEY_THEME_AUTO_COVER, _isAutoCoverThemeEnabled.value)
+        putBoolean(KEY_THEME_AUTO_NIGHT, _isAutoNightModeEnabled.value)
         apply()
       }
     } catch (_: Throwable) {}
@@ -266,12 +327,22 @@ internal class CarThemeController(
   fun cancel() {
     coverThemeJob?.cancel()
     coverThemeObserverJob?.cancel()
+    autoNightMonitorJob?.cancel()
   }
 
   companion object {
     private const val KEY_THEME_PRESET_ID = "theme_preset_id"
     private const val KEY_THEME_STEALTH_NIGHT = "theme_stealth_night"
     private const val KEY_THEME_AUTO_COVER = "theme_auto_cover_enabled"
+    private const val KEY_THEME_AUTO_NIGHT = "theme_auto_night_enabled"
     private const val KEY_LITE_PERFORMANCE_MODE = "lite_performance_mode_enabled"
+
+    /**
+     * Night anti-glare hours: 19:00 through 06:59 local time, or system dark mode override.
+     */
+    fun isNightTimeHour(hourOfDay: Int, isSystemNight: Boolean = false): Boolean {
+      val normalized = ((hourOfDay % 24) + 24) % 24
+      return isSystemNight || normalized >= 19 || normalized < 7
+    }
   }
 }

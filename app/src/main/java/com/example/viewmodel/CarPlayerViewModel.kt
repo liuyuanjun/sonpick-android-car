@@ -14,7 +14,10 @@ import com.example.engine.CarGaplessPreloadEngine
 import com.example.engine.CarMediaPlayerEngine
 import com.example.engine.CarSpeedProvider
 import com.example.engine.CarSystemHealthMonitor
+import com.example.engine.GalaSensitivity
 import com.example.engine.PreloadStatus
+import com.example.engine.ReplayGainParser
+import com.example.engine.SpeedVolumeCompensator
 import com.example.model.CarSystemHealth
 import com.example.model.EqualizerPreset
 import com.example.model.LibraryQueueType
@@ -291,6 +294,29 @@ class CarPlayerViewModel(
   private val _simulatedSpeedKmh = MutableStateFlow(0)
   val simulatedSpeedKmh: StateFlow<Int> = _simulatedSpeedKmh.asStateFlow()
 
+  // === P0: 车载驾驶自动化偏好 ===
+  private val _isAutoResumeOnStartEnabled = MutableStateFlow(true)
+  val isAutoResumeOnStartEnabled: StateFlow<Boolean> = _isAutoResumeOnStartEnabled.asStateFlow()
+
+  private val _isKeepScreenOnEnabled = MutableStateFlow(true)
+  val isKeepScreenOnEnabled: StateFlow<Boolean> = _isKeepScreenOnEnabled.asStateFlow()
+
+  private val _usbStatusBanner = MutableStateFlow<String?>(null)
+  val usbStatusBanner: StateFlow<String?> = _usbStatusBanner.asStateFlow()
+
+  // === P1: Hi-Fi 声学与随速音量补偿 (GALA) ===
+  private val _isAudioFadeEnabled = MutableStateFlow(true)
+  val isAudioFadeEnabled: StateFlow<Boolean> = _isAudioFadeEnabled.asStateFlow()
+
+  private val _isReplayGainEnabled = MutableStateFlow(true)
+  val isReplayGainEnabled: StateFlow<Boolean> = _isReplayGainEnabled.asStateFlow()
+
+  private val _stereoBalance = MutableStateFlow(0f)
+  val stereoBalance: StateFlow<Float> = _stereoBalance.asStateFlow()
+
+  private val _galaSensitivity = MutableStateFlow(GalaSensitivity.OFF)
+  val galaSensitivity: StateFlow<GalaSensitivity> = _galaSensitivity.asStateFlow()
+
   // === 数据库懒初始化 ===
   private val database: CarMusicDatabase? by lazy {
     try {
@@ -328,10 +354,12 @@ class CarPlayerViewModel(
   val isLitePerformanceMode: StateFlow<Boolean> = themeController.isLitePerformanceMode
   val isAutoCoverThemeEnabled: StateFlow<Boolean> = themeController.isAutoCoverThemeEnabled
   val isCoverThemeApplied: StateFlow<Boolean> = themeController.isCoverThemeApplied
+  val isAutoNightModeEnabled: StateFlow<Boolean> = themeController.isAutoNightModeEnabled
 
   private var sleepTimerJob: Job? = null
   private var healthMonitorJob: Job? = null
   private var speedMonitorJob: Job? = null
+  private var usbBannerClearJob: Job? = null
   private var engineObserveJobs = mutableListOf<Job>()
   private var cloudScanJob: Job? = null
   private var cloudDbObserveJob: Job? = null
@@ -380,6 +408,7 @@ class CarPlayerViewModel(
       CarPlaybackSessionBridge.registerDelegate(playbackCommandDelegate)
       themeController.restorePreferences()
       themeController.observeCurrentMedia(_currentMedia)
+      restoreDrivingAndAudioPreferences()
       loadPersistedWebDavConfigs()
       loadFavoriteIds()
       initEqualizerPresetRepo()
@@ -890,9 +919,13 @@ class CarPlayerViewModel(
         serverPassword = matchedConfig?.password,
         autoPlay = true,
         initialSeekSec = initialSeekSec,
+        cueStartSec = itemWithCache.cueStartSec,
+        cueEndSec = itemWithCache.cueEndSec,
+        replayGainDb = itemWithCache.replayGainDb,
         onCompleted = { playNext() },
         onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) }
       )
+      resolveTrackReplayGainAsync(itemWithCache, effectiveUrl)
     }
     syncMediaSessionState()
 
@@ -960,6 +993,9 @@ class CarPlayerViewModel(
       PlaybackMode.REPEAT_ONE -> PlaybackMode.SHUFFLE
       PlaybackMode.SHUFFLE -> PlaybackMode.SEQUENCE
     }
+    try {
+      progressPrefs?.edit()?.putString(KEY_LAST_PLAYBACK_MODE, _playbackMode.value.name)?.apply()
+    } catch (_: Throwable) {}
   }
 
   fun setVolume(vol: Float) {
@@ -984,6 +1020,186 @@ class CarPlayerViewModel(
     _activeEqualizer.value = preset
     EqualizerPresetRepository.saveSelectedPresetId(preset.id)
     playerEngine?.applyEqualizerPreset(preset.bands, preset.bassBoost)
+  }
+
+  fun updateCustomEqualizerBand(bandIndex: Int, gainDb: Float) {
+    if (bandIndex !in 0..4) return
+    val current = _activeEqualizer.value
+    val nextBands = List(5) { idx ->
+      if (idx == bandIndex) {
+        gainDb.coerceIn(-12f, 12f)
+      } else {
+        current.bands.getOrElse(idx) { 0f }
+      }
+    }
+    val customPreset = EqualizerPreset(
+      id = CUSTOM_EQ_PRESET_ID,
+      name = "自定义调音",
+      description = "用户自定义 5 段硬件频响与低音增强参数，实时持久化生效",
+      bassBoost = current.bassBoost,
+      vocalClarity = current.vocalClarity,
+      surroundStage = current.surroundStage,
+      bands = nextBands
+    )
+    EqualizerPresetRepository.saveCustomPreset(customPreset)
+    setEqualizerPreset(customPreset)
+  }
+
+  fun updateCustomBassBoost(strength: Float) {
+    val clamped = strength.coerceIn(0f, 1f)
+    val current = _activeEqualizer.value
+    val customPreset = EqualizerPreset(
+      id = CUSTOM_EQ_PRESET_ID,
+      name = "自定义调音",
+      description = "用户自定义 5 段硬件频响与低音增强参数，实时持久化生效",
+      bassBoost = clamped,
+      vocalClarity = current.vocalClarity,
+      surroundStage = current.surroundStage,
+      bands = if (current.bands.size >= 5) current.bands.take(5) else List(5) { idx -> current.bands.getOrElse(idx) { 0f } }
+    )
+    EqualizerPresetRepository.saveCustomPreset(customPreset)
+    setEqualizerPreset(customPreset)
+  }
+
+  fun resetCustomEqualizer() {
+    val flat = EqualizerPresetRepository.builtInPresets.find { it.id == "audiophile_flat" }
+      ?: EqualizerPresetRepository.builtInPresets.first()
+    setEqualizerPreset(flat)
+  }
+
+  fun toggleAutoResumeOnStart(enabled: Boolean? = null) {
+    val next = enabled ?: !_isAutoResumeOnStartEnabled.value
+    _isAutoResumeOnStartEnabled.value = next
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_AUTO_RESUME_ON_START, next)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun toggleKeepScreenOn(enabled: Boolean? = null) {
+    val next = enabled ?: !_isKeepScreenOnEnabled.value
+    _isKeepScreenOnEnabled.value = next
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_KEEP_SCREEN_ON, next)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun toggleAutoNightMode(enabled: Boolean? = null) {
+    themeController.toggleAutoNightMode(enabled)
+  }
+
+  fun toggleAudioFade(enabled: Boolean? = null) {
+    val next = enabled ?: !_isAudioFadeEnabled.value
+    _isAudioFadeEnabled.value = next
+    playerEngine?.setAudioFadeEnabled(next)
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_AUDIO_FADE_ENABLED, next)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun toggleReplayGain(enabled: Boolean? = null) {
+    val next = enabled ?: !_isReplayGainEnabled.value
+    _isReplayGainEnabled.value = next
+    playerEngine?.setReplayGainEnabled(next)
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_REPLAY_GAIN_ENABLED, next)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun setStereoBalance(balance: Float) {
+    val clamped = balance.coerceIn(-1f, 1f)
+    _stereoBalance.value = clamped
+    playerEngine?.setStereoBalance(clamped)
+    try {
+      progressPrefs?.edit()?.putFloat(KEY_STEREO_BALANCE, clamped)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun setGalaSensitivity(sensitivity: GalaSensitivity) {
+    _galaSensitivity.value = sensitivity
+    try {
+      progressPrefs?.edit()?.putString(KEY_GALA_SENSITIVITY, sensitivity.name)?.apply()
+    } catch (_: Throwable) {}
+    applySpeedVolumeCompensation(_simulatedSpeedKmh.value)
+    if (sensitivity != GalaSensitivity.OFF) {
+      startSpeedMonitorIfPermitted()
+    }
+  }
+
+  fun onUsbStorageMounted(path: String? = null) {
+    showUsbBanner("检测到车载 U 盘/存储设备接入，正在自动扫描曲目...")
+    scanLocalMedia()
+  }
+
+  fun onUsbStorageEjected(path: String? = null) {
+    val current = _currentMedia.value
+    val isPlayingEjectedUsb = current.source == MediaSource.U_DISK &&
+      (path.isNullOrBlank() || current.mediaUrl.startsWith(path, ignoreCase = true))
+    if (isPlayingEjectedUsb && _isPlaying.value) {
+      _isPlaying.value = false
+      playerEngine?.pause()
+      syncMediaSessionState()
+      showUsbBanner("车载 U 盘已拔出，已暂停 U 盘曲目播放")
+    } else {
+      showUsbBanner("车载 U 盘已移除，正在刷新本地曲库...")
+    }
+    scanLocalMedia()
+  }
+
+  private fun showUsbBanner(message: String) {
+    _usbStatusBanner.value = message
+    usbBannerClearJob?.cancel()
+    usbBannerClearJob = viewModelScope.launch {
+      delay(4_500L)
+      _usbStatusBanner.value = null
+    }
+  }
+
+  private fun applySpeedVolumeCompensation(speedKmh: Int) {
+    val multiplier = SpeedVolumeCompensator.computeMultiplier(speedKmh, _galaSensitivity.value)
+    playerEngine?.setSpeedVolumeMultiplier(multiplier)
+  }
+
+  private fun resolveTrackReplayGainAsync(item: MediaItem, effectiveUrl: String) {
+    if (item.replayGainDb != null) return
+    if (effectiveUrl.startsWith("http://", ignoreCase = true) ||
+      effectiveUrl.startsWith("https://", ignoreCase = true) ||
+      effectiveUrl.startsWith("content://", ignoreCase = true)
+    ) {
+      return
+    }
+    val expectedId = item.id
+    viewModelScope.launch(Dispatchers.IO) {
+      val gainDb = ReplayGainParser.extractFromFile(effectiveUrl) ?: return@launch
+      withContext(Dispatchers.Main) {
+        if (_currentMedia.value.id == expectedId) {
+          _currentMedia.value = _currentMedia.value.copy(replayGainDb = gainDb)
+          playerEngine?.setTrackReplayGainDb(gainDb)
+        }
+      }
+    }
+  }
+
+  private fun restoreDrivingAndAudioPreferences() {
+    try {
+      val prefs = progressPrefs ?: return
+      _isAutoResumeOnStartEnabled.value = prefs.getBoolean(KEY_AUTO_RESUME_ON_START, true)
+      _isKeepScreenOnEnabled.value = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
+      _isAudioFadeEnabled.value = prefs.getBoolean(KEY_AUDIO_FADE_ENABLED, true)
+      _isReplayGainEnabled.value = prefs.getBoolean(KEY_REPLAY_GAIN_ENABLED, true)
+      _stereoBalance.value = prefs.getFloat(KEY_STEREO_BALANCE, 0f).coerceIn(-1f, 1f)
+      _galaSensitivity.value = GalaSensitivity.fromName(prefs.getString(KEY_GALA_SENSITIVITY, null))
+
+      prefs.getString(KEY_LAST_PLAYBACK_MODE, null)?.let { savedMode ->
+        PlaybackMode.entries.firstOrNull { it.name == savedMode }?.let { mode ->
+          _playbackMode.value = mode
+        }
+      }
+
+      playerEngine?.setAudioFadeEnabled(_isAudioFadeEnabled.value)
+      playerEngine?.setReplayGainEnabled(_isReplayGainEnabled.value)
+      playerEngine?.setStereoBalance(_stereoBalance.value)
+      applySpeedVolumeCompensation(_simulatedSpeedKmh.value)
+    } catch (_: Throwable) {}
   }
 
   fun setSourceFilter(source: MediaSource?) {
@@ -1741,10 +1957,23 @@ class CarPlayerViewModel(
   private fun persistPlaybackProgress(trackId: String, positionSec: Float) {
     if (trackId.isBlank()) return
     try {
+      val queue = _activeQueueContext.value
       progressPrefs?.edit()?.apply {
         putString("last_track_id", trackId)
         putFloat("last_position_sec", positionSec)
         putLong("last_saved_at", System.currentTimeMillis())
+        putString(KEY_LAST_PLAYBACK_MODE, _playbackMode.value.name)
+        if (queue != null && queue.tracks.isNotEmpty()) {
+          putString(KEY_LAST_QUEUE_TYPE, queue.groupType.name)
+          putString(KEY_LAST_QUEUE_ID, queue.groupId)
+          putString(KEY_LAST_QUEUE_LABEL, queue.label)
+          putString(KEY_LAST_QUEUE_TRACK_IDS, queue.tracks.take(200).joinToString(",") { it.id })
+        } else {
+          remove(KEY_LAST_QUEUE_TYPE)
+          remove(KEY_LAST_QUEUE_ID)
+          remove(KEY_LAST_QUEUE_LABEL)
+          remove(KEY_LAST_QUEUE_TRACK_IDS)
+        }
         apply()
       }
     } catch (_: Throwable) {}
@@ -1755,15 +1984,48 @@ class CarPlayerViewModel(
       val prefs = progressPrefs ?: return
       val trackId = prefs.getString("last_track_id", null) ?: return
       val position = prefs.getFloat("last_position_sec", 0f)
+      val savedQueueType = prefs.getString(KEY_LAST_QUEUE_TYPE, null)
+      val savedQueueId = prefs.getString(KEY_LAST_QUEUE_ID, null)
+      val savedQueueLabel = prefs.getString(KEY_LAST_QUEUE_LABEL, null)
+      val savedQueueTrackIds = prefs.getString(KEY_LAST_QUEUE_TRACK_IDS, null)
+        ?.split(',')
+        ?.filter { it.isNotBlank() }
+        .orEmpty()
+
       if (trackId.isNotBlank() && position >= 0f) {
         viewModelScope.launch {
           val matchedList = withTimeoutOrNull(15_000L) {
             _mediaList.first { list -> list.any { it.id == trackId } }
           } ?: return@launch
           val media = matchedList.find { it.id == trackId } ?: return@launch
+
+          // Restore scoped queue context (Album / Artist / Favorites / All Songs) if still available
+          if (_activeQueueContext.value == null &&
+            !savedQueueType.isNullOrBlank() &&
+            !savedQueueId.isNullOrBlank() &&
+            !savedQueueLabel.isNullOrBlank() &&
+            savedQueueTrackIds.isNotEmpty()
+          ) {
+            val queueType = LibraryQueueType.entries.firstOrNull { it.name == savedQueueType }
+            if (queueType != null) {
+              val byId = matchedList.associateBy { it.id }
+              val restoredQueueTracks = savedQueueTrackIds.mapNotNull { byId[it] }
+              if (restoredQueueTracks.isNotEmpty()) {
+                _activeQueueContext.value = PlaybackQueueContext(
+                  label = savedQueueLabel,
+                  groupType = queueType,
+                  groupId = savedQueueId,
+                  tracks = restoredQueueTracks
+                )
+              }
+            }
+          }
+
           if (!_isPlaying.value && (_currentMedia.value.id.isBlank() || _currentMedia.value.id == trackId)) {
+            val shouldAutoResume = _isAutoResumeOnStartEnabled.value
             _currentMedia.value = media
             _currentPositionSec.value = position
+            _isPlaying.value = shouldAutoResume
             val cfg = resolveConfigForMedia(media)
             val effectiveUrl = preloadEngine?.getCachedFilePath(media.id) ?: media.localCachedPath ?: media.mediaUrl
             if (effectiveUrl.isNotBlank()) {
@@ -1772,15 +2034,20 @@ class CarPlayerViewModel(
                 estimatedDuration = media.durationSec,
                 serverUsername = cfg?.username,
                 serverPassword = cfg?.password,
-                autoPlay = false,
+                autoPlay = shouldAutoResume,
                 initialSeekSec = position,
+                cueStartSec = media.cueStartSec,
+                cueEndSec = media.cueEndSec,
+                replayGainDb = media.replayGainDb,
                 onCompleted = { playNext() },
                 onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) }
               )
+              resolveTrackReplayGainAsync(media, effectiveUrl)
             }
             if (media.lyrics.isEmpty()) {
               fetchTrackLyrics(media, cfg)
             }
+            syncMediaSessionState()
           }
         }
       }
@@ -1852,6 +2119,7 @@ class CarPlayerViewModel(
           }
           CarSpeedProvider.speedKmh.collect { speed ->
             _simulatedSpeedKmh.value = speed
+            applySpeedVolumeCompensation(speed)
           }
         }
       } catch (_: Throwable) {}
@@ -1881,6 +2149,7 @@ class CarPlayerViewModel(
     stopHealthMonitor()
     CarSpeedProvider.stopListening()
     cancelSleepTimer()
+    usbBannerClearJob?.cancel()
     engineObserveJobs.forEach { it.cancel() }
     engineObserveJobs.clear()
     metadataResolver.cancelAll()
@@ -1889,5 +2158,20 @@ class CarPlayerViewModel(
     cloudDbObserveJob?.cancel()
     speedMonitorJob?.cancel()
     super.onCleared()
+  }
+
+  companion object {
+    const val CUSTOM_EQ_PRESET_ID = "custom_user"
+    private const val KEY_AUTO_RESUME_ON_START = "auto_resume_on_start"
+    private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+    private const val KEY_AUDIO_FADE_ENABLED = "audio_fade_enabled"
+    private const val KEY_REPLAY_GAIN_ENABLED = "replay_gain_enabled"
+    private const val KEY_STEREO_BALANCE = "stereo_balance"
+    private const val KEY_GALA_SENSITIVITY = "gala_sensitivity"
+    private const val KEY_LAST_PLAYBACK_MODE = "last_playback_mode"
+    private const val KEY_LAST_QUEUE_TYPE = "last_queue_type"
+    private const val KEY_LAST_QUEUE_ID = "last_queue_id"
+    private const val KEY_LAST_QUEUE_LABEL = "last_queue_label"
+    private const val KEY_LAST_QUEUE_TRACK_IDS = "last_queue_track_ids"
   }
 }

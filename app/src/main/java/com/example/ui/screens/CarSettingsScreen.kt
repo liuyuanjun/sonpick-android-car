@@ -27,11 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.GalaSensitivity
 import com.example.model.EqualizerPreset
 import com.example.ui.dialogs.CarThemeSettingsContent
 import com.example.ui.dialogs.EqualizerSettingsContent
@@ -103,6 +106,24 @@ fun CarSettingsScreen(
   onToggleReverseGear: () -> Unit,
   onClose: () -> Unit,
   performanceContent: @Composable () -> Unit,
+  isAutoResumeOnStartEnabled: Boolean = true,
+  isKeepScreenOnEnabled: Boolean = true,
+  isAutoNightModeEnabled: Boolean = false,
+  isAudioFadeEnabled: Boolean = true,
+  isReplayGainEnabled: Boolean = true,
+  stereoBalance: Float = 0f,
+  galaSensitivity: GalaSensitivity = GalaSensitivity.OFF,
+  currentSpeedKmh: Int = 0,
+  onToggleAutoResumeOnStart: () -> Unit = {},
+  onToggleKeepScreenOn: () -> Unit = {},
+  onToggleAutoNightMode: () -> Unit = {},
+  onUpdateEqualizerBand: (Int, Float) -> Unit = { _, _ -> },
+  onUpdateEqualizerBassBoost: (Float) -> Unit = {},
+  onResetEqualizer: () -> Unit = {},
+  onToggleAudioFade: () -> Unit = {},
+  onToggleReplayGain: () -> Unit = {},
+  onSetStereoBalance: (Float) -> Unit = {},
+  onSetGalaSensitivity: (GalaSensitivity) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
@@ -257,6 +278,7 @@ fun CarSettingsScreen(
                   activeEqualizer = activeEqualizer,
                   currentTheme = currentTheme,
                   isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
+                  isAutoNightModeEnabled = isAutoNightModeEnabled,
                   isLitePerformanceMode = isLitePerformanceMode,
                   isSleepTimerActive = isSleepTimerActive,
                   sleepTimerRemainingMin = sleepTimerRemainingMin,
@@ -286,17 +308,35 @@ fun CarSettingsScreen(
               currentTheme = currentTheme,
               isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
               isCoverThemeApplied = isCoverThemeApplied,
+              isAutoNightModeEnabled = isAutoNightModeEnabled,
               isSleepTimerActive = isSleepTimerActive,
               sleepTimerRemainingMin = sleepTimerRemainingMin,
               isReverseMuted = isReverseMuted,
+              isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
+              isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+              isAudioFadeEnabled = isAudioFadeEnabled,
+              isReplayGainEnabled = isReplayGainEnabled,
+              stereoBalance = stereoBalance,
+              galaSensitivity = galaSensitivity,
+              currentSpeedKmh = currentSpeedKmh,
               onSelectEqualizerPreset = onSelectEqualizerPreset,
+              onUpdateEqualizerBand = onUpdateEqualizerBand,
+              onUpdateEqualizerBassBoost = onUpdateEqualizerBassBoost,
+              onResetEqualizer = onResetEqualizer,
+              onToggleAudioFade = onToggleAudioFade,
+              onToggleReplayGain = onToggleReplayGain,
+              onSetStereoBalance = onSetStereoBalance,
+              onSetGalaSensitivity = onSetGalaSensitivity,
               onToggleAutoCoverTheme = onToggleAutoCoverTheme,
+              onToggleAutoNightMode = onToggleAutoNightMode,
               onSelectThemePreset = onSelectThemePreset,
               onToggleStealthNightMode = onToggleStealthNightMode,
               onSetCustomAccent = onSetCustomAccent,
               onSetSleepTimer = onSetSleepTimer,
               onCancelSleepTimer = onCancelSleepTimer,
               onToggleReverseGear = onToggleReverseGear,
+              onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
+              onToggleKeepScreenOn = onToggleKeepScreenOn,
               performanceContent = performanceContent
             )
           }
@@ -338,17 +378,35 @@ fun CarSettingsScreen(
               currentTheme = currentTheme,
               isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
               isCoverThemeApplied = isCoverThemeApplied,
+              isAutoNightModeEnabled = isAutoNightModeEnabled,
               isSleepTimerActive = isSleepTimerActive,
               sleepTimerRemainingMin = sleepTimerRemainingMin,
               isReverseMuted = isReverseMuted,
+              isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
+              isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+              isAudioFadeEnabled = isAudioFadeEnabled,
+              isReplayGainEnabled = isReplayGainEnabled,
+              stereoBalance = stereoBalance,
+              galaSensitivity = galaSensitivity,
+              currentSpeedKmh = currentSpeedKmh,
               onSelectEqualizerPreset = onSelectEqualizerPreset,
+              onUpdateEqualizerBand = onUpdateEqualizerBand,
+              onUpdateEqualizerBassBoost = onUpdateEqualizerBassBoost,
+              onResetEqualizer = onResetEqualizer,
+              onToggleAudioFade = onToggleAudioFade,
+              onToggleReplayGain = onToggleReplayGain,
+              onSetStereoBalance = onSetStereoBalance,
+              onSetGalaSensitivity = onSetGalaSensitivity,
               onToggleAutoCoverTheme = onToggleAutoCoverTheme,
+              onToggleAutoNightMode = onToggleAutoNightMode,
               onSelectThemePreset = onSelectThemePreset,
               onToggleStealthNightMode = onToggleStealthNightMode,
               onSetCustomAccent = onSetCustomAccent,
               onSetSleepTimer = onSetSleepTimer,
               onCancelSleepTimer = onCancelSleepTimer,
               onToggleReverseGear = onToggleReverseGear,
+              onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
+              onToggleKeepScreenOn = onToggleKeepScreenOn,
               performanceContent = performanceContent
             )
           }
@@ -365,17 +423,35 @@ private fun SettingsTabContentHost(
   currentTheme: CarThemePreset,
   isAutoCoverThemeEnabled: Boolean,
   isCoverThemeApplied: Boolean,
+  isAutoNightModeEnabled: Boolean,
   isSleepTimerActive: Boolean,
   sleepTimerRemainingMin: Int,
   isReverseMuted: Boolean,
+  isAutoResumeOnStartEnabled: Boolean,
+  isKeepScreenOnEnabled: Boolean,
+  isAudioFadeEnabled: Boolean,
+  isReplayGainEnabled: Boolean,
+  stereoBalance: Float,
+  galaSensitivity: GalaSensitivity,
+  currentSpeedKmh: Int,
   onSelectEqualizerPreset: (EqualizerPreset) -> Unit,
+  onUpdateEqualizerBand: (Int, Float) -> Unit,
+  onUpdateEqualizerBassBoost: (Float) -> Unit,
+  onResetEqualizer: () -> Unit,
+  onToggleAudioFade: () -> Unit,
+  onToggleReplayGain: () -> Unit,
+  onSetStereoBalance: (Float) -> Unit,
+  onSetGalaSensitivity: (GalaSensitivity) -> Unit,
   onToggleAutoCoverTheme: () -> Unit,
+  onToggleAutoNightMode: () -> Unit,
   onSelectThemePreset: (CarThemePreset) -> Unit,
   onToggleStealthNightMode: () -> Unit,
   onSetCustomAccent: (CarAccentColor) -> Unit,
   onSetSleepTimer: (Int) -> Unit,
   onCancelSleepTimer: () -> Unit,
   onToggleReverseGear: () -> Unit,
+  onToggleAutoResumeOnStart: () -> Unit,
+  onToggleKeepScreenOn: () -> Unit,
   performanceContent: @Composable () -> Unit
 ) {
   when (activeTab) {
@@ -383,6 +459,18 @@ private fun SettingsTabContentHost(
       EqualizerSettingsContent(
         activePreset = activeEqualizer,
         onSelectPreset = onSelectEqualizerPreset,
+        isAudioFadeEnabled = isAudioFadeEnabled,
+        isReplayGainEnabled = isReplayGainEnabled,
+        stereoBalance = stereoBalance,
+        galaSensitivity = galaSensitivity,
+        currentSpeedKmh = currentSpeedKmh,
+        onUpdateBand = onUpdateEqualizerBand,
+        onUpdateBassBoost = onUpdateEqualizerBassBoost,
+        onResetEqualizer = onResetEqualizer,
+        onToggleAudioFade = onToggleAudioFade,
+        onToggleReplayGain = onToggleReplayGain,
+        onSetStereoBalance = onSetStereoBalance,
+        onSetGalaSensitivity = onSetGalaSensitivity,
         modifier = Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
@@ -394,7 +482,9 @@ private fun SettingsTabContentHost(
         currentTheme = currentTheme,
         isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
         isCoverThemeApplied = isCoverThemeApplied,
+        isAutoNightModeEnabled = isAutoNightModeEnabled,
         onToggleAutoCoverTheme = onToggleAutoCoverTheme,
+        onToggleAutoNightMode = onToggleAutoNightMode,
         onSelectPreset = onSelectThemePreset,
         onToggleStealthNightMode = onToggleStealthNightMode,
         onSetCustomAccent = onSetCustomAccent,
@@ -408,9 +498,13 @@ private fun SettingsTabContentHost(
 
     SettingsTab.DRIVING_TIMER -> {
       DrivingAndTimerSettingsContent(
+        isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
+        isKeepScreenOnEnabled = isKeepScreenOnEnabled,
         isReverseMuted = isReverseMuted,
         isSleepTimerActive = isSleepTimerActive,
         sleepTimerRemainingMin = sleepTimerRemainingMin,
+        onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
+        onToggleKeepScreenOn = onToggleKeepScreenOn,
         onToggleReverseGear = onToggleReverseGear,
         onSetSleepTimer = onSetSleepTimer,
         onCancelSleepTimer = onCancelSleepTimer,
@@ -424,20 +518,193 @@ private fun SettingsTabContentHost(
 
 @Composable
 private fun DrivingAndTimerSettingsContent(
+  isAutoResumeOnStartEnabled: Boolean,
+  isKeepScreenOnEnabled: Boolean,
   isReverseMuted: Boolean,
   isSleepTimerActive: Boolean,
   sleepTimerRemainingMin: Int,
+  onToggleAutoResumeOnStart: () -> Unit,
+  onToggleKeepScreenOn: () -> Unit,
   onToggleReverseGear: () -> Unit,
   onSetSleepTimer: (Int) -> Unit,
   onCancelSleepTimer: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+  val themePrimary = LocalCarTheme.current.primary
 
   Column(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
+    // 0A. Auto-Resume on Startup Switch (上车自动续播)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.12f) else CarSurfaceVariant.copy(alpha = 0.72f))
+        .border(
+          width = 1.dp,
+          color = if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.55f) else CarBorder,
+          shape = RoundedCornerShape(12.dp)
+        )
+        .clickable { onToggleAutoResumeOnStart() }
+        .padding(14.dp)
+        .testTag("settings_auto_resume_card"),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f)
+      ) {
+        Box(
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.22f) else CarSurface),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.PlayCircle,
+            contentDescription = "上车自动续播",
+            tint = if (isAutoResumeOnStartEnabled) themePrimary else CarTextSecondary,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = "上车自动续播",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (isAutoResumeOnStartEnabled) themePrimary else CarTextPrimary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.2f) else CarSurface)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = if (isAutoResumeOnStartEnabled) "已开启" else "仅恢复现场",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isAutoResumeOnStartEnabled) themePrimary else CarTextSecondary
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(3.dp))
+          Text(
+            text = "车机通电启动时自动恢复上次曲目、播放进度与队列并开始播放；关闭后仅定位至上次进度待机",
+            fontSize = 11.sp,
+            color = CarTextSecondary,
+            lineHeight = 15.sp
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(10.dp))
+
+      Switch(
+        checked = isAutoResumeOnStartEnabled,
+        onCheckedChange = { onToggleAutoResumeOnStart() },
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = onPrimaryColor,
+          checkedTrackColor = themePrimary,
+          uncheckedThumbColor = CarTextSecondary,
+          uncheckedTrackColor = CarSurface
+        ),
+        modifier = Modifier.testTag("settings_auto_resume_toggle")
+      )
+    }
+
+    // 0B. Keep Screen On While Driving Switch (行车屏幕常亮)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.10f) else CarSurfaceVariant.copy(alpha = 0.72f))
+        .border(
+          width = 1.dp,
+          color = if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.55f) else CarBorder,
+          shape = RoundedCornerShape(12.dp)
+        )
+        .clickable { onToggleKeepScreenOn() }
+        .padding(14.dp)
+        .testTag("settings_keep_screen_on_card"),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f)
+      ) {
+        Box(
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.22f) else CarSurface),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.BrightnessHigh,
+            contentDescription = "行车屏幕常亮",
+            tint = if (isKeepScreenOnEnabled) CarAmber else CarTextSecondary,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = "行车屏幕常亮",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (isKeepScreenOnEnabled) CarAmber else CarTextPrimary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.2f) else CarSurface)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = if (isKeepScreenOnEnabled) "防息屏" else "跟随系统",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isKeepScreenOnEnabled) CarAmber else CarTextSecondary
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(3.dp))
+          Text(
+            text = "播放界面保持中控屏幕常亮，避免行车途中黑屏锁屏（HUD 驾驶模式默认保持常亮）",
+            fontSize = 11.sp,
+            color = CarTextSecondary,
+            lineHeight = 15.sp
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(10.dp))
+
+      Switch(
+        checked = isKeepScreenOnEnabled,
+        onCheckedChange = { onToggleKeepScreenOn() },
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = onPrimaryColor,
+          checkedTrackColor = CarAmber,
+          uncheckedThumbColor = CarTextSecondary,
+          uncheckedTrackColor = CarSurface
+        ),
+        modifier = Modifier.testTag("settings_keep_screen_on_toggle")
+      )
+    }
+
     // 1. Reverse Gear Auto-Mute Safety & Simulation Control
     Column(
       modifier = Modifier
@@ -702,6 +969,7 @@ private fun tabBadgeText(
   activeEqualizer: EqualizerPreset,
   currentTheme: CarThemePreset,
   isAutoCoverThemeEnabled: Boolean,
+  isAutoNightModeEnabled: Boolean,
   isLitePerformanceMode: Boolean,
   isSleepTimerActive: Boolean,
   sleepTimerRemainingMin: Int,
@@ -710,6 +978,7 @@ private fun tabBadgeText(
   SettingsTab.EQUALIZER -> activeEqualizer.name.take(2)
   SettingsTab.THEME -> when {
     currentTheme.isStealthNightMode -> "极暗"
+    isAutoNightModeEnabled -> "自动夜"
     isAutoCoverThemeEnabled -> "随动"
     else -> null
   }

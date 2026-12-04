@@ -293,6 +293,45 @@ object LibraryGroupingEngine {
       )
   }
 
+  fun buildSongList(
+    items: List<MediaItem>,
+    query: String = "",
+    favoriteIds: Set<String>? = null
+  ): List<IndexedSong> {
+    val audioItems = items.filter { item ->
+      item.id.isNotBlank() &&
+        !item.isVideo &&
+        (favoriteIds == null || favoriteIds.contains(item.id))
+    }
+    if (audioItems.isEmpty()) return emptyList()
+
+    val normalizedQuery = query.trim()
+    val filtered = if (normalizedQuery.isEmpty()) {
+      audioItems
+    } else {
+      audioItems.filter { item ->
+        item.title.contains(normalizedQuery, ignoreCase = true) ||
+          item.artist.contains(normalizedQuery, ignoreCase = true) ||
+          item.album.contains(normalizedQuery, ignoreCase = true)
+      }
+    }
+
+    return filtered
+      .map { item ->
+        IndexedSong(
+          item = item,
+          indexLetter = ChinesePinyinIndex.extractInitial(item.title),
+          sortKey = ChinesePinyinIndex.buildSortKey(item.title)
+        )
+      }
+      .sortedWith(
+        Comparator { a, b ->
+          val cmp = ChinesePinyinIndex.compareLibraryNames(a.item.title, b.item.title)
+          if (cmp != 0) cmp else a.item.id.compareTo(b.item.id)
+        }
+      )
+  }
+
   fun groupByAlbums(
     items: List<MediaItem>,
     query: String = ""
