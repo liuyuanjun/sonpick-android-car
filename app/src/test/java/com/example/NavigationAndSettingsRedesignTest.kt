@@ -44,12 +44,13 @@ class NavigationAndSettingsRedesignTest {
       }
     }
 
-    // Unified brand monogram Home badge + 4 core nav items must be displayed
+    // Unified brand monogram Home badge, 4 core nav items, and bottom Now-Playing orb must be displayed
     composeTestRule.onNodeWithTag("nav_brand_home").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_item_library").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_item_webdav").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_item_hud").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_item_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
 
     // Removed clutter items must no longer exist in the left navigation rail
     assertEquals(0, composeTestRule.onAllNodesWithTag("nav_item_music").fetchSemanticsNodes().size)
@@ -62,7 +63,7 @@ class NavigationAndSettingsRedesignTest {
   }
 
   @Test
-  fun embeddedSettingsCenterTabsAndLiveBadgesWorkWithBottomControlsVisible() {
+  fun embeddedSettingsCenterHidesBottomControlsAndNavOrbReturnsToNowPlaying() {
     val viewModel = CarPlayerViewModel()
     composeTestRule.setContent {
       MyApplicationTheme {
@@ -70,13 +71,12 @@ class NavigationAndSettingsRedesignTest {
       }
     }
 
-    // Open embedded Settings Center
+    // Open embedded Settings Center -> left rail + orb stay visible, bottom controls bar hides
     composeTestRule.onNodeWithTag("nav_item_settings").performClick()
     composeTestRule.onNodeWithTag("car_settings_screen").assertIsDisplayed()
-    // Primary left rail and bottom controls bar must remain visible
     composeTestRule.onNodeWithTag("car_side_nav_bar").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("controls_now_playing_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
     assertEquals(SettingsTab.EQUALIZER, viewModel.activeSettingsTab.value)
     composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
     composeTestRule.onNodeWithTag("eq_replay_gain_toggle").performScrollTo().assertIsDisplayed()
@@ -95,11 +95,12 @@ class NavigationAndSettingsRedesignTest {
     composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
     composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
 
-    // Switch to Driving & Timer tab -> verify Auto-Resume & Keep Screen On, then Sleep Timer & Reverse Gear Mute
+    // Switch to Driving & Timer tab -> verify Auto-Resume, Keep Screen On, Auto-Hide Bar, Sleep Timer & Reverse Gear Mute
     composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
     assertEquals(SettingsTab.DRIVING_TIMER, viewModel.activeSettingsTab.value)
     composeTestRule.onNodeWithTag("settings_auto_resume_toggle").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_keep_screen_on_toggle").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_auto_hide_bar_toggle").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("sleep_timer_option_15").performScrollTo().performClick()
     assertTrue(viewModel.isSleepTimerActive.value)
     assertEquals(15, viewModel.sleepTimerRemainingMin.value)
@@ -111,11 +112,13 @@ class NavigationAndSettingsRedesignTest {
     composeTestRule.onNodeWithTag("nav_settings_badge_reverse").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reverse_mute_banner").assertIsDisplayed()
 
-    // Tap bottom-left Now Playing mini card -> closes Settings Center and returns to Now Playing
-    composeTestRule.onNodeWithTag("controls_now_playing_card").performClick()
+    // Tap left-rail Now Playing orb -> closes Settings Center, returns to Now Playing & restores controls bar with audio spec pill
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
     composeTestRule.waitForIdle()
     assertFalse(viewModel.showSettingsCenter.value)
     assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("controls_audio_spec_badge").assertIsDisplayed()
 
     // Clean up timer coroutine
     viewModel.cancelSleepTimer()
@@ -145,7 +148,7 @@ class NavigationAndSettingsRedesignTest {
     assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
 
     // Open Music Library -> bottom CarControlsBar hides to maximize browse area;
-    // all 4 library tabs & floating circular Now-Playing badge are displayed
+    // all library tabs & left-rail circular Now-Playing orb are displayed
     composeTestRule.onNodeWithTag("nav_item_library").performClick()
     assertTrue(viewModel.showMusicLibrary.value)
     assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
@@ -153,10 +156,10 @@ class NavigationAndSettingsRedesignTest {
     composeTestRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
     composeTestRule.onNodeWithTag("library_tab_artists").assertIsDisplayed()
     composeTestRule.onNodeWithTag("library_tab_favorites").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("library_floating_now_playing_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
 
-    // Tap floating circular Now-Playing cover badge -> returns to Now Playing & restores bottom bar
-    composeTestRule.onNodeWithTag("library_floating_now_playing_btn").performClick()
+    // Tap left-rail circular Now-Playing orb -> returns to Now Playing & restores bottom bar
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
     composeTestRule.waitForIdle()
     assertFalse(viewModel.showMusicLibrary.value)
     assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
@@ -164,7 +167,7 @@ class NavigationAndSettingsRedesignTest {
   }
 
   @Test
-  fun vinylDiscOptionBShowsTopRightSourceAndInlineFormatBitrateWithoutRedundantRow() {
+  fun vinylDiscShowsInlineSourceBadgeWithoutOverlappingDiscAndFormatsAudioSpecs() {
     val flacWithSize = com.example.model.MediaItem(
       id = "track_flac_1",
       title = "晴天",
@@ -200,10 +203,10 @@ class NavigationAndSettingsRedesignTest {
       }
     }
 
+    // Source badge now sits inline next to artist • album; audio format/bitrate moved to CarControlsBar
     composeTestRule.onNodeWithTag("vinyl_source_badge").assertIsDisplayed()
     composeTestRule.onNodeWithText("私有云").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("vinyl_format_badge").assertIsDisplayed()
-    composeTestRule.onNodeWithText("FLAC · 960k").assertIsDisplayed()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("vinyl_format_badge").fetchSemanticsNodes().size)
     // Redundant Vinyl/Poster text badge must be completely absent
     assertEquals(0, composeTestRule.onAllNodesWithTag("disc_mode_badge").fetchSemanticsNodes().size)
   }

@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">拾音 Sonpick</string>
+    <string name="widget_car_music_description">拾音车载音乐桌面快捷控制卡片</string>
+    <string name="widget_car_default_subtitle">车载无损音乐 · 点击打开</string>
+    <string name="widget_action_prev">上一首</string>
+    <string name="widget_action_play">播放</string>
+    <string name="widget_action_pause">暂停</string>
+    <string name="widget_action_next">下一首</string>
 </resources>

@@ -146,6 +146,7 @@ fun PrivateCloudScreen(
   onAddAllToPlaylist: (List<WebDavResource>) -> Unit = {},
   onOpenConfigScreen: () -> Unit = {},
   onClose: () -> Unit,
+  embeddedInStage: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   BackHandler(onBack = onClose)
@@ -203,7 +204,7 @@ fun PrivateCloudScreen(
     modifier = modifier
       .fillMaxSize()
       .background(CarBg)
-      .windowInsetsPadding(WindowInsets.safeDrawing)
+      .then(if (!embeddedInStage) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
       .testTag("private_cloud_screen")
   ) {
     val isCompactPhone = maxWidth < 600.dp

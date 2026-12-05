@@ -30,12 +30,16 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -59,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.GalaSensitivity
 import com.example.model.EqualizerPreset
+import com.example.model.LyricFontSize
 import com.example.ui.dialogs.CarThemeSettingsContent
 import com.example.ui.dialogs.EqualizerSettingsContent
 import com.example.ui.dialogs.SleepTimerSettingsContent
@@ -108,6 +113,7 @@ fun CarSettingsScreen(
   performanceContent: @Composable () -> Unit,
   isAutoResumeOnStartEnabled: Boolean = true,
   isKeepScreenOnEnabled: Boolean = true,
+  isAutoHideControlsBarEnabled: Boolean = false,
   isAutoNightModeEnabled: Boolean = false,
   isAudioFadeEnabled: Boolean = true,
   isReplayGainEnabled: Boolean = true,
@@ -116,6 +122,7 @@ fun CarSettingsScreen(
   currentSpeedKmh: Int = 0,
   onToggleAutoResumeOnStart: () -> Unit = {},
   onToggleKeepScreenOn: () -> Unit = {},
+  onToggleAutoHideControlsBar: () -> Unit = {},
   onToggleAutoNightMode: () -> Unit = {},
   onUpdateEqualizerBand: (Int, Float) -> Unit = { _, _ -> },
   onUpdateEqualizerBassBoost: (Float) -> Unit = {},
@@ -124,6 +131,10 @@ fun CarSettingsScreen(
   onToggleReplayGain: () -> Unit = {},
   onSetStereoBalance: (Float) -> Unit = {},
   onSetGalaSensitivity: (GalaSensitivity) -> Unit = {},
+  lyricFontSize: LyricFontSize = LyricFontSize.MEDIUM,
+  onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
+  onExportBackup: () -> Unit = {},
+  onImportBackup: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
@@ -314,6 +325,7 @@ fun CarSettingsScreen(
               isReverseMuted = isReverseMuted,
               isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
               isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+              isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
               isAudioFadeEnabled = isAudioFadeEnabled,
               isReplayGainEnabled = isReplayGainEnabled,
               stereoBalance = stereoBalance,
@@ -337,6 +349,11 @@ fun CarSettingsScreen(
               onToggleReverseGear = onToggleReverseGear,
               onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
               onToggleKeepScreenOn = onToggleKeepScreenOn,
+              onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
+              lyricFontSize = lyricFontSize,
+              onSelectLyricFontSize = onSelectLyricFontSize,
+              onExportBackup = onExportBackup,
+              onImportBackup = onImportBackup,
               performanceContent = performanceContent
             )
           }
@@ -384,6 +401,7 @@ fun CarSettingsScreen(
               isReverseMuted = isReverseMuted,
               isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
               isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+              isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
               isAudioFadeEnabled = isAudioFadeEnabled,
               isReplayGainEnabled = isReplayGainEnabled,
               stereoBalance = stereoBalance,
@@ -407,6 +425,11 @@ fun CarSettingsScreen(
               onToggleReverseGear = onToggleReverseGear,
               onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
               onToggleKeepScreenOn = onToggleKeepScreenOn,
+              onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
+              lyricFontSize = lyricFontSize,
+              onSelectLyricFontSize = onSelectLyricFontSize,
+              onExportBackup = onExportBackup,
+              onImportBackup = onImportBackup,
               performanceContent = performanceContent
             )
           }
@@ -429,6 +452,7 @@ private fun SettingsTabContentHost(
   isReverseMuted: Boolean,
   isAutoResumeOnStartEnabled: Boolean,
   isKeepScreenOnEnabled: Boolean,
+  isAutoHideControlsBarEnabled: Boolean,
   isAudioFadeEnabled: Boolean,
   isReplayGainEnabled: Boolean,
   stereoBalance: Float,
@@ -452,6 +476,11 @@ private fun SettingsTabContentHost(
   onToggleReverseGear: () -> Unit,
   onToggleAutoResumeOnStart: () -> Unit,
   onToggleKeepScreenOn: () -> Unit,
+  onToggleAutoHideControlsBar: () -> Unit,
+  lyricFontSize: LyricFontSize,
+  onSelectLyricFontSize: (LyricFontSize) -> Unit,
+  onExportBackup: () -> Unit,
+  onImportBackup: () -> Unit,
   performanceContent: @Composable () -> Unit
 ) {
   when (activeTab) {
@@ -500,14 +529,20 @@ private fun SettingsTabContentHost(
       DrivingAndTimerSettingsContent(
         isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
         isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+        isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
         isReverseMuted = isReverseMuted,
         isSleepTimerActive = isSleepTimerActive,
         sleepTimerRemainingMin = sleepTimerRemainingMin,
+        lyricFontSize = lyricFontSize,
         onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
         onToggleKeepScreenOn = onToggleKeepScreenOn,
+        onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
         onToggleReverseGear = onToggleReverseGear,
         onSetSleepTimer = onSetSleepTimer,
         onCancelSleepTimer = onCancelSleepTimer,
+        onSelectLyricFontSize = onSelectLyricFontSize,
+        onExportBackup = onExportBackup,
+        onImportBackup = onImportBackup,
         modifier = Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
@@ -520,14 +555,20 @@ private fun SettingsTabContentHost(
 private fun DrivingAndTimerSettingsContent(
   isAutoResumeOnStartEnabled: Boolean,
   isKeepScreenOnEnabled: Boolean,
+  isAutoHideControlsBarEnabled: Boolean,
   isReverseMuted: Boolean,
   isSleepTimerActive: Boolean,
   sleepTimerRemainingMin: Int,
+  lyricFontSize: LyricFontSize,
   onToggleAutoResumeOnStart: () -> Unit,
   onToggleKeepScreenOn: () -> Unit,
+  onToggleAutoHideControlsBar: () -> Unit,
   onToggleReverseGear: () -> Unit,
   onSetSleepTimer: (Int) -> Unit,
   onCancelSleepTimer: () -> Unit,
+  onSelectLyricFontSize: (LyricFontSize) -> Unit,
+  onExportBackup: () -> Unit,
+  onImportBackup: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
@@ -705,6 +746,90 @@ private fun DrivingAndTimerSettingsContent(
       )
     }
 
+    // 0C. Immersive Auto-Hide Controls Bar Switch (沉浸播放自动隐藏底栏)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.12f) else CarSurfaceVariant.copy(alpha = 0.72f))
+        .border(
+          width = 1.dp,
+          color = if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.55f) else CarBorder,
+          shape = RoundedCornerShape(12.dp)
+        )
+        .clickable { onToggleAutoHideControlsBar() }
+        .padding(14.dp)
+        .testTag("settings_auto_hide_bar_card"),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.weight(1f)
+      ) {
+        Box(
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.22f) else CarSurface),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.Fullscreen,
+            contentDescription = "沉浸播放自动隐藏底栏",
+            tint = if (isAutoHideControlsBarEnabled) themePrimary else CarTextSecondary,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = "沉浸播放自动隐藏底栏",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (isAutoHideControlsBarEnabled) themePrimary else CarTextPrimary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.2f) else CarSurface)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = if (isAutoHideControlsBarEnabled) "12秒隐藏" else "常驻显示",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isAutoHideControlsBarEnabled) themePrimary else CarTextSecondary
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(3.dp))
+          Text(
+            text = "播放界面连续 12 秒无操作时自动下滑隐藏底部播放栏并保留极细进度条，轻触屏幕或底部热区即可滑出恢复",
+            fontSize = 11.sp,
+            color = CarTextSecondary,
+            lineHeight = 15.sp
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(10.dp))
+
+      Switch(
+        checked = isAutoHideControlsBarEnabled,
+        onCheckedChange = { onToggleAutoHideControlsBar() },
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = onPrimaryColor,
+          checkedTrackColor = themePrimary,
+          uncheckedThumbColor = CarTextSecondary,
+          uncheckedTrackColor = CarSurface
+        ),
+        modifier = Modifier.testTag("settings_auto_hide_bar_toggle")
+      )
+    }
+
     // 1. Reverse Gear Auto-Mute Safety & Simulation Control
     Column(
       modifier = Modifier
@@ -827,6 +952,142 @@ private fun DrivingAndTimerSettingsContent(
         onCancelTimer = onCancelSleepTimer,
         modifier = Modifier.fillMaxWidth()
       )
+    }
+
+    // 3. Lyric Font Size Selector (小 / 中 / 大)
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(CarSurfaceVariant.copy(alpha = 0.55f))
+        .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.FormatSize,
+          contentDescription = "歌词字号",
+          tint = themePrimary,
+          modifier = Modifier.size(18.dp)
+        )
+        Column {
+          Text(
+            text = "歌词显示字号",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarTextPrimary
+          )
+          Text(
+            text = "调整驾驶席远距阅读歌词时的主副字号大小，也可在歌词界面顶部一键切换",
+            fontSize = 11.sp,
+            color = CarTextSecondary
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        LyricFontSize.entries.forEach { size ->
+          val isSelected = lyricFontSize == size
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(if (isSelected) themePrimary.copy(alpha = 0.2f) else CarSurface)
+              .border(
+                width = 1.dp,
+                color = if (isSelected) themePrimary else CarBorder,
+                shape = RoundedCornerShape(10.dp)
+              )
+              .clickable { onSelectLyricFontSize(size) }
+              .testTag("settings_lyric_font_${size.name.lowercase()}"),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = "${size.label}字号",
+              fontSize = 13.sp,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+              color = if (isSelected) themePrimary else CarTextSecondary
+            )
+          }
+        }
+      }
+    }
+
+    // 4. Local Config & Library JSON Backup / Restore (SAF)
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(CarSurfaceVariant.copy(alpha = 0.55f))
+        .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+          text = "本地配置备份与恢复（JSON）",
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = CarTextPrimary
+        )
+        Text(
+          text = "一键导出或恢复私有云 WebDAV 地址、我喜欢收藏、自定义歌单、均衡器与座舱偏好设置（换车机/重装免重新配置）",
+          fontSize = 11.sp,
+          color = CarTextSecondary,
+          lineHeight = 15.sp
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        OutlinedButton(
+          onClick = onExportBackup,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, themePrimary.copy(alpha = 0.65f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = themePrimary),
+          modifier = Modifier
+            .weight(1f)
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("settings_export_backup_btn")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Upload,
+            contentDescription = "导出配置 JSON",
+            modifier = Modifier.size(16.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("导出配置 JSON", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        OutlinedButton(
+          onClick = onImportBackup,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, CarBorder),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = CarTextPrimary),
+          modifier = Modifier
+            .weight(1f)
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("settings_import_backup_btn")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Download,
+            contentDescription = "导入恢复备份",
+            modifier = Modifier.size(16.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("导入恢复备份", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
     }
   }
 }

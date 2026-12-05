@@ -32,12 +32,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OfflineBolt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -115,6 +117,9 @@ internal fun SongsListContent(
   onShuffleAll: () -> Unit,
   onPlayTrack: (MediaItem) -> Unit,
   onToggleFavorite: (String) -> Unit,
+  onAddToPlaylist: ((MediaItem) -> Unit)? = null,
+  uncachedCloudCount: Int = 0,
+  onBatchDownload: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val listState = rememberLazyListState()
@@ -168,6 +173,14 @@ internal fun SongsListContent(
           onClick = onShuffleAll,
           testTag = "${listTestTag}_shuffle_all_btn"
         )
+        if (onBatchDownload != null && uncachedCloudCount > 0) {
+          SecondaryActionButton(
+            label = "一键离线 ($uncachedCloudCount)",
+            icon = Icons.Default.CloudDownload,
+            onClick = onBatchDownload,
+            testTag = "${listTestTag}_batch_download_btn"
+          )
+        }
       }
 
       Text(
@@ -237,7 +250,8 @@ internal fun SongsListContent(
                 isFavorite = favoriteIds.contains(track.id),
                 isPreloaded = isTrackPreloaded(track.id),
                 onClick = { onPlayTrack(track) },
-                onToggleFavorite = { onToggleFavorite(track.id) }
+                onToggleFavorite = { onToggleFavorite(track.id) },
+                onAddToPlaylist = onAddToPlaylist?.let { callback -> { callback(track) } }
               )
             }
           }
@@ -277,7 +291,8 @@ private fun LibrarySongRowCard(
   isFavorite: Boolean,
   isPreloaded: Boolean,
   onClick: () -> Unit,
-  onToggleFavorite: () -> Unit
+  onToggleFavorite: () -> Unit,
+  onAddToPlaylist: (() -> Unit)? = null
 ) {
   val rowShape = RoundedCornerShape(12.dp)
   val audioBadge = remember(track.format, track.audioSpecs) {
@@ -407,6 +422,22 @@ private fun LibrarySongRowCard(
         fontFamily = FontFamily.Monospace,
         color = CarTextSecondary
       )
+    }
+
+    if (onAddToPlaylist != null) {
+      IconButton(
+        onClick = onAddToPlaylist,
+        modifier = Modifier
+          .size(48.dp)
+          .testTag("library_song_add_playlist_${track.id}")
+      ) {
+        Icon(
+          imageVector = Icons.Default.PlaylistAdd,
+          contentDescription = "加入歌单 ${track.title}",
+          tint = CarTextSecondary,
+          modifier = Modifier.size(20.dp)
+        )
+      }
     }
 
     // 48dp accessible favorite heart button

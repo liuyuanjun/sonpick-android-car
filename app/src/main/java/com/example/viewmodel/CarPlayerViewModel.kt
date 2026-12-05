@@ -5,9 +5,14 @@ import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.CarApplication
+import com.example.data.CarAppBackupPayload
+import com.example.data.CarBackupManager
+import com.example.data.CustomPlaylistBackup
 import com.example.data.EqualizerPresetRepository
 import com.example.data.WebDavConfigRepository
 import com.example.data.db.CarMusicDatabase
+import com.example.data.db.CustomPlaylistEntity
+import com.example.data.db.CustomPlaylistTrackEntity
 import com.example.data.db.FavoriteTrackEntity
 import com.example.data.db.PlayHistoryEntity
 import com.example.engine.CarGaplessPreloadEngine
@@ -18,9 +23,12 @@ import com.example.engine.GalaSensitivity
 import com.example.engine.PreloadStatus
 import com.example.engine.ReplayGainParser
 import com.example.engine.SpeedVolumeCompensator
+import com.example.model.BatchDownloadProgress
 import com.example.model.CarSystemHealth
+import com.example.model.CustomPlaylistModel
 import com.example.model.EqualizerPreset
 import com.example.model.LibraryQueueType
+import com.example.model.LyricFontSize
 import com.example.model.MediaItem
 import com.example.model.MediaSource
 import com.example.model.PlaybackMode
@@ -48,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -301,6 +310,9 @@ class CarPlayerViewModel(
   private val _isKeepScreenOnEnabled = MutableStateFlow(true)
   val isKeepScreenOnEnabled: StateFlow<Boolean> = _isKeepScreenOnEnabled.asStateFlow()
 
+  private val _isAutoHideControlsBarEnabled = MutableStateFlow(false)
+  val isAutoHideControlsBarEnabled: StateFlow<Boolean> = _isAutoHideControlsBarEnabled.asStateFlow()
+
   private val _usbStatusBanner = MutableStateFlow<String?>(null)
   val usbStatusBanner: StateFlow<String?> = _usbStatusBanner.asStateFlow()
 
@@ -316,6 +328,23 @@ class CarPlayerViewModel(
 
   private val _galaSensitivity = MutableStateFlow(GalaSensitivity.OFF)
   val galaSensitivity: StateFlow<GalaSensitivity> = _galaSensitivity.asStateFlow()
+
+  // === P2: 播放历史 / 自定义歌单 / 批量离线缓存 ===
+  private val _recentHistory = MutableStateFlow<List<PlayHistoryEntity>>(emptyList())
+  val recentHistory: StateFlow<List<PlayHistoryEntity>> = _recentHistory.asStateFlow()
+
+  private val _mostPlayedHistory = MutableStateFlow<List<PlayHistoryEntity>>(emptyList())
+  val mostPlayedHistory: StateFlow<List<PlayHistoryEntity>> = _mostPlayedHistory.asStateFlow()
+
+  private val _customPlaylists = MutableStateFlow<List<CustomPlaylistModel>>(emptyList())
+  val customPlaylists: StateFlow<List<CustomPlaylistModel>> = _customPlaylists.asStateFlow()
+
+  private val _batchDownloadProgress = MutableStateFlow<BatchDownloadProgress?>(null)
+  val batchDownloadProgress: StateFlow<BatchDownloadProgress?> = _batchDownloadProgress.asStateFlow()
+
+  // === P3: 歌词字号调节 ===
+  private val _lyricFontSize = MutableStateFlow(LyricFontSize.MEDIUM)
+  val lyricFontSize: StateFlow<LyricFontSize> = _lyricFontSize.asStateFlow()
 
   // === 数据库懒初始化 ===
   private val database: CarMusicDatabase? by lazy {
@@ -360,10 +389,15 @@ class CarPlayerViewModel(
   private var healthMonitorJob: Job? = null
   private var speedMonitorJob: Job? = null
   private var usbBannerClearJob: Job? = null
+  private var batchDownloadJob: Job? = null
+  private var historyObserveJobs = mutableListOf<Job>()
+  private var playlistObserveJob: Job? = null
   private var engineObserveJobs = mutableListOf<Job>()
   private var cloudScanJob: Job? = null
   private var cloudDbObserveJob: Job? = null
   private var lastPersistedTenSecBucket: Int = -1
+  @Volatile
+  private var hasUserInitiatedPlayback: Boolean = false
 
   private val playbackCommandDelegate = object : PlaybackCommandDelegate {
     override fun onMediaPlay() {
@@ -411,6 +445,7 @@ class CarPlayerViewModel(
       restoreDrivingAndAudioPreferences()
       loadPersistedWebDavConfigs()
       loadFavoriteIds()
+      observePlayHistoryAndPlaylists()
       initEqualizerPresetRepo()
       observePlayerEngineFlows()
       restorePlaybackProgress()
@@ -558,23 +593,45 @@ class CarPlayerViewModel(
         _isScanningLocal.value = true
         _scanMessage.value = "正在检索车载存储与U盘曲目..."
         val scanned = scanner.scanLocalAndUsbMedia()
-        if (scanned.isNotEmpty()) {
-          val favs = _favoriteIds.value
-          val currentItems = _mediaList.value
-          val existingIds = currentItems.map { it.id }.toSet()
-          val newItems = scanned
-            .filterNot { existingIds.contains(it.id) }
-            .map { if (favs.contains(it.id)) it.copy(isFavorite = true) else it }
-          if (newItems.isNotEmpty()) {
-            val updated = newItems + currentItems
-            _mediaList.value = updated
-            if (_currentMedia.value.id.isBlank()) {
-              _currentMedia.value = updated[0]
+        val favs = _favoriteIds.value
+        val existingById = _mediaList.value.associateBy { it.id }
+        val existingCloud = _mediaList.value.filter { it.source == MediaSource.WEBDAV }
+        val reconciledLocal = scanned.map { item ->
+          val prev = existingById[item.id]
+          item.copy(
+            isFavorite = favs.contains(item.id) || (prev?.isFavorite == true),
+            lyrics = if (item.lyrics.isNotEmpty()) item.lyrics else prev?.lyrics.orEmpty(),
+            coverUrl = item.coverUrl ?: prev?.coverUrl,
+            replayGainDb = item.replayGainDb ?: prev?.replayGainDb
+          )
+        }
+        val updated = reconciledLocal + existingCloud
+        _mediaList.value = updated
+
+        val current = _currentMedia.value
+        if (current.id.isBlank() && updated.isNotEmpty()) {
+          _currentMedia.value = updated[0]
+        } else if (current.id.isNotBlank() && current.source != MediaSource.WEBDAV) {
+          val refreshed = reconciledLocal.find { it.id == current.id }
+          if (refreshed != null) {
+            _currentMedia.value = refreshed
+          } else {
+            // Currently selected local/USB track was removed (e.g., USB drive ejected)
+            if (_isPlaying.value) {
+              _isPlaying.value = false
+              playerEngine?.pause()
             }
+            _currentPositionSec.value = 0f
+            _bufferedPositionSec.value = 0f
+            _currentMedia.value = updated.firstOrNull() ?: STANDBY_EMPTY_MEDIA
+            syncMediaSessionState()
           }
-          _scanMessage.value = "扫描完成，发现 ${scanned.size} 首车载本地曲目"
+        }
+
+        _scanMessage.value = if (scanned.isNotEmpty()) {
+          "扫描完成，发现 ${scanned.size} 首车载本地/U盘曲目"
         } else {
-          _scanMessage.value = "未发现本地或U盘媒体文件"
+          "未发现本地或U盘媒体文件"
         }
       } catch (_: Throwable) {
         _scanMessage.value = "本地媒体扫描完成"
@@ -644,6 +701,80 @@ class CarPlayerViewModel(
       preloadEngine?.removeTrackFromCache(mediaId)
       onTracksEvictedFromCache(listOf(mediaId))
     }
+  }
+
+  /**
+   * P2.9: One-tap batch offline caching for an Album, Favorites, or Custom Playlist.
+   * Sequentially downloads uncached WebDAV tracks while respecting cache quota and cancellation.
+   */
+  fun downloadTracksBatchForOffline(tracks: List<MediaItem>, label: String) {
+    val engine = preloadEngine
+    val candidates = tracks.filter {
+      it.id.isNotBlank() &&
+        !it.isVideo &&
+        it.source == MediaSource.WEBDAV &&
+        !isTrackPreloaded(it.id)
+    }
+    if (candidates.isEmpty()) {
+      showUsbBanner("「$label」中的所有云端曲目均已离线缓存")
+      return
+    }
+    if (engine == null) {
+      showUsbBanner("离线缓存引擎未就绪")
+      return
+    }
+
+    batchDownloadJob?.cancel()
+    batchDownloadJob = viewModelScope.launch {
+      var completed = 0
+      val total = candidates.size
+      try {
+        for (track in candidates) {
+          if (!isActive) break
+          _batchDownloadProgress.value = BatchDownloadProgress(
+            label = label,
+            completedCount = completed,
+            totalCount = total,
+            currentTrackTitle = track.title,
+            isActive = true
+          )
+          val matchedConfig = resolveConfigForMedia(track)
+          engine.downloadTrackForOffline(
+            mediaItem = track,
+            serverUsername = matchedConfig?.username,
+            serverPassword = matchedConfig?.password,
+            onTrackCached = { trackId, localPath, sizeBytes ->
+              onTrackCachedLocally(trackId, localPath, sizeBytes)
+            },
+            onEvictedTrackIds = { evictedIds ->
+              onTracksEvictedFromCache(evictedIds)
+            }
+          )
+          engine.awaitPreloadCompletion()
+          if (engine.isTrackReady(track.id)) {
+            completed++
+          }
+          _batchDownloadProgress.value = BatchDownloadProgress(
+            label = label,
+            completedCount = completed,
+            totalCount = total,
+            currentTrackTitle = track.title,
+            isActive = true
+          )
+        }
+        showUsbBanner("「$label」离线缓存完成：$completed / $total 首")
+      } finally {
+        _batchDownloadProgress.value = null
+      }
+    }
+  }
+
+  fun cancelBatchDownload() {
+    batchDownloadJob?.cancel()
+    batchDownloadJob = null
+    preloadEngine?.cancelActivePreload()
+    _batchDownloadProgress.value = null
+    showUsbBanner("已取消批量离线缓存")
   }
 
   fun setMaxCacheSizeMb(sizeMb: Int) {
@@ -743,6 +874,7 @@ class CarPlayerViewModel(
   }
 
   fun togglePlayPause() {
+    hasUserInitiatedPlayback = true
     val current = _currentMedia.value
     if (current.id.isBlank()) {
       val first = getActivePlaybackQueue().firstOrNull() ?: return
@@ -760,6 +892,7 @@ class CarPlayerViewModel(
       playerEngine?.play()
     } else {
       playerEngine?.pause()
+      persistPlaybackProgress(current.id, _currentPositionSec.value)
     }
     syncMediaSessionState()
   }
@@ -775,6 +908,7 @@ class CarPlayerViewModel(
   }
 
   fun playNext() {
+    hasUserInitiatedPlayback = true
     val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
@@ -792,6 +926,7 @@ class CarPlayerViewModel(
   }
 
   fun playPrevious() {
+    hasUserInitiatedPlayback = true
     val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
@@ -802,7 +937,7 @@ class CarPlayerViewModel(
   }
 
   /**
-   * Switch active playback queue to a dedicated Album or Artist scope and start playback.
+   * Switch active playback queue to a dedicated Album, Artist, Folder, History, or Playlist scope.
    */
   fun playFromQueue(
     tracks: List<MediaItem>,
@@ -814,6 +949,7 @@ class CarPlayerViewModel(
   ) {
     val validTracks = tracks.filter { it.id.isNotBlank() }
     if (validTracks.isEmpty()) return
+    hasUserInitiatedPlayback = true
     _activeQueueContext.value = PlaybackQueueContext(
       label = label,
       groupType = groupType,
@@ -835,6 +971,9 @@ class CarPlayerViewModel(
 
   fun clearActiveQueueContext() {
     _activeQueueContext.value = null
+    if (_currentMedia.value.id.isNotBlank()) {
+      persistPlaybackProgress(_currentMedia.value.id, _currentPositionSec.value)
+    }
   }
 
   fun selectMediaFromGlobalLibrary(item: MediaItem) {
@@ -882,6 +1021,23 @@ class CarPlayerViewModel(
 
   fun selectMedia(item: MediaItem, initialSeekSec: Float = 0f) {
     if (item.id.isBlank()) return
+    hasUserInitiatedPlayback = true
+
+    val lowerUrl = item.mediaUrl.lowercase()
+    val upperFmt = item.format.trim().uppercase()
+    if (upperFmt in setOf("DSD", "DSF", "DFF") ||
+      lowerUrl.endsWith(".dsd") ||
+      lowerUrl.endsWith(".dsf") ||
+      lowerUrl.endsWith(".dff")
+    ) {
+      _currentMedia.value = item
+      _isPlaying.value = false
+      playerEngine?.pause()
+      syncMediaSessionState()
+      setScanWarning("当前车载系统解码器暂不支持原生 DSD/DSF/DFF，建议使用 FLAC / WAV 无损格式")
+      return
+    }
+
     preloadEngine?.onTrackHandoff(item.id)
     val cachedFile = preloadEngine?.getCachedFilePath(item.id)
       ?: item.localCachedPath?.takeIf { path ->
@@ -1083,6 +1239,14 @@ class CarPlayerViewModel(
     } catch (_: Throwable) {}
   }
 
+  fun toggleAutoHideControlsBar(enabled: Boolean? = null) {
+    val next = enabled ?: !_isAutoHideControlsBarEnabled.value
+    _isAutoHideControlsBarEnabled.value = next
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_AUTO_HIDE_CONTROLS_BAR, next)?.apply()
+    } catch (_: Throwable) {}
+  }
+
   fun toggleAutoNightMode(enabled: Boolean? = null) {
     themeController.toggleAutoNightMode(enabled)
   }
@@ -1184,10 +1348,16 @@ class CarPlayerViewModel(
       val prefs = progressPrefs ?: return
       _isAutoResumeOnStartEnabled.value = prefs.getBoolean(KEY_AUTO_RESUME_ON_START, true)
       _isKeepScreenOnEnabled.value = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
+      _isAutoHideControlsBarEnabled.value = prefs.getBoolean(KEY_AUTO_HIDE_CONTROLS_BAR, false)
       _isAudioFadeEnabled.value = prefs.getBoolean(KEY_AUDIO_FADE_ENABLED, true)
       _isReplayGainEnabled.value = prefs.getBoolean(KEY_REPLAY_GAIN_ENABLED, true)
       _stereoBalance.value = prefs.getFloat(KEY_STEREO_BALANCE, 0f).coerceIn(-1f, 1f)
       _galaSensitivity.value = GalaSensitivity.fromName(prefs.getString(KEY_GALA_SENSITIVITY, null))
+      prefs.getString(KEY_LYRIC_FONT_SIZE, null)?.let { savedSize ->
+        LyricFontSize.entries.firstOrNull { it.name == savedSize }?.let { size ->
+          _lyricFontSize.value = size
+        }
+      }
 
       prefs.getString(KEY_LAST_PLAYBACK_MODE, null)?.let { savedMode ->
         PlaybackMode.entries.firstOrNull { it.name == savedMode }?.let { mode ->
@@ -1202,6 +1372,17 @@ class CarPlayerViewModel(
     } catch (_: Throwable) {}
   }
 
+  fun setLyricFontSize(size: LyricFontSize) {
+    _lyricFontSize.value = size
+    try {
+      progressPrefs?.edit()?.putString(KEY_LYRIC_FONT_SIZE, size.name)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun cycleLyricFontSize() {
+    setLyricFontSize(_lyricFontSize.value.next())
+  }
+
   fun setSourceFilter(source: MediaSource?) {
     _sourceFilter.value = source
   }
@@ -1210,6 +1391,8 @@ class CarPlayerViewModel(
     _currentViewMode.value = mode
     _showMusicLibrary.value = false
     _showSettingsCenter.value = false
+    _showWebDavSheet.value = false
+    _showWebDavConfigScreen.value = false
     _showPlaylistDrawer.value = false
     if (mode == ViewMode.HUD_DRIVING) {
       startSpeedMonitorIfPermitted()
@@ -1225,6 +1408,8 @@ class CarPlayerViewModel(
     val isPureHudActive = _currentViewMode.value == ViewMode.HUD_DRIVING &&
       !_showMusicLibrary.value &&
       !_showSettingsCenter.value &&
+      !_showWebDavSheet.value &&
+      !_showWebDavConfigScreen.value &&
       !_showPlaylistDrawer.value
     if (isPureHudActive) {
       setViewMode(ViewMode.MUSIC)
@@ -1259,6 +1444,8 @@ class CarPlayerViewModel(
     _showSettingsCenter.value = next
     if (next) {
       _showMusicLibrary.value = false
+      _showWebDavSheet.value = false
+      _showWebDavConfigScreen.value = false
       _showPlaylistDrawer.value = false
       if (_currentViewMode.value == ViewMode.HUD_DRIVING) {
         _currentViewMode.value = ViewMode.MUSIC
@@ -1295,6 +1482,8 @@ class CarPlayerViewModel(
     _showMusicLibrary.value = next
     if (next) {
       _showSettingsCenter.value = false
+      _showWebDavSheet.value = false
+      _showWebDavConfigScreen.value = false
       _showPlaylistDrawer.value = false
       if (_currentViewMode.value == ViewMode.HUD_DRIVING) {
         _currentViewMode.value = ViewMode.MUSIC
@@ -1309,6 +1498,11 @@ class CarPlayerViewModel(
     if (next) {
       _showMusicLibrary.value = false
       _showSettingsCenter.value = false
+      _showWebDavConfigScreen.value = false
+      _showPlaylistDrawer.value = false
+      if (_currentViewMode.value == ViewMode.HUD_DRIVING) {
+        _currentViewMode.value = ViewMode.MUSIC
+      }
       syncHealthMonitorLifecycle()
     }
   }
@@ -1324,7 +1518,18 @@ class CarPlayerViewModel(
   }
 
   fun toggleWebDavConfigScreen(show: Boolean? = null) {
-    _showWebDavConfigScreen.value = show ?: !_showWebDavConfigScreen.value
+    val next = show ?: !_showWebDavConfigScreen.value
+    _showWebDavConfigScreen.value = next
+    if (next) {
+      _showMusicLibrary.value = false
+      _showSettingsCenter.value = false
+      _showWebDavSheet.value = false
+      _showPlaylistDrawer.value = false
+      if (_currentViewMode.value == ViewMode.HUD_DRIVING) {
+        _currentViewMode.value = ViewMode.MUSIC
+      }
+      syncHealthMonitorLifecycle()
+    }
   }
 
   fun toggleThemeDialog(show: Boolean? = null) {
@@ -2021,7 +2226,7 @@ class CarPlayerViewModel(
             }
           }
 
-          if (!_isPlaying.value && (_currentMedia.value.id.isBlank() || _currentMedia.value.id == trackId)) {
+          if (!hasUserInitiatedPlayback && !_isPlaying.value) {
             val shouldAutoResume = _isAutoResumeOnStartEnabled.value
             _currentMedia.value = media
             _currentPositionSec.value = position
@@ -2055,8 +2260,274 @@ class CarPlayerViewModel(
   }
 
   // ===========================
-  // 播放历史记录
+  // 播放历史、自定义歌单与配置备份
   // ===========================
+
+  private fun observePlayHistoryAndPlaylists() {
+    val db = database ?: return
+    historyObserveJobs.forEach { it.cancel() }
+    historyObserveJobs.clear()
+    playlistObserveJob?.cancel()
+
+    historyObserveJobs += viewModelScope.launch {
+      try {
+        db.playHistoryDao().observeRecentHistory(50).collect { list ->
+          _recentHistory.value = list
+        }
+      } catch (_: Throwable) {}
+    }
+
+    historyObserveJobs += viewModelScope.launch {
+      try {
+        db.playHistoryDao().observeMostPlayed(50).collect { list ->
+          _mostPlayedHistory.value = list
+        }
+      } catch (_: Throwable) {}
+    }
+
+    playlistObserveJob = viewModelScope.launch {
+      try {
+        combine(
+          db.customPlaylistDao().observeAllPlaylists(),
+          db.customPlaylistDao().observeAllPlaylistTracks()
+        ) { playlists, tracks ->
+          val tracksByPlaylist = tracks.groupBy { it.playlistId }
+          playlists.map { pl ->
+            CustomPlaylistModel(
+              id = pl.id,
+              name = pl.name,
+              createdAt = pl.createdAt,
+              trackIds = tracksByPlaylist[pl.id]
+                ?.sortedBy { it.addedAt }
+                ?.map { it.trackId }
+                .orEmpty()
+            )
+          }
+        }.collect { models ->
+          _customPlaylists.value = models
+        }
+      } catch (_: Throwable) {}
+    }
+  }
+
+  fun clearPlayHistory() {
+    _recentHistory.value = emptyList()
+    _mostPlayedHistory.value = emptyList()
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        database?.playHistoryDao()?.clearAll()
+      } catch (_: Throwable) {}
+    }
+  }
+
+  fun createCustomPlaylist(name: String): String? {
+    val cleanName = name.trim()
+    if (cleanName.isBlank()) return null
+    val newId = "pl_${System.currentTimeMillis()}_${Random.nextInt(1000, 9999)}"
+    val now = System.currentTimeMillis()
+    val model = CustomPlaylistModel(id = newId, name = cleanName, createdAt = now, trackIds = emptyList())
+    _customPlaylists.value = listOf(model) + _customPlaylists.value
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        database?.customPlaylistDao()?.upsertPlaylist(
+          CustomPlaylistEntity(id = newId, name = cleanName, createdAt = now)
+        )
+      } catch (_: Throwable) {}
+    }
+    return newId
+  }
+
+  fun deleteCustomPlaylist(playlistId: String) {
+    if (playlistId.isBlank()) return
+    _customPlaylists.value = _customPlaylists.value.filterNot { it.id == playlistId }
+    if (_activeQueueContext.value?.groupId == playlistId) {
+      clearActiveQueueContext()
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        database?.customPlaylistDao()?.deletePlaylistWithTracks(playlistId)
+      } catch (_: Throwable) {}
+    }
+  }
+
+  fun addTrackToCustomPlaylist(playlistId: String, trackId: String) {
+    addTracksToCustomPlaylist(playlistId, listOf(trackId))
+  }
+
+  fun addTracksToCustomPlaylist(playlistId: String, trackIds: List<String>) {
+    val validIds = trackIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    if (playlistId.isBlank() || validIds.isEmpty()) return
+    val existing = _customPlaylists.value.find { it.id == playlistId } ?: return
+    val merged = (existing.trackIds + validIds).distinct()
+    _customPlaylists.value = _customPlaylists.value.map {
+      if (it.id == playlistId) it.copy(trackIds = merged) else it
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        val dao = database?.customPlaylistDao() ?: return@launch
+        val baseTime = System.currentTimeMillis()
+        val entities = validIds.filterNot { existing.trackIds.contains(it) }.mapIndexed { idx, tid ->
+          CustomPlaylistTrackEntity(
+            playlistId = playlistId,
+            trackId = tid,
+            addedAt = baseTime + idx
+          )
+        }
+        if (entities.isNotEmpty()) {
+          dao.addTracks(entities)
+        }
+      } catch (_: Throwable) {}
+    }
+  }
+
+  fun removeTrackFromCustomPlaylist(playlistId: String, trackId: String) {
+    if (playlistId.isBlank() || trackId.isBlank()) return
+    _customPlaylists.value = _customPlaylists.value.map {
+      if (it.id == playlistId) it.copy(trackIds = it.trackIds.filterNot { id -> id == trackId }) else it
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        database?.customPlaylistDao()?.removeTrack(playlistId, trackId)
+      } catch (_: Throwable) {}
+    }
+  }
+
+  fun exportBackupJson(): String {
+    val payload = CarAppBackupPayload(
+      webDavConfigs = _savedWebDavConfigs.value,
+      favoriteTrackIds = _favoriteIds.value.toList().sorted(),
+      customPlaylists = _customPlaylists.value.map { pl ->
+        CustomPlaylistBackup(
+          id = pl.id,
+          name = pl.name,
+          createdAt = pl.createdAt,
+          trackIds = pl.trackIds
+        )
+      },
+      selectedEqPresetId = _activeEqualizer.value.id,
+      customEqPresets = EqualizerPresetRepository.getCustomPresets(),
+      themePresetId = themeController.getManualBasePresetId(),
+      isStealthNightMode = themeController.isManualStealthNightMode(),
+      isAutoCoverThemeEnabled = isAutoCoverThemeEnabled.value,
+      isAutoNightModeEnabled = isAutoNightModeEnabled.value,
+      isLitePerformanceMode = isLitePerformanceMode.value,
+      isAutoResumeOnStartEnabled = _isAutoResumeOnStartEnabled.value,
+      isKeepScreenOnEnabled = _isKeepScreenOnEnabled.value,
+      isAutoHideControlsBarEnabled = _isAutoHideControlsBarEnabled.value,
+      isAudioFadeEnabled = _isAudioFadeEnabled.value,
+      isReplayGainEnabled = _isReplayGainEnabled.value,
+      stereoBalance = _stereoBalance.value,
+      galaSensitivityName = _galaSensitivity.value.name,
+      lyricFontSizeName = _lyricFontSize.value.name
+    )
+    return CarBackupManager.encodeToJson(payload)
+  }
+
+  fun importBackupJson(rawJson: String): Result<String> {
+    val parsed = CarBackupManager.decodeFromJson(rawJson)
+    val payload = parsed.getOrElse { err ->
+      val msg = "备份导入失败：${err.message ?: "JSON 格式无效"}"
+      showUsbBanner(msg)
+      return Result.failure(err)
+    }
+
+    // 1. Restore WebDAV configs
+    if (payload.webDavConfigs.isNotEmpty()) {
+      payload.webDavConfigs.forEach { cfg ->
+        try {
+          repo?.saveConfig(cfg)
+        } catch (_: Throwable) {}
+      }
+      if (repo != null) {
+        loadPersistedWebDavConfigs()
+      } else {
+        _savedWebDavConfigs.value = payload.webDavConfigs
+        _activeWebDavConfig.value = payload.webDavConfigs.firstOrNull { it.isDefault } ?: payload.webDavConfigs.first()
+        syncServersFromConfigs(payload.webDavConfigs)
+      }
+    }
+
+    // 2. Restore Favorites
+    val mergedFavs = (_favoriteIds.value + payload.favoriteTrackIds).toSet()
+    _favoriteIds.value = mergedFavs
+    _mediaList.value = _mediaList.value.map { item ->
+      if (mergedFavs.contains(item.id)) item.copy(isFavorite = true) else item
+    }
+    if (mergedFavs.contains(_currentMedia.value.id)) {
+      _currentMedia.value = _currentMedia.value.copy(isFavorite = true)
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      try {
+        val dao = database?.favoriteTrackDao()
+        payload.favoriteTrackIds.forEach { id ->
+          dao?.addFavorite(FavoriteTrackEntity(id))
+        }
+      } catch (_: Throwable) {}
+    }
+
+    // 3. Restore Custom Playlists
+    if (payload.customPlaylists.isNotEmpty()) {
+      val restoredModels = payload.customPlaylists.map { pl ->
+        CustomPlaylistModel(id = pl.id, name = pl.name, createdAt = pl.createdAt, trackIds = pl.trackIds)
+      }
+      val existingIds = _customPlaylists.value.map { it.id }.toSet()
+      val mergedPlaylists = _customPlaylists.value.map { existing ->
+        restoredModels.find { it.id == existing.id } ?: existing
+      } + restoredModels.filterNot { existingIds.contains(it.id) }
+      _customPlaylists.value = mergedPlaylists
+
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          val dao = database?.customPlaylistDao() ?: return@launch
+          payload.customPlaylists.forEach { pl ->
+            dao.upsertPlaylist(CustomPlaylistEntity(id = pl.id, name = pl.name, createdAt = pl.createdAt))
+            val baseTime = System.currentTimeMillis()
+            val entries = pl.trackIds.mapIndexed { idx, tid ->
+              CustomPlaylistTrackEntity(playlistId = pl.id, trackId = tid, addedAt = baseTime + idx)
+            }
+            if (entries.isNotEmpty()) {
+              dao.addTracks(entries)
+            }
+          }
+        } catch (_: Throwable) {}
+      }
+    }
+
+    // 4. Restore Equalizer presets & active preset
+    payload.customEqPresets.forEach { preset ->
+      EqualizerPresetRepository.saveCustomPreset(preset)
+    }
+    payload.selectedEqPresetId?.let { targetEqId ->
+      val matchedEq = EqualizerPresetRepository.getAllPresets().find { it.id == targetEqId }
+        ?: payload.customEqPresets.find { it.id == targetEqId }
+      if (matchedEq != null) {
+        setEqualizerPreset(matchedEq)
+      }
+    }
+
+    // 5. Restore Theme & Driving/Audio Preferences
+    themeController.applyBackupThemePreferences(
+      presetId = payload.themePresetId,
+      isStealth = payload.isStealthNightMode,
+      isAutoCover = payload.isAutoCoverThemeEnabled,
+      isAutoNight = payload.isAutoNightModeEnabled,
+      isLite = payload.isLitePerformanceMode
+    )
+    toggleAutoResumeOnStart(payload.isAutoResumeOnStartEnabled)
+    toggleKeepScreenOn(payload.isKeepScreenOnEnabled)
+    toggleAutoHideControlsBar(payload.isAutoHideControlsBarEnabled)
+    toggleAudioFade(payload.isAudioFadeEnabled)
+    toggleReplayGain(payload.isReplayGainEnabled)
+    setStereoBalance(payload.stereoBalance)
+    setGalaSensitivity(GalaSensitivity.fromName(payload.galaSensitivityName))
+    LyricFontSize.entries.firstOrNull { it.name == payload.lyricFontSizeName }?.let {
+      setLyricFontSize(it)
+    }
+
+    val summary = "配置恢复成功：${payload.webDavConfigs.size}个云端源 · ${payload.favoriteTrackIds.size}首收藏 · ${payload.customPlaylists.size}个歌单"
+    showUsbBanner(summary)
+    return Result.success(summary)
+  }
 
   private fun recordPlayHistory(item: MediaItem) {
     if (item.id.isBlank()) return
@@ -2150,6 +2621,10 @@ class CarPlayerViewModel(
     CarSpeedProvider.stopListening()
     cancelSleepTimer()
     usbBannerClearJob?.cancel()
+    batchDownloadJob?.cancel()
+    historyObserveJobs.forEach { it.cancel() }
+    historyObserveJobs.clear()
+    playlistObserveJob?.cancel()
     engineObserveJobs.forEach { it.cancel() }
     engineObserveJobs.clear()
     metadataResolver.cancelAll()
@@ -2161,13 +2636,15 @@ class CarPlayerViewModel(
   }
 
   companion object {
-    const val CUSTOM_EQ_PRESET_ID = "custom_user"
+    const val CUSTOM_EQ_PRESET_ID = "custom"
     private const val KEY_AUTO_RESUME_ON_START = "auto_resume_on_start"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+    private const val KEY_AUTO_HIDE_CONTROLS_BAR = "auto_hide_controls_bar"
     private const val KEY_AUDIO_FADE_ENABLED = "audio_fade_enabled"
     private const val KEY_REPLAY_GAIN_ENABLED = "replay_gain_enabled"
     private const val KEY_STEREO_BALANCE = "stereo_balance"
     private const val KEY_GALA_SENSITIVITY = "gala_sensitivity"
+    private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size"
     private const val KEY_LAST_PLAYBACK_MODE = "last_playback_mode"
     private const val KEY_LAST_QUEUE_TYPE = "last_queue_type"
     private const val KEY_LAST_QUEUE_ID = "last_queue_id"

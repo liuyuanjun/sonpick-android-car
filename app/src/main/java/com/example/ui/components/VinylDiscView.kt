@@ -637,55 +637,8 @@ fun VinylDiscView(
         }
         }
 
-        // Top-Right Floating Source Pill (sits cleanly in circular corner negative space / poster corner)
-        if (mediaItem.id.isNotBlank()) {
-          val sourceTint = when (mediaItem.source) {
-            MediaSource.WEBDAV -> themePrimary
-            MediaSource.U_DISK -> CarAmber
-            MediaSource.LOCAL -> CarTextSecondary
-          }
-          val sourceShortLabel = when (mediaItem.source) {
-            MediaSource.WEBDAV -> "私有云"
-            MediaSource.U_DISK -> "U盘"
-            MediaSource.LOCAL -> "本地"
-          }
-          val cornerInset = if (displayMode == DiscDisplayMode.VINYL) 4.dp else 14.dp
-          Box(
-            modifier = Modifier
-              .align(Alignment.TopEnd)
-              .padding(top = cornerInset, end = cornerInset)
-              .clip(RoundedCornerShape(8.dp))
-              .background(CarSurface.copy(alpha = 0.84f))
-              .border(0.8.dp, sourceTint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-              .padding(horizontal = 7.dp, vertical = 3.dp)
-              .testTag("vinyl_source_badge")
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = when (mediaItem.source) {
-                  MediaSource.WEBDAV -> Icons.Default.Cloud
-                  MediaSource.U_DISK -> Icons.Default.Usb
-                  MediaSource.LOCAL -> Icons.Default.Folder
-                },
-                contentDescription = mediaItem.source.label,
-                tint = sourceTint,
-                modifier = Modifier.size(11.dp)
-              )
-              Spacer(modifier = Modifier.width(3.dp))
-              Text(
-                text = sourceShortLabel,
-                fontSize = 9.5.sp,
-                lineHeight = 11.sp,
-                color = CarTextPrimary,
-                fontWeight = FontWeight.SemiBold,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-              )
-            }
-          }
-        }
-
         // Transient Blind-Operation Gesture Feedback Pill (Swipe Next/Prev or Double-Tap Play/Pause)
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
           visible = gestureFeedback != null,
           enter = fadeIn(tween(120)),
           exit = fadeOut(tween(240)),
@@ -728,20 +681,7 @@ fun VinylDiscView(
 
       Spacer(modifier = Modifier.height(4.dp))
 
-      // Artist • Album + Inline Format/Bitrate Tag (single compact row so disc gets maximum height)
-      val formatBadgeText = remember(
-        mediaItem.id,
-        mediaItem.format,
-        mediaItem.durationSec,
-        mediaItem.contentLength,
-        mediaItem.cachedFileSizeBytes
-      ) {
-        formatCompactAudioBadge(mediaItem)
-      }
-      val isLosslessFormat = remember(mediaItem.format) {
-        isLosslessAudioFormat(mediaItem.format)
-      }
-
+      // Artist • Album + Inline Source Tag (leaves vinyl/poster artwork 100% unobstructed)
       Row(
         modifier = Modifier.fillMaxWidth(0.94f),
         horizontalArrangement = Arrangement.Center,
@@ -759,27 +699,48 @@ fun VinylDiscView(
             .testTag("track_artist_album_text")
         )
 
-        if (formatBadgeText != null) {
-          val badgeAccent = if (isLosslessFormat) CarAmber else themePrimary
+        if (mediaItem.id.isNotBlank()) {
+          val sourceTint = when (mediaItem.source) {
+            MediaSource.WEBDAV -> themePrimary
+            MediaSource.U_DISK -> CarAmber
+            MediaSource.LOCAL -> CarTextSecondary
+          }
+          val sourceShortLabel = when (mediaItem.source) {
+            MediaSource.WEBDAV -> "私有云"
+            MediaSource.U_DISK -> "U盘"
+            MediaSource.LOCAL -> "本地"
+          }
           Spacer(modifier = Modifier.width(6.dp))
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(5.dp))
-              .background(badgeAccent.copy(alpha = 0.14f))
-              .border(0.7.dp, badgeAccent.copy(alpha = 0.40f), RoundedCornerShape(5.dp))
-              .padding(horizontal = 5.dp, vertical = 1.5.dp)
-              .testTag("vinyl_format_badge")
+              .background(sourceTint.copy(alpha = 0.14f))
+              .border(0.7.dp, sourceTint.copy(alpha = 0.40f), RoundedCornerShape(5.dp))
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+              .testTag("vinyl_source_badge")
           ) {
-            Text(
-              text = formatBadgeText,
-              fontSize = 9.5.sp,
-              lineHeight = 11.sp,
-              fontFamily = FontFamily.Monospace,
-              fontWeight = FontWeight.Bold,
-              color = badgeAccent,
-              maxLines = 1,
-              style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = when (mediaItem.source) {
+                  MediaSource.WEBDAV -> Icons.Default.Cloud
+                  MediaSource.U_DISK -> Icons.Default.Usb
+                  MediaSource.LOCAL -> Icons.Default.Folder
+                },
+                contentDescription = mediaItem.source.label,
+                tint = sourceTint,
+                modifier = Modifier.size(10.5.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = sourceShortLabel,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = sourceTint,
+                maxLines = 1,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+              )
+            }
           }
         }
       }
@@ -806,7 +767,7 @@ internal fun formatCompactAudioBadge(mediaItem: MediaItem): String? {
   return rawFormat
 }
 
-private fun isLosslessAudioFormat(format: String): Boolean {
+internal fun isLosslessAudioFormat(format: String): Boolean {
   return when (format.trim().uppercase(Locale.US)) {
     "FLAC", "WAV", "DSD", "DSF", "DFF", "APE", "ALAC", "AIFF", "PCM" -> true
     else -> false

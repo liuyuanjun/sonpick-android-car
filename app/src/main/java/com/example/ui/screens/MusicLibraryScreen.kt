@@ -46,15 +46,20 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OfflineBolt
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sync
@@ -88,8 +93,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.db.PlayHistoryEntity
 import com.example.model.AlbumGroup
 import com.example.model.ArtistGroup
+import com.example.model.BatchDownloadProgress
+import com.example.model.CustomPlaylistModel
+import com.example.model.FolderGroup
 import com.example.model.LibraryGroupingEngine
 import com.example.model.LibraryQueueType
 import com.example.model.LibraryTab
@@ -117,6 +126,8 @@ private sealed class LibraryDetailTarget {
   data object Root : LibraryDetailTarget()
   data class Album(val albumId: String) : LibraryDetailTarget()
   data class Artist(val artistId: String) : LibraryDetailTarget()
+  data class Folder(val folderId: String) : LibraryDetailTarget()
+  data class Playlist(val playlistId: String) : LibraryDetailTarget()
 }
 
 /**
@@ -151,11 +162,26 @@ fun MusicLibraryScreen(
     shuffle: Boolean
   ) -> Unit = { _, _, _, _, _, _ -> },
   onReturnToNowPlaying: () -> Unit = onClose,
+  recentHistory: List<PlayHistoryEntity> = emptyList(),
+  mostPlayedHistory: List<PlayHistoryEntity> = emptyList(),
+  customPlaylists: List<CustomPlaylistModel> = emptyList(),
+  batchDownloadProgress: BatchDownloadProgress? = null,
+  onClearPlayHistory: () -> Unit = {},
+  onCreatePlaylist: (String) -> String? = { null },
+  onDeletePlaylist: (String) -> Unit = {},
+  onAddTrackToPlaylist: (playlistId: String, trackId: String) -> Unit = { _, _ -> },
+  onRemoveTrackFromPlaylist: (playlistId: String, trackId: String) -> Unit = { _, _ -> },
+  onBatchOfflineDownload: (tracks: List<MediaItem>, label: String) -> Unit = { _, _ -> },
+  onCancelBatchDownload: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   var activeTab by rememberSaveable { mutableStateOf(LibraryTab.ALBUMS) }
   var searchQuery by rememberSaveable { mutableStateOf("") }
   var detailTarget by remember { mutableStateOf<LibraryDetailTarget>(LibraryDetailTarget.Root) }
+  var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+  var trackPendingAddToPlaylist by remember { mutableStateOf<MediaItem?>(null) }
+
+  val mediaById = remember(mediaList) { mediaList.associateBy { it.id } }
 
   // Full groups under current source filter (used for detail lookup & tab counts)
   val allSongs = remember(mediaList) {
@@ -169,6 +195,9 @@ fun MusicLibraryScreen(
   }
   val allFavorites = remember(mediaList, favoriteIds) {
     LibraryGroupingEngine.buildSongList(mediaList, favoriteIds = favoriteIds)
+  }
+  val allLocalFolders = remember(mediaList) {
+    LibraryGroupingEngine.groupByLocalFolders(mediaList)
   }
 
   // Search-filtered collections for root grid/list display
@@ -188,6 +217,13 @@ fun MusicLibraryScreen(
       LibraryGroupingEngine.buildSongList(mediaList, query = searchQuery, favoriteIds = favoriteIds)
     }
   }
+  val displayedFolders = remember(mediaList, searchQuery) {
+    if (searchQuery.isBlank()) allLocalFolders else LibraryGroupingEngine.groupByLocalFolders(mediaList, searchQuery)
+  }
+  val displayedPlaylists = remember(customPlaylists, searchQuery) {
+    val q = searchQuery.trim()
+    if (q.isEmpty()) customPlaylists else customPlaylists.filter { it.name.contains(q, ignoreCase = true) }
+  }
 
   val selectedAlbum = remember(detailTarget, allAlbums) {
     val target = detailTarget as? LibraryDetailTarget.Album ?: return@remember null
@@ -197,12 +233,22 @@ fun MusicLibraryScreen(
     val target = detailTarget as? LibraryDetailTarget.Artist ?: return@remember null
     allArtists.firstOrNull { it.id == target.artistId }
   }
+  val selectedFolder = remember(detailTarget, allLocalFolders) {
+    val target = detailTarget as? LibraryDetailTarget.Folder ?: return@remember null
+    allLocalFolders.firstOrNull { it.id == target.folderId }
+  }
+  val selectedPlaylist = remember(detailTarget, customPlaylists) {
+    val target = detailTarget as? LibraryDetailTarget.Playlist ?: return@remember null
+    customPlaylists.firstOrNull { it.id == target.playlistId }
+  }
 
   // Safely pop back to root if source filter changed and the open group no longer exists
-  LaunchedEffect(detailTarget, selectedAlbum, selectedArtist) {
+  LaunchedEffect(detailTarget, selectedAlbum, selectedArtist, selectedFolder, selectedPlaylist) {
     when (detailTarget) {
       is LibraryDetailTarget.Album -> if (selectedAlbum == null) detailTarget = LibraryDetailTarget.Root
       is LibraryDetailTarget.Artist -> if (selectedArtist == null) detailTarget = LibraryDetailTarget.Root
+      is LibraryDetailTarget.Folder -> if (selectedFolder == null) detailTarget = LibraryDetailTarget.Root
+      is LibraryDetailTarget.Playlist -> if (selectedPlaylist == null) detailTarget = LibraryDetailTarget.Root
       LibraryDetailTarget.Root -> Unit
     }
   }
@@ -233,6 +279,14 @@ fun MusicLibraryScreen(
         .fillMaxSize()
         .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
+      if (batchDownloadProgress != null && batchDownloadProgress.isActive) {
+        BatchDownloadBanner(
+          progress = batchDownloadProgress,
+          onCancel = onCancelBatchDownload,
+          modifier = Modifier.padding(bottom = 8.dp)
+        )
+      }
+
       AnimatedContent(
         targetState = detailTarget,
         transitionSpec = {
@@ -245,7 +299,7 @@ fun MusicLibraryScreen(
           }
         },
         label = "library_detail_transition",
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.weight(1f)
       ) { target ->
         when (target) {
           LibraryDetailTarget.Root -> {
@@ -256,6 +310,9 @@ fun MusicLibraryScreen(
                 albumCount = allAlbums.size,
                 artistCount = allArtists.size,
                 favoriteCount = allFavorites.size,
+                recentCount = recentHistory.size,
+                folderCount = allLocalFolders.size,
+                playlistCount = customPlaylists.size,
                 searchQuery = searchQuery,
                 selectedSource = selectedSource,
                 sourceCounts = sourceCounts,
@@ -322,6 +379,7 @@ fun MusicLibraryScreen(
                         )
                       },
                       onToggleFavorite = onToggleFavorite,
+                      onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
                       modifier = Modifier.weight(1f)
                     )
                   }
@@ -386,6 +444,9 @@ fun MusicLibraryScreen(
                     )
                   } else {
                     val favTracks = remember(displayedFavorites) { displayedFavorites.map { it.item } }
+                    val uncachedFavCloud = remember(favTracks, isTrackPreloaded) {
+                      favTracks.count { it.source == MediaSource.WEBDAV && !it.isVideo && !isTrackPreloaded(it.id) }
+                    }
                     val sourceScopeTag = selectedSource?.name ?: "ALL"
                     SongsListContent(
                       songs = displayedFavorites,
@@ -426,76 +487,262 @@ fun MusicLibraryScreen(
                         )
                       },
                       onToggleFavorite = onToggleFavorite,
+                      onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
+                      uncachedCloudCount = uncachedFavCloud,
+                      onBatchDownload = { onBatchOfflineDownload(favTracks, "我喜欢") },
                       modifier = Modifier.weight(1f)
                     )
                   }
+                }
+
+                LibraryTab.RECENT -> {
+                  HistoryTabContent(
+                    recentHistory = recentHistory,
+                    mostPlayedHistory = mostPlayedHistory,
+                    mediaById = mediaById,
+                    searchQuery = searchQuery,
+                    currentMedia = currentMedia,
+                    isPlaying = isPlaying,
+                    favoriteIds = favoriteIds,
+                    isTrackPreloaded = isTrackPreloaded,
+                    onPlayQueue = onPlayTrackList,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
+                    onClearHistory = onClearPlayHistory,
+                    modifier = Modifier.weight(1f)
+                  )
+                }
+
+                LibraryTab.FOLDERS -> {
+                  if (displayedFolders.isEmpty()) {
+                    LibraryEmptyState(
+                      isSearchEmpty = searchQuery.isNotBlank(),
+                      selectedSource = selectedSource,
+                      tab = LibraryTab.FOLDERS,
+                      onClearSearch = { searchQuery = "" },
+                      onScanLocalMedia = onScanLocalMedia,
+                      onOpenPrivateCloud = onOpenPrivateCloud,
+                      modifier = Modifier.weight(1f)
+                    )
+                  } else {
+                    FolderGridContent(
+                      folders = displayedFolders,
+                      activeQueueContext = activeQueueContext,
+                      isPlaying = isPlaying,
+                      onOpenFolder = { folder -> detailTarget = LibraryDetailTarget.Folder(folder.id) },
+                      onQuickPlayFolder = { folder ->
+                        onPlayTrackList(
+                          folder.tracks,
+                          null,
+                          "文件夹 · ${folder.name}",
+                          LibraryQueueType.FOLDER,
+                          folder.id,
+                          false
+                        )
+                      },
+                      modifier = Modifier.weight(1f)
+                    )
+                  }
+                }
+
+                LibraryTab.PLAYLISTS -> {
+                  CustomPlaylistsTabContent(
+                    playlists = displayedPlaylists,
+                    mediaById = mediaById,
+                    activeQueueContext = activeQueueContext,
+                    isPlaying = isPlaying,
+                    onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                    onOpenPlaylist = { pl -> detailTarget = LibraryDetailTarget.Playlist(pl.id) },
+                    onQuickPlayPlaylist = { pl, tracks ->
+                      onPlayTrackList(
+                        tracks,
+                        null,
+                        "歌单 · ${pl.name}",
+                        LibraryQueueType.CUSTOM_PLAYLIST,
+                        pl.id,
+                        false
+                      )
+                    },
+                    onDeletePlaylist = onDeletePlaylist,
+                    modifier = Modifier.weight(1f)
+                  )
                 }
               }
             }
           }
 
-        is LibraryDetailTarget.Album -> {
-          val album = selectedAlbum
-          if (album != null) {
-            val matchingArtist = remember(album.artist, allArtists) {
-              allArtists.firstOrNull { it.name.equals(album.artist, ignoreCase = true) }
+          is LibraryDetailTarget.Album -> {
+            val album = selectedAlbum
+            if (album != null) {
+              val matchingArtist = remember(album.artist, allArtists) {
+                allArtists.firstOrNull { it.name.equals(album.artist, ignoreCase = true) }
+              }
+              AlbumDetailView(
+                album = album,
+                currentMedia = currentMedia,
+                isPlaying = isPlaying,
+                isActiveQueue = activeQueueContext?.groupId == album.id,
+                favoriteIds = favoriteIds,
+                isTrackPreloaded = isTrackPreloaded,
+                onBack = { detailTarget = LibraryDetailTarget.Root },
+                onOpenArtist = matchingArtist?.let { artist ->
+                  { detailTarget = LibraryDetailTarget.Artist(artist.id) }
+                },
+                onPlayAll = { onPlayAlbum(album, null, false) },
+                onShuffleAll = { onPlayAlbum(album, null, true) },
+                onBatchDownload = { onBatchOfflineDownload(album.tracks, album.name) },
+                onSelectTrack = { track -> onPlayAlbum(album, track, false) },
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track }
+              )
             }
-            AlbumDetailView(
-              album = album,
-              currentMedia = currentMedia,
-              isPlaying = isPlaying,
-              isActiveQueue = activeQueueContext?.groupId == album.id,
-              favoriteIds = favoriteIds,
-              isTrackPreloaded = isTrackPreloaded,
-              onBack = { detailTarget = LibraryDetailTarget.Root },
-              onOpenArtist = matchingArtist?.let { artist ->
-                { detailTarget = LibraryDetailTarget.Artist(artist.id) }
-              },
-              onPlayAll = { onPlayAlbum(album, null, false) },
-              onShuffleAll = { onPlayAlbum(album, null, true) },
-              onSelectTrack = { track -> onPlayAlbum(album, track, false) },
-              onToggleFavorite = onToggleFavorite
-            )
           }
-        }
 
-        is LibraryDetailTarget.Artist -> {
-          val artist = selectedArtist
-          if (artist != null) {
-            ArtistDetailView(
-              artist = artist,
-              currentMedia = currentMedia,
-              isPlaying = isPlaying,
-              isActiveQueue = activeQueueContext?.groupId == artist.id,
-              favoriteIds = favoriteIds,
-              isTrackPreloaded = isTrackPreloaded,
-              onBack = { detailTarget = LibraryDetailTarget.Root },
-              onOpenAlbum = { album -> detailTarget = LibraryDetailTarget.Album(album.id) },
-              onPlayAll = { onPlayArtist(artist, null, false) },
-              onShuffleAll = { onPlayArtist(artist, null, true) },
-              onPlaySingleAlbum = { album -> onPlayAlbum(album, null, false) },
-              onSelectTrack = { track -> onPlayArtist(artist, track, false) },
-              onToggleFavorite = onToggleFavorite
-            )
+          is LibraryDetailTarget.Artist -> {
+            val artist = selectedArtist
+            if (artist != null) {
+              ArtistDetailView(
+                artist = artist,
+                currentMedia = currentMedia,
+                isPlaying = isPlaying,
+                isActiveQueue = activeQueueContext?.groupId == artist.id,
+                favoriteIds = favoriteIds,
+                isTrackPreloaded = isTrackPreloaded,
+                onBack = { detailTarget = LibraryDetailTarget.Root },
+                onOpenAlbum = { album -> detailTarget = LibraryDetailTarget.Album(album.id) },
+                onPlayAll = { onPlayArtist(artist, null, false) },
+                onShuffleAll = { onPlayArtist(artist, null, true) },
+                onPlaySingleAlbum = { album -> onPlayAlbum(album, null, false) },
+                onSelectTrack = { track -> onPlayArtist(artist, track, false) },
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track }
+              )
+            }
+          }
+
+          is LibraryDetailTarget.Folder -> {
+            val folder = selectedFolder
+            if (folder != null) {
+              FolderDetailView(
+                folder = folder,
+                currentMedia = currentMedia,
+                isPlaying = isPlaying,
+                isActiveQueue = activeQueueContext?.groupId == folder.id,
+                favoriteIds = favoriteIds,
+                isTrackPreloaded = isTrackPreloaded,
+                onBack = { detailTarget = LibraryDetailTarget.Root },
+                onPlayAll = {
+                  onPlayTrackList(
+                    folder.tracks,
+                    null,
+                    "文件夹 · ${folder.name}",
+                    LibraryQueueType.FOLDER,
+                    folder.id,
+                    false
+                  )
+                },
+                onShuffleAll = {
+                  onPlayTrackList(
+                    folder.tracks,
+                    null,
+                    "文件夹 · ${folder.name}",
+                    LibraryQueueType.FOLDER,
+                    folder.id,
+                    true
+                  )
+                },
+                onSelectTrack = { track ->
+                  onPlayTrackList(
+                    folder.tracks,
+                    track,
+                    "文件夹 · ${folder.name}",
+                    LibraryQueueType.FOLDER,
+                    folder.id,
+                    false
+                  )
+                },
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track }
+              )
+            }
+          }
+
+          is LibraryDetailTarget.Playlist -> {
+            val playlist = selectedPlaylist
+            if (playlist != null) {
+              val playlistTracks = remember(playlist.trackIds, mediaById) {
+                playlist.trackIds.mapNotNull { mediaById[it] }
+              }
+              CustomPlaylistDetailView(
+                playlist = playlist,
+                tracks = playlistTracks,
+                currentMedia = currentMedia,
+                isPlaying = isPlaying,
+                isActiveQueue = activeQueueContext?.groupId == playlist.id,
+                favoriteIds = favoriteIds,
+                isTrackPreloaded = isTrackPreloaded,
+                onBack = { detailTarget = LibraryDetailTarget.Root },
+                onPlayAll = {
+                  onPlayTrackList(
+                    playlistTracks,
+                    null,
+                    "歌单 · ${playlist.name}",
+                    LibraryQueueType.CUSTOM_PLAYLIST,
+                    playlist.id,
+                    false
+                  )
+                },
+                onShuffleAll = {
+                  onPlayTrackList(
+                    playlistTracks,
+                    null,
+                    "歌单 · ${playlist.name}",
+                    LibraryQueueType.CUSTOM_PLAYLIST,
+                    playlist.id,
+                    true
+                  )
+                },
+                onBatchDownload = { onBatchOfflineDownload(playlistTracks, playlist.name) },
+                onSelectTrack = { track ->
+                  onPlayTrackList(
+                    playlistTracks,
+                    track,
+                    "歌单 · ${playlist.name}",
+                    LibraryQueueType.CUSTOM_PLAYLIST,
+                    playlist.id,
+                    false
+                  )
+                },
+                onToggleFavorite = onToggleFavorite,
+                onRemoveTrack = { trackId -> onRemoveTrackFromPlaylist(playlist.id, trackId) }
+              )
+            }
           }
         }
       }
     }
+
+    if (showCreatePlaylistDialog) {
+      CreatePlaylistDialog(
+        onDismiss = { showCreatePlaylistDialog = false },
+        onCreate = { name -> onCreatePlaylist(name) }
+      )
     }
 
-    // Floating circular Now-Playing cover badge (replaces hidden bottom bar in Music Library)
-    FloatingMiniPlayerBadge(
-      currentMedia = currentMedia,
-      isPlaying = isPlaying,
-      isLiteMode = isLiteMode,
-      onClick = onReturnToNowPlaying,
-      modifier = Modifier
-        .align(Alignment.BottomEnd)
-        .padding(
-          end = if (detailTarget == LibraryDetailTarget.Root) 52.dp else 18.dp,
-          bottom = 14.dp
-        )
-    )
+    trackPendingAddToPlaylist?.let { pendingTrack ->
+      AddToPlaylistDialog(
+        track = pendingTrack,
+        playlists = customPlaylists,
+        onSelectPlaylist = { plId -> onAddTrackToPlaylist(plId, pendingTrack.id) },
+        onCreateAndAdd = { newName ->
+          val createdId = onCreatePlaylist(newName)
+          if (!createdId.isNullOrBlank()) {
+            onAddTrackToPlaylist(createdId, pendingTrack.id)
+          }
+        },
+        onDismiss = { trackPendingAddToPlaylist = null }
+      )
+    }
   }
 }
 
@@ -507,6 +754,9 @@ private fun LibraryRootHeader(
   albumCount: Int,
   artistCount: Int,
   favoriteCount: Int,
+  recentCount: Int,
+  folderCount: Int,
+  playlistCount: Int,
   searchQuery: String,
   selectedSource: MediaSource?,
   sourceCounts: Map<MediaSource?, Int>,
@@ -523,7 +773,7 @@ private fun LibraryRootHeader(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      // Row 1: Title + 4-Tab Segmented Switcher + Search + Close
+      // Row 1: Title + 7-Tab Scrollable Segmented Switcher + Search + Close
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -550,7 +800,7 @@ private fun LibraryRootHeader(
             )
           }
 
-          // 4-Tab Segmented Switcher: 全部歌曲 / 专辑 / 艺术家 / 我喜欢
+          // 7-Tab Scrollable Segmented Switcher
           Row(
             modifier = Modifier
               .horizontalScroll(rememberScrollState())
@@ -561,7 +811,7 @@ private fun LibraryRootHeader(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
           ) {
             LibrarySegmentedTab(
-              label = "全部歌曲 $songCount",
+              label = "全部 $songCount",
               icon = Icons.Default.MusicNote,
               isSelected = activeTab == LibraryTab.SONGS,
               onClick = { onSelectTab(LibraryTab.SONGS) },
@@ -587,6 +837,27 @@ private fun LibraryRootHeader(
               isSelected = activeTab == LibraryTab.FAVORITES,
               onClick = { onSelectTab(LibraryTab.FAVORITES) },
               testTag = "library_tab_favorites"
+            )
+            LibrarySegmentedTab(
+              label = "常听 $recentCount",
+              icon = Icons.Default.History,
+              isSelected = activeTab == LibraryTab.RECENT,
+              onClick = { onSelectTab(LibraryTab.RECENT) },
+              testTag = "library_tab_recent"
+            )
+            LibrarySegmentedTab(
+              label = "文件夹 $folderCount",
+              icon = Icons.Default.Folder,
+              isSelected = activeTab == LibraryTab.FOLDERS,
+              onClick = { onSelectTab(LibraryTab.FOLDERS) },
+              testTag = "library_tab_folders"
+            )
+            LibrarySegmentedTab(
+              label = "歌单 $playlistCount",
+              icon = Icons.Default.QueueMusic,
+              isSelected = activeTab == LibraryTab.PLAYLISTS,
+              onClick = { onSelectTab(LibraryTab.PLAYLISTS) },
+              testTag = "library_tab_playlists"
             )
           }
         }
@@ -721,20 +992,6 @@ private fun LibraryRootHeader(
         }
       }
     }
-
-    // Floating circular Now-Playing cover badge (replaces hidden bottom bar in Music Library)
-    FloatingMiniPlayerBadge(
-      currentMedia = currentMedia,
-      isPlaying = isPlaying,
-      isLiteMode = isLiteMode,
-      onClick = onReturnToNowPlaying,
-      modifier = Modifier
-        .align(Alignment.BottomEnd)
-        .padding(
-          end = if (detailTarget == LibraryDetailTarget.Root) 52.dp else 18.dp,
-          bottom = 14.dp
-        )
-    )
   }
 }
 
@@ -1069,8 +1326,10 @@ private fun AlbumDetailView(
   onOpenArtist: (() -> Unit)?,
   onPlayAll: () -> Unit,
   onShuffleAll: () -> Unit,
+  onBatchDownload: () -> Unit,
   onSelectTrack: (MediaItem) -> Unit,
-  onToggleFavorite: (String) -> Unit
+  onToggleFavorite: (String) -> Unit,
+  onAddToPlaylist: (MediaItem) -> Unit
 ) {
   Column(
     modifier = Modifier
@@ -1182,6 +1441,17 @@ private fun AlbumDetailView(
                   onClick = onShuffleAll,
                   testTag = "album_detail_shuffle_btn"
                 )
+                val uncachedCloud = remember(album.tracks, isTrackPreloaded) {
+                  album.tracks.count { it.source == MediaSource.WEBDAV && !it.isVideo && !isTrackPreloaded(it.id) }
+                }
+                if (uncachedCloud > 0) {
+                  SecondaryActionButton(
+                    label = "一键离线 ($uncachedCloud)",
+                    icon = Icons.Default.CloudDownload,
+                    onClick = onBatchDownload,
+                    testTag = "album_detail_batch_download_btn"
+                  )
+                }
               }
             }
           }
@@ -1200,7 +1470,8 @@ private fun AlbumDetailView(
           isFavorite = favoriteIds.contains(track.id) || track.isFavorite,
           isPreloaded = isTrackPreloaded(track.id),
           onClick = { onSelectTrack(track) },
-          onToggleFavorite = { onToggleFavorite(track.id) }
+          onToggleFavorite = { onToggleFavorite(track.id) },
+          onAddToPlaylist = { onAddToPlaylist(track) }
         )
       }
     }
@@ -1221,7 +1492,8 @@ private fun ArtistDetailView(
   onShuffleAll: () -> Unit,
   onPlaySingleAlbum: (AlbumGroup) -> Unit,
   onSelectTrack: (MediaItem) -> Unit,
-  onToggleFavorite: (String) -> Unit
+  onToggleFavorite: (String) -> Unit,
+  onAddToPlaylist: (MediaItem) -> Unit
 ) {
   Column(
     modifier = Modifier
@@ -1434,7 +1706,8 @@ private fun ArtistDetailView(
             isFavorite = favoriteIds.contains(track.id) || track.isFavorite,
             isPreloaded = isTrackPreloaded(track.id),
             onClick = { onSelectTrack(track) },
-            onToggleFavorite = { onToggleFavorite(track.id) }
+            onToggleFavorite = { onToggleFavorite(track.id) },
+            onAddToPlaylist = { onAddToPlaylist(track) }
           )
         }
       }
@@ -1443,7 +1716,7 @@ private fun ArtistDetailView(
 }
 
 @Composable
-private fun DetailTopBar(
+internal fun DetailTopBar(
   backLabel: String,
   isActiveQueue: Boolean,
   onBack: () -> Unit
@@ -1573,7 +1846,7 @@ internal fun SecondaryActionButton(
 }
 
 @Composable
-private fun LibraryTrackRow(
+internal fun LibraryTrackRow(
   index: Int,
   track: MediaItem,
   isCurrent: Boolean,
@@ -1581,7 +1854,10 @@ private fun LibraryTrackRow(
   isFavorite: Boolean,
   isPreloaded: Boolean,
   onClick: () -> Unit,
-  onToggleFavorite: () -> Unit
+  onToggleFavorite: () -> Unit,
+  onAddToPlaylist: (() -> Unit)? = null,
+  onRemoveFromPlaylist: (() -> Unit)? = null,
+  extraBadgeText: String? = null
 ) {
   Row(
     modifier = Modifier
@@ -1653,6 +1929,22 @@ private fun LibraryTrackRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+      if (!extraBadgeText.isNullOrBlank()) {
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(CarAmber.copy(alpha = 0.16f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+          Text(
+            text = extraBadgeText,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarAmber
+          )
+        }
+      }
+
       if (isPreloaded) {
         Box(
           modifier = Modifier
@@ -1689,10 +1981,42 @@ private fun LibraryTrackRow(
         )
       }
 
+      if (onAddToPlaylist != null) {
+        IconButton(
+          onClick = onAddToPlaylist,
+          modifier = Modifier
+            .size(44.dp)
+            .testTag("library_add_playlist_btn_${track.id}")
+        ) {
+          Icon(
+            imageVector = Icons.Default.PlaylistAdd,
+            contentDescription = "加入歌单",
+            tint = CarTextSecondary,
+            modifier = Modifier.size(19.dp)
+          )
+        }
+      }
+
+      if (onRemoveFromPlaylist != null) {
+        IconButton(
+          onClick = onRemoveFromPlaylist,
+          modifier = Modifier
+            .size(44.dp)
+            .testTag("library_remove_playlist_btn_${track.id}")
+        ) {
+          Icon(
+            imageVector = Icons.Default.DeleteOutline,
+            contentDescription = "从歌单移除",
+            tint = CarTextMuted,
+            modifier = Modifier.size(18.dp)
+          )
+        }
+      }
+
       IconButton(
         onClick = onToggleFavorite,
         modifier = Modifier
-          .size(32.dp)
+          .size(44.dp)
           .testTag("library_fav_btn_${track.id}")
       ) {
         Icon(
@@ -1855,6 +2179,9 @@ private fun LibraryEmptyState(
           LibraryTab.ALBUMS -> Icons.Default.Album
           LibraryTab.ARTISTS -> Icons.Default.Person
           LibraryTab.FAVORITES -> Icons.Default.FavoriteBorder
+          LibraryTab.RECENT -> Icons.Default.History
+          LibraryTab.FOLDERS -> Icons.Default.Folder
+          LibraryTab.PLAYLISTS -> Icons.Default.QueueMusic
         },
         contentDescription = null,
         tint = CarTextMuted,
@@ -1864,6 +2191,9 @@ private fun LibraryEmptyState(
         text = when {
           isSearchEmpty -> "未找到匹配的${tab.label}"
           tab == LibraryTab.FAVORITES -> "还没有收藏的歌曲"
+          tab == LibraryTab.FOLDERS -> "暂无本地或U盘音频目录"
+          tab == LibraryTab.RECENT -> "暂无播放历史记录"
+          tab == LibraryTab.PLAYLISTS -> "暂无自定义歌单"
           selectedSource == MediaSource.WEBDAV -> "私有云暂无音频曲目"
           selectedSource == MediaSource.U_DISK -> "暂未检测到车载U盘音频"
           selectedSource == MediaSource.LOCAL -> "暂未发现本地音频曲目"
@@ -1877,6 +2207,7 @@ private fun LibraryEmptyState(
         text = when {
           isSearchEmpty -> "尝试更换专辑名、艺术家名或歌曲关键词"
           tab == LibraryTab.FAVORITES -> "在播放页面或全部歌曲中点击红心即可加入「我喜欢」"
+          tab == LibraryTab.FOLDERS -> "请插入车载 U 盘或点击下方按钮扫描本机音频目录"
           else -> "请扫描本地/车载U盘曲目，或前往私有云连接 WebDAV 同步无损曲库"
         },
         fontSize = 12.5.sp,

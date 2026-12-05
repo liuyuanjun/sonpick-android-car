@@ -22,6 +22,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.widget.CarMusicWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,13 +87,20 @@ object CarPlaybackSessionBridge {
     }
   }
 
+  internal fun hasActiveDelegate(): Boolean = delegate != null
+
   fun updatePlaybackState(context: Context?, state: PlaybackSessionState) {
     val previous = _latestState.value
     _latestState.value = state
 
+    val stateChangedForUi = shouldRebuildNotification(previous, state)
+    if (stateChangedForUi) {
+      CarMusicWidgetProvider.requestUpdate(context ?: activeService)
+    }
+
     val runningService = activeService
     if (runningService != null) {
-      runningService.applySessionState(state, forceNotificationUpdate = shouldRebuildNotification(previous, state))
+      runningService.applySessionState(state, forceNotificationUpdate = stateChangedForUi)
       return
     }
 

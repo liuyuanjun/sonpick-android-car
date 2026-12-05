@@ -156,7 +156,47 @@ class LocalMediaScanner(private val context: Context) {
       Log.w(TAG, "Error enumerating storage directories: ${e.message}")
     }
 
-    // Traverse candidate directories (bounded to prevent excessive I/O on startup)
+    // 2a. Discover CUE sheets in candidate directories first so whole-disc files are cleanly split
+    val cueConsumedAudioPaths = mutableSetOf<String>()
+    val cueItems = mutableListOf<MediaItem>()
+    var cueSheetsScanned = 0
+    for (dir in candidateDirs) {
+      if (!dir.exists() || !dir.isDirectory || !dir.canRead()) continue
+      if (cueSheetsScanned >= 80) break
+      try {
+        dir.walkTopDown()
+          .maxDepth(4)
+          .onEnter { subDir -> !subDir.name.startsWith(".") && subDir.name != "Android" }
+          .filter { it.isFile && it.name.endsWith(".cue", ignoreCase = true) }
+          .forEach { cueFile ->
+            if (cueSheetsScanned < 80 && scannedPaths.add(cueFile.absolutePath)) {
+              cueSheetsScanned++
+              val expanded = parseCueSheetFile(cueFile, cueConsumedAudioPaths)
+              if (expanded.isNotEmpty()) {
+                cueItems.addAll(expanded)
+              }
+            }
+          }
+      } catch (e: Throwable) {
+        Log.w(TAG, "CUE sheet walk failed on ${dir.absolutePath}: ${e.message}")
+      }
+    }
+
+    if (cueConsumedAudioPaths.isNotEmpty()) {
+      items.removeAll { existing ->
+        val url = existing.mediaUrl
+        if (url.isBlank() || url.startsWith("content://", ignoreCase = true)) {
+          false
+        } else {
+          cueConsumedAudioPaths.contains(url) ||
+            runCatching { cueConsumedAudioPaths.contains(File(url).canonicalPath) }.getOrDefault(false)
+        }
+      }
+      scannedPaths.addAll(cueConsumedAudioPaths)
+      items.addAll(cueItems)
+    }
+
+    // 2b. Traverse candidate directories (bounded to prevent excessive I/O on startup)
     var physicalFilesScanned = 0
     for (dir in candidateDirs) {
       if (!dir.exists() || !dir.isDirectory || !dir.canRead()) continue
@@ -169,7 +209,10 @@ class LocalMediaScanner(private val context: Context) {
           .forEach { file ->
             if (physicalFilesScanned < 300) {
               val path = file.absolutePath
-              if (scannedPaths.add(path)) {
+              val canonical = runCatching { file.canonicalPath }.getOrNull()
+              val alreadyConsumedByCue = cueConsumedAudioPaths.contains(path) ||
+                (canonical != null && cueConsumedAudioPaths.contains(canonical))
+              if (!alreadyConsumedByCue && scannedPaths.add(path)) {
                 physicalFilesScanned++
                 val parsedItem = parseMediaFile(file)
                 if (parsedItem != null) {
@@ -184,6 +227,76 @@ class LocalMediaScanner(private val context: Context) {
     }
 
     items.sortedBy { it.title }
+  }
+
+  internal fun parseCueSheetFile(
+    cueFile: File,
+    consumedAudioPaths: MutableSet<String>
+  ): List<MediaItem> {
+    val entries = CueSheetParser.parseFile(cueFile)
+    if (entries.isEmpty()) return emptyList()
+
+    val result = mutableListOf<MediaItem>()
+    val durationCacheSec = HashMap<String, Float>()
+    val coverCache = HashMap<String, String?>()
+
+    for (entry in entries) {
+      val audioFile = CueSheetParser.resolveAudioFile(cueFile, entry.referencedAudioFile) ?: continue
+      val audioPath = audioFile.absolutePath
+      consumedAudioPaths.add(audioPath)
+      runCatching { audioFile.canonicalPath }.getOrNull()?.let { consumedAudioPaths.add(it) }
+
+      val totalDurationSec = durationCacheSec.getOrPut(audioPath) {
+        extractWholeFileDurationSec(audioFile)
+      }
+      val trackDurationSec = when {
+        entry.endSec != null && entry.endSec > entry.startSec -> (entry.endSec - entry.startSec).toInt()
+        totalDurationSec > entry.startSec -> (totalDurationSec - entry.startSec).toInt()
+        else -> 210
+      }.coerceAtLeast(1)
+
+      val coverUrl = coverCache.getOrPut(audioPath) {
+        resolveSiblingCoverArtOnly(audioFile) ?: resolveSiblingCoverArtOnly(cueFile)
+      }
+      val ext = audioFile.extension.uppercase().ifBlank { "FLAC" }
+      val isUDisk = isUDiskPath(audioPath, audioFile)
+
+      result.add(
+        MediaItem(
+          id = "cue_${sha256Hex16("${cueFile.absolutePath}#${entry.trackNumber}")}",
+          title = entry.title,
+          artist = entry.performer.ifBlank { "未知艺术家" },
+          album = entry.album.ifBlank { cueFile.nameWithoutExtension },
+          durationSec = trackDurationSec,
+          source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
+          format = ext,
+          audioSpecs = "CUE 分轨 · 无损直解",
+          mediaUrl = audioPath,
+          coverUrl = coverUrl,
+          lyrics = emptyList(),
+          gradientStart = if (isUDisk) 0xFF422800 else 0xFF142C44,
+          gradientEnd = if (isUDisk) 0xFFB36B00 else 0xFF0288D1,
+          cueStartSec = entry.startSec,
+          cueEndSec = entry.endSec
+        )
+      )
+    }
+    return result
+  }
+
+  private fun extractWholeFileDurationSec(audioFile: File): Float {
+    val retriever = MediaMetadataRetriever()
+    return try {
+      retriever.setDataSource(audioFile.absolutePath)
+      val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+      if (ms > 0L) ms / 1000f else 0f
+    } catch (_: Throwable) {
+      0f
+    } finally {
+      try {
+        retriever.release()
+      } catch (_: Throwable) {}
+    }
   }
 
   @RequiresApi(Build.VERSION_CODES.N)
@@ -275,8 +388,20 @@ class LocalMediaScanner(private val context: Context) {
           if (!scannedPaths.add(dedupKey)) continue
 
           val file = if (path.isNotBlank()) File(path) else null
-          val title = c.getString(titleCol)?.ifBlank { null } ?: file?.nameWithoutExtension ?: "未知曲目"
-          val artist = c.getString(artistCol)?.ifBlank { null } ?: "本地歌手"
+          val rawTitle = c.getString(titleCol)?.trim()?.ifBlank { null }
+          val rawArtist = c.getString(artistCol)?.trim()?.ifBlank { null }
+          val parsedFromFilename = file?.nameWithoutExtension?.let { FilenameMetadataParser.parse(it) }
+          val title = when {
+            rawTitle == null -> parsedFromFilename?.title ?: file?.nameWithoutExtension ?: "未知曲目"
+            file != null && rawTitle.equals(file.nameWithoutExtension, ignoreCase = true) && parsedFromFilename != null ->
+              parsedFromFilename.title
+            else -> rawTitle
+          }
+          val artist = when {
+            !FilenameMetadataParser.isGenericArtist(rawArtist) -> rawArtist!!
+            !parsedFromFilename?.artist.isNullOrBlank() -> parsedFromFilename!!.artist!!
+            else -> "本地歌手"
+          }
           val album = c.getString(albumCol)?.ifBlank { null } ?: "车载音乐库"
           val albumId = if (albumIdCol >= 0) c.getLong(albumIdCol) else -1L
           val durationMs = c.getInt(durationCol)
@@ -391,12 +516,21 @@ class LocalMediaScanner(private val context: Context) {
    */
   internal fun parseMediaFile(file: File): MediaItem? {
     val retriever = MediaMetadataRetriever()
+    val parsedFromFilename = FilenameMetadataParser.parse(file.nameWithoutExtension)
     return try {
       retriever.setDataSource(file.absolutePath)
-      val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.ifBlank { null }
-        ?: file.nameWithoutExtension
-      val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.ifBlank { null }
-        ?: "车载音乐"
+      val rawTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.ifBlank { null }
+      val rawArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()?.ifBlank { null }
+      val title = when {
+        rawTitle == null -> parsedFromFilename.title
+        rawTitle.equals(file.nameWithoutExtension, ignoreCase = true) -> parsedFromFilename.title
+        else -> rawTitle
+      }
+      val artist = when {
+        !FilenameMetadataParser.isGenericArtist(rawArtist) -> rawArtist!!
+        !parsedFromFilename.artist.isNullOrBlank() -> parsedFromFilename.artist
+        else -> "车载音乐"
+      }
       val album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.ifBlank { null }
         ?: file.parentFile?.name ?: "车载U盘"
       val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 180000L
@@ -439,8 +573,8 @@ class LocalMediaScanner(private val context: Context) {
 
       MediaItem(
         id = trackId,
-        title = file.nameWithoutExtension,
-        artist = "车载曲目",
+        title = parsedFromFilename.title,
+        artist = parsedFromFilename.artist ?: "车载曲目",
         album = file.parentFile?.name ?: "车载存储",
         durationSec = 200,
         source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,

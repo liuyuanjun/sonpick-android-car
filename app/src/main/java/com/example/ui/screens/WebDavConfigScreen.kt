@@ -134,6 +134,7 @@ fun WebDavConfigScreen(
   onSetActiveConfig: (String) -> Unit,
   onBrowseRemoteFiles: () -> Unit = {},
   onClose: () -> Unit,
+  embeddedInStage: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   BackHandler(onBack = onClose)
@@ -191,7 +192,7 @@ fun WebDavConfigScreen(
     modifier = modifier
       .fillMaxSize()
       .background(CarBg)
-      .windowInsetsPadding(WindowInsets.safeDrawing)
+      .then(if (!embeddedInStage) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
       .testTag("webdav_config_screen")
   ) {
     val isWideScreen = maxWidth >= 680.dp

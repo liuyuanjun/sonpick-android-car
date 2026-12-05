@@ -20,11 +20,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -49,16 +48,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.model.MediaItem
 import com.example.model.PlaybackMode
 import com.example.model.STANDBY_EMPTY_MEDIA
@@ -75,11 +70,10 @@ import com.example.ui.theme.LocalCarTheme
 import java.util.Locale
 
 /**
- * Modern Frameless Automotive Playback Controls Bar.
+ * Modern Frameless Automotive Playback Controls Bar (Now-Playing Stage).
  *
- * Includes a persistent left-aligned Now-Playing mini cover + track title entry
- * that returns the driver straight to the Vinyl + Lyrics main stage from any
- * sub-screen (Music Library, Settings Center, or Playlist Drawer).
+ * Displays a left-aligned Hi-Fi audio format/bitrate readout badge (no duplicate title/cover),
+ * strictly centered primary transport buttons, and right-aligned volume + queue controls.
  */
 @Composable
 fun CarControlsBar(
@@ -95,6 +89,7 @@ fun CarControlsBar(
   isMuted: Boolean,
   isReverseMuted: Boolean,
   onOpenNowPlaying: () -> Unit = {},
+  onOpenAudioSpecs: () -> Unit = {},
   onPlayPauseToggle: () -> Unit,
   onPrevious: () -> Unit,
   onNext: () -> Unit,
@@ -227,19 +222,18 @@ fun CarControlsBar(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          // Left Group: Mini Now-Playing Cover + Track Info + Compact Playback Mode
+          // Left Group: Hi-Fi Audio Format/Bitrate Spec Readout + Playback Mode
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f)
           ) {
-            NowPlayingMiniEntry(
+            AudioQualitySpecPill(
               mediaItem = currentMedia,
-              isNowPlayingStageActive = isNowPlayingStageActive,
-              isLiteMode = isLiteMode,
               themePrimary = themePrimary,
-              onClick = onOpenNowPlaying,
-              modifier = Modifier.widthIn(min = 132.dp, max = 216.dp)
+              compact = availableWidth < 680.dp,
+              onClick = onOpenAudioSpecs,
+              modifier = Modifier.widthIn(min = 104.dp, max = 196.dp)
             )
 
             PlaybackModePill(
@@ -288,20 +282,21 @@ fun CarControlsBar(
           modifier = Modifier.fillMaxWidth(),
           verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-          NowPlayingMiniEntry(
-            mediaItem = currentMedia,
-            isNowPlayingStageActive = isNowPlayingStageActive,
-            isLiteMode = isLiteMode,
-            themePrimary = themePrimary,
-            onClick = onOpenNowPlaying,
-            modifier = Modifier.fillMaxWidth()
-          )
-
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
+            AudioQualitySpecPill(
+              mediaItem = currentMedia,
+              themePrimary = themePrimary,
+              compact = true,
+              onClick = onOpenAudioSpecs,
+              modifier = Modifier.weight(1f, fill = false)
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             TransportButtonsRow(
               isPlaying = isPlaying,
               themePrimary = themePrimary,
@@ -347,108 +342,94 @@ fun CarControlsBar(
 }
 
 @Composable
-private fun NowPlayingMiniEntry(
+private fun AudioQualitySpecPill(
   mediaItem: MediaItem,
-  isNowPlayingStageActive: Boolean,
-  isLiteMode: Boolean,
   themePrimary: Color,
+  compact: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val context = LocalContext.current
-  val coverModel = remember(mediaItem.coverUrl) { resolveCoilCoverModel(mediaItem.coverUrl) }
-  val borderColor = if (!isNowPlayingStageActive) {
-    themePrimary.copy(alpha = 0.55f)
-  } else {
-    CarBorder.copy(alpha = 0.65f)
+  val formatBadge = remember(
+    mediaItem.id,
+    mediaItem.format,
+    mediaItem.durationSec,
+    mediaItem.contentLength,
+    mediaItem.cachedFileSizeBytes
+  ) {
+    formatCompactAudioBadge(mediaItem)
   }
-  val containerBg = if (!isNowPlayingStageActive) {
-    themePrimary.copy(alpha = 0.14f)
-  } else {
-    CarSurfaceVariant.copy(alpha = 0.72f)
+  val isLossless = remember(mediaItem.format) {
+    isLosslessAudioFormat(mediaItem.format)
+  }
+  val isStandby = mediaItem.id.isBlank() || formatBadge == null
+  val accentColor = when {
+    isStandby -> CarTextSecondary
+    isLossless -> CarAmber
+    else -> themePrimary
+  }
+  val primaryLabel = formatBadge ?: "Hi-Fi 待机"
+  val secondarySpec = remember(mediaItem.id, mediaItem.audioSpecs, mediaItem.isCueTrack, primaryLabel) {
+    when {
+      isStandby -> "等待音源"
+      mediaItem.isCueTrack -> "CUE 无损分轨"
+      mediaItem.audioSpecs.isNotBlank() &&
+        !mediaItem.audioSpecs.equals(primaryLabel, ignoreCase = true) -> mediaItem.audioSpecs
+      isLossless -> "无损母带品质"
+      else -> "音频规格"
+    }
   }
 
   Row(
     modifier = modifier
       .defaultMinSize(minHeight = 48.dp)
       .clip(RoundedCornerShape(12.dp))
-      .background(containerBg)
-      .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+      .background(if (isStandby) CarSurfaceVariant.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.12f))
+      .border(
+        width = 1.dp,
+        color = if (isStandby) CarBorder.copy(alpha = 0.65f) else accentColor.copy(alpha = 0.42f),
+        shape = RoundedCornerShape(12.dp)
+      )
       .clickable(onClick = onClick)
-      .padding(horizontal = 7.dp, vertical = 5.dp)
-      .testTag("controls_now_playing_card"),
+      .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 6.dp)
+      .testTag("controls_audio_spec_badge"),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    // Mini Album Artwork Thumbnail
     Box(
       modifier = Modifier
-        .size(38.dp)
+        .size(if (compact) 26.dp else 30.dp)
         .clip(RoundedCornerShape(8.dp))
-        .background(
-          Brush.linearGradient(
-            colors = listOf(
-              Color(mediaItem.gradientStart),
-              Color(mediaItem.gradientEnd)
-            )
-          )
-        )
-        .border(0.8.dp, themePrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
+        .background(accentColor.copy(alpha = if (isStandby) 0.12f else 0.2f)),
       contentAlignment = Alignment.Center
     ) {
       Icon(
-        imageVector = Icons.Default.MusicNote,
-        contentDescription = null,
-        tint = themePrimary.copy(alpha = 0.85f),
-        modifier = Modifier.size(18.dp)
+        imageVector = Icons.Default.GraphicEq,
+        contentDescription = "音频规格与声学调音",
+        tint = accentColor,
+        modifier = Modifier.size(if (compact) 15.dp else 17.dp)
       )
-      if (coverModel != null) {
-        val imageRequest = remember(coverModel, isLiteMode) {
-          ImageRequest.Builder(context)
-            .data(coverModel)
-            .crossfade(!isLiteMode)
-            .size(128)
-            .build()
-        }
-        AsyncImage(
-          model = imageRequest,
-          contentDescription = "正在播放封面 ${mediaItem.title}",
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize()
-        )
-      }
     }
 
     Spacer(modifier = Modifier.width(8.dp))
 
-    Column(
-      modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.Center
-    ) {
+    Column(verticalArrangement = Arrangement.Center) {
       Text(
-        text = mediaItem.title,
-        fontSize = 12.sp,
+        text = primaryLabel,
+        fontSize = if (compact) 11.sp else 12.sp,
+        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        color = CarTextPrimary,
+        color = if (isStandby) CarTextSecondary else accentColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
       )
-      Text(
-        text = if (!isNowPlayingStageActive) "点击返回正在播放" else mediaItem.artist,
-        fontSize = 10.sp,
-        color = if (!isNowPlayingStageActive) themePrimary else CarTextMuted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    }
-
-    if (!isNowPlayingStageActive) {
-      Spacer(modifier = Modifier.width(2.dp))
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-        contentDescription = "返回正在播放",
-        tint = themePrimary,
-        modifier = Modifier.size(16.dp)
-      )
+      if (!compact) {
+        Text(
+          text = secondarySpec,
+          fontSize = 9.5.sp,
+          color = CarTextMuted,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
     }
   }
 }

@@ -155,21 +155,24 @@ object EqualizerPresetRepository {
   }
 
   private fun persistCustomPresets(presets: List<EqualizerPreset>) {
-    val array = JSONArray()
-    for (p in presets) {
-      val obj = JSONObject().apply {
-        put("id", p.id)
-        put("name", p.name)
-        put("description", p.description)
-        put("bassBoost", p.bassBoost.toDouble())
-        put("vocalClarity", p.vocalClarity.toDouble())
-        put("surroundStage", p.surroundStage.toDouble())
-        val bandsArray = JSONArray()
-        p.bands.forEach { bandsArray.put(it.toDouble()) }
-        put("bands", bandsArray)
+    val targetPrefs = prefs ?: return
+    try {
+      val array = JSONArray()
+      for (p in presets) {
+        val obj = JSONObject().apply {
+          put("id", p.id)
+          put("name", p.name)
+          put("description", p.description)
+          put("bassBoost", p.bassBoost.toDouble())
+          put("vocalClarity", p.vocalClarity.toDouble())
+          put("surroundStage", p.surroundStage.toDouble())
+          val bandsArray = JSONArray()
+          p.bands.forEach { bandsArray.put(it.toDouble()) }
+          put("bands", bandsArray)
+        }
+        array.put(obj)
       }
-      array.put(obj)
-    }
-    prefs?.edit()?.putString(KEY_CUSTOM_PRESETS, array.toString())?.apply()
+      targetPrefs.edit().putString(KEY_CUSTOM_PRESETS, array.toString()).apply()
+    } catch (_: Throwable) {}
   }
 }

@@ -8,14 +8,21 @@ enum class LibraryTab(val label: String) {
   SONGS("全部歌曲"),
   ALBUMS("专辑"),
   ARTISTS("艺术家"),
-  FAVORITES("我喜欢")
+  FAVORITES("我喜欢"),
+  RECENT("常听/历史"),
+  FOLDERS("文件夹"),
+  PLAYLISTS("歌单")
 }
 
 enum class LibraryQueueType(val prefix: String) {
   ALL_SONGS("全部歌曲"),
   ALBUM("专辑"),
   ARTIST("艺术家"),
-  FAVORITES("我喜欢")
+  FAVORITES("我喜欢"),
+  RECENT("最近播放"),
+  MOST_PLAYED("常听热曲"),
+  FOLDER("文件夹"),
+  CUSTOM_PLAYLIST("自定义歌单")
 }
 
 data class IndexedSong(
@@ -66,6 +73,44 @@ data class PlaybackQueueContext(
   val groupType: LibraryQueueType,
   val groupId: String,
   val tracks: List<MediaItem>
+)
+
+data class FolderGroup(
+  val id: String,
+  val name: String,
+  val path: String,
+  val isUsb: Boolean,
+  val coverUrl: String?,
+  val gradientStart: Long,
+  val gradientEnd: Long,
+  val tracks: List<MediaItem>,
+  val highlightFormat: String,
+  val indexLetter: Char = '#',
+  val sortKey: String = ""
+) {
+  val trackCount: Int
+    get() = tracks.size
+}
+
+data class CustomPlaylistModel(
+  val id: String,
+  val name: String,
+  val createdAt: Long,
+  val trackIds: List<String>
+)
+
+data class HistoryTrackItem(
+  val track: MediaItem,
+  val playCount: Int,
+  val lastPlayedAt: Long
+)
+
+data class BatchDownloadProgress(
+  val label: String,
+  val completedCount: Int,
+  val totalCount: Int,
+  val currentTrackTitle: String,
+  val isActive: Boolean
 )
 
 /**
@@ -293,45 +338,6 @@ object LibraryGroupingEngine {
       )
   }
 
-  fun buildSongList(
-    items: List<MediaItem>,
-    query: String = "",
-    favoriteIds: Set<String>? = null
-  ): List<IndexedSong> {
-    val audioItems = items.filter { item ->
-      item.id.isNotBlank() &&
-        !item.isVideo &&
-        (favoriteIds == null || favoriteIds.contains(item.id))
-    }
-    if (audioItems.isEmpty()) return emptyList()
-
-    val normalizedQuery = query.trim()
-    val filtered = if (normalizedQuery.isEmpty()) {
-      audioItems
-    } else {
-      audioItems.filter { item ->
-        item.title.contains(normalizedQuery, ignoreCase = true) ||
-          item.artist.contains(normalizedQuery, ignoreCase = true) ||
-          item.album.contains(normalizedQuery, ignoreCase = true)
-      }
-    }
-
-    return filtered
-      .map { item ->
-        IndexedSong(
-          item = item,
-          indexLetter = ChinesePinyinIndex.extractInitial(item.title),
-          sortKey = ChinesePinyinIndex.buildSortKey(item.title)
-        )
-      }
-      .sortedWith(
-        Comparator { a, b ->
-          val cmp = ChinesePinyinIndex.compareLibraryNames(a.item.title, b.item.title)
-          if (cmp != 0) cmp else a.item.id.compareTo(b.item.id)
-        }
-      )
-  }
-
   fun groupByAlbums(
     items: List<MediaItem>,
     query: String = ""
@@ -486,6 +492,102 @@ object LibraryGroupingEngine {
       compareBy<ArtistGroup> { it.name == UNKNOWN_ARTIST }
         .thenComparator { a, b -> ChinesePinyinIndex.compareLibraryNames(a.name, b.name) }
     )
+  }
+
+  /**
+   * Groups local & USB/TF audio tracks by their parent directory path.
+   * Excludes WebDAV cloud items (which already have a dedicated cloud directory browser) and videos.
+   */
+  fun groupByLocalFolders(
+    items: List<MediaItem>,
+    query: String = ""
+  ): List<FolderGroup> {
+    val localAudioItems = items.filter {
+      it.id.isNotBlank() &&
+        !it.isVideo &&
+        (it.source == MediaSource.LOCAL || it.source == MediaSource.U_DISK)
+    }
+    if (localAudioItems.isEmpty()) return emptyList()
+
+    val grouped = LinkedHashMap<String, MutableList<MediaItem>>()
+    val canonicalPaths = HashMap<String, String>()
+    val displayNames = HashMap<String, String>()
+
+    for (item in localAudioItems) {
+      val (path, name) = resolveLocalFolderPathAndName(item)
+      val key = path.lowercase(Locale.ROOT)
+      grouped.getOrPut(key) { mutableListOf() }.add(item)
+      if (!canonicalPaths.containsKey(key)) {
+        canonicalPaths[key] = path
+        displayNames[key] = name
+      }
+    }
+
+    val normalizedQuery = query.trim()
+    val folderGroups = grouped.entries.map { (key, rawTracks) ->
+      val sortedTracks = rawTracks.sortedWith(trackNaturalComparator)
+      val folderPath = canonicalPaths[key] ?: "/"
+      val folderName = displayNames[key] ?: "本机媒体库"
+      val isUsb = sortedTracks.any { it.source == MediaSource.U_DISK }
+      val leadTrack = sortedTracks.first()
+      val bestCover = pickBestCover(sortedTracks)
+      val highlightFormat = pickHighlightFormat(sortedTracks)
+
+      FolderGroup(
+        id = "folder:$key",
+        name = folderName,
+        path = folderPath,
+        isUsb = isUsb,
+        coverUrl = bestCover,
+        gradientStart = leadTrack.gradientStart,
+        gradientEnd = leadTrack.gradientEnd,
+        tracks = sortedTracks,
+        highlightFormat = highlightFormat,
+        indexLetter = ChinesePinyinIndex.extractInitial(folderName),
+        sortKey = ChinesePinyinIndex.buildSortKey(folderName)
+      )
+    }
+
+    val filtered = if (normalizedQuery.isEmpty()) {
+      folderGroups
+    } else {
+      folderGroups.filter { folder ->
+        folder.name.contains(normalizedQuery, ignoreCase = true) ||
+          folder.path.contains(normalizedQuery, ignoreCase = true) ||
+          folder.tracks.any { track ->
+            track.title.contains(normalizedQuery, ignoreCase = true) ||
+              track.artist.contains(normalizedQuery, ignoreCase = true)
+          }
+      }
+    }
+
+    return filtered.sortedWith(
+      compareByDescending<FolderGroup> { it.isUsb }
+        .thenComparator { a, b -> ChinesePinyinIndex.compareLibraryNames(a.name, b.name) }
+        .thenBy { it.path }
+    )
+  }
+
+  private fun resolveLocalFolderPathAndName(item: MediaItem): Pair<String, String> {
+    val raw = item.mediaUrl.trim()
+    if (raw.isEmpty() || raw.startsWith("content://", ignoreCase = true)) {
+      return "content://media" to "本机媒体库"
+    }
+    val cleaned = raw
+      .removePrefix("file://")
+      .replace('\\', '/')
+      .substringBefore('?')
+      .substringBefore('#')
+    val lastSlash = cleaned.lastIndexOf('/')
+    if (lastSlash <= 0) {
+      val rootName = if (item.source == MediaSource.U_DISK) "车载U盘根目录" else "本地根目录"
+      return "/" to rootName
+    }
+    val parentPath = cleaned.substring(0, lastSlash)
+    val folderName = parentPath.substringAfterLast('/').ifBlank {
+      if (item.source == MediaSource.U_DISK) "车载U盘根目录" else "本地根目录"
+    }
+    return parentPath to folderName
   }
 
   private fun pickBestCover(tracks: List<MediaItem>): String? {

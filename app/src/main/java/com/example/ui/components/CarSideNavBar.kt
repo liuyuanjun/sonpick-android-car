@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,17 +15,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
@@ -35,9 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -45,8 +58,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.model.MediaItem
+import com.example.model.STANDBY_EMPTY_MEDIA
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
+import com.example.ui.theme.CarBorder
 import com.example.ui.theme.CarRed
 import com.example.ui.theme.CarSurface
 import com.example.ui.theme.CarSurfaceVariant
@@ -81,6 +99,9 @@ fun CarSideNavBar(
   isReverseMuted: Boolean,
   isSleepTimerActive: Boolean = false,
   sleepTimerMinutes: Int = 0,
+  currentMedia: MediaItem = STANDBY_EMPTY_MEDIA,
+  isPlaying: Boolean = false,
+  isLiteMode: Boolean = false,
   onReturnToNowPlaying: () -> Unit,
   onToggleMusicLibrary: () -> Unit,
   onOpenWebDav: () -> Unit,
@@ -184,10 +205,10 @@ fun CarSideNavBar(
     Column(
       modifier = Modifier
         .weight(1f, fill = false)
-        .padding(vertical = 8.dp)
+        .padding(vertical = 6.dp)
         .verticalScroll(rememberScrollState()),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp)
+      verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
       // 1. Music Library (Albums, Artists, Favorites)
       NavRailItem(
@@ -245,8 +266,144 @@ fun CarSideNavBar(
       )
     }
 
-    // Subtle bottom spacer to keep the 4-item dock optically centered
-    Spacer(modifier = Modifier.height(6.dp))
+    // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb (one-tap return from any sub-screen)
+    NavRailNowPlayingOrb(
+      currentMedia = currentMedia,
+      isPlaying = isPlaying,
+      isNowPlayingActive = isNowPlayingActive,
+      isLiteMode = isLiteMode,
+      activeColor = themePrimary,
+      onClick = onReturnToNowPlaying
+    )
+  }
+}
+
+@Composable
+private fun NavRailNowPlayingOrb(
+  currentMedia: MediaItem,
+  isPlaying: Boolean,
+  isNowPlayingActive: Boolean,
+  isLiteMode: Boolean,
+  activeColor: Color,
+  onClick: () -> Unit
+) {
+  val context = LocalContext.current
+  val coverModel = remember(currentMedia.coverUrl) { resolveCoilCoverModel(currentMedia.coverUrl) }
+  val shouldSpin = isPlaying && !isLiteMode && currentMedia.id.isNotBlank()
+
+  val spinAngle = if (shouldSpin) {
+    val infiniteTransition = rememberInfiniteTransition(label = "nav_orb_spin")
+    val angle by infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 360f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 12000, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart
+      ),
+      label = "nav_orb_angle"
+    )
+    angle
+  } else {
+    0f
+  }
+
+  val ringColor by animateColorAsState(
+    targetValue = when {
+      !isNowPlayingActive && isPlaying -> activeColor
+      !isNowPlayingActive -> activeColor.copy(alpha = 0.65f)
+      isPlaying -> activeColor.copy(alpha = 0.55f)
+      else -> CarBorder
+    },
+    animationSpec = tween(durationMillis = 220),
+    label = "nav_orb_ring"
+  )
+
+  val orbDescription = if (currentMedia.id.isNotBlank()) {
+    "正在播放 ${currentMedia.title}，点击返回播放界面"
+  } else {
+    "返回播放界面"
+  }
+
+  Box(
+    modifier = Modifier
+      .size(54.dp)
+      .clip(CircleShape)
+      .clickable(onClick = onClick)
+      .testTag("nav_now_playing_orb"),
+    contentAlignment = Alignment.Center
+  ) {
+    // Rotating outer vinyl disc cover orb
+    Box(
+      modifier = Modifier
+        .size(48.dp)
+        .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
+        .clip(CircleShape)
+        .background(
+          Brush.linearGradient(
+            colors = listOf(
+              Color(currentMedia.gradientStart),
+              Color(currentMedia.gradientEnd)
+            )
+          )
+        )
+        .border(
+          width = if (!isNowPlayingActive) 2.dp else 1.4.dp,
+          color = ringColor,
+          shape = CircleShape
+        ),
+      contentAlignment = Alignment.Center
+    ) {
+      Icon(
+        imageVector = Icons.Default.MusicNote,
+        contentDescription = orbDescription,
+        tint = activeColor.copy(alpha = 0.85f),
+        modifier = Modifier.size(18.dp)
+      )
+
+      if (coverModel != null) {
+        val request = remember(coverModel, isLiteMode) {
+          ImageRequest.Builder(context)
+            .data(coverModel)
+            .crossfade(!isLiteMode)
+            .size(128)
+            .build()
+        }
+        AsyncImage(
+          model = request,
+          contentDescription = orbDescription,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      }
+
+      // Vinyl center spindle dot
+      Box(
+        modifier = Modifier
+          .size(10.dp)
+          .clip(CircleShape)
+          .background(CarBg.copy(alpha = 0.92f))
+          .border(1.dp, ringColor.copy(alpha = 0.8f), CircleShape)
+      )
+    }
+
+    // Bottom-right micro playback state badge (highlights return-to-player affordance on sub-screens)
+    Box(
+      modifier = Modifier
+        .align(Alignment.BottomEnd)
+        .padding(end = 2.dp, bottom = 2.dp)
+        .size(17.dp)
+        .clip(CircleShape)
+        .background(if (isPlaying) activeColor else CarSurfaceVariant)
+        .border(1.2.dp, CarBg, CircleShape),
+      contentAlignment = Alignment.Center
+    ) {
+      Icon(
+        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+        contentDescription = null,
+        tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary else CarTextSecondary,
+        modifier = Modifier.size(10.dp)
+      )
+    }
   }
 }
 
@@ -296,7 +453,7 @@ private fun NavRailItem(
 
   Box(
     modifier = Modifier
-      .size(width = 62.dp, height = 58.dp)
+      .size(width = 62.dp, height = 54.dp)
       .clip(pillShape)
       .background(
         Brush.verticalGradient(

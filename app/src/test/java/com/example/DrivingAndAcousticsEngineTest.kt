@@ -1,9 +1,19 @@
 package com.example
 
+import com.example.data.CarAppBackupPayload
+import com.example.data.CarBackupManager
+import com.example.data.CustomPlaylistBackup
 import com.example.engine.GalaSensitivity
 import com.example.engine.ReplayGainParser
 import com.example.engine.SpeedVolumeCompensator
+import com.example.model.EqualizerPreset
+import com.example.model.LibraryGroupingEngine
+import com.example.model.LyricFontSize
+import com.example.model.MediaItem
+import com.example.model.MediaSource
+import com.example.model.WebDavConfig
 import com.example.scanner.CueSheetParser
+import com.example.scanner.FilenameMetadataParser
 import com.example.viewmodel.CarPlayerViewModel
 import com.example.viewmodel.CarThemeController
 import java.io.ByteArrayOutputStream
@@ -225,8 +235,246 @@ class DrivingAndAcousticsEngineTest {
     assertEquals(0.75f, vm.activeEqualizer.value.bassBoost, 0.001f)
 
     vm.resetCustomEqualizer()
-    assertEquals("original", vm.activeEqualizer.value.id)
+    assertEquals("audiophile_flat", vm.activeEqualizer.value.id)
     assertTrue(vm.activeEqualizer.value.bands.all { it == 0f })
+  }
+
+  @Test
+  fun filenameMetadataParserExtractsArtistAndTitleFromMessyUsbFilenames() {
+    val parsed1 = FilenameMetadataParser.parse("01. 周杰伦 - 晴天 [FLAC 24bit].flac")
+    assertEquals("周杰伦", parsed1.artist)
+    assertEquals("晴天", parsed1.title)
+
+    val parsed2 = FilenameMetadataParser.parse("【Hi-Res】邓紫棋_光年之外 (母带).wav")
+    assertEquals("邓紫棋", parsed2.artist)
+    assertEquals("光年之外", parsed2.title)
+
+    val parsed3 = FilenameMetadataParser.parse("03 陈奕迅-富士山下.ape")
+    assertEquals("陈奕迅", parsed3.artist)
+    assertEquals("富士山下", parsed3.title)
+
+    val parsedSingle = FilenameMetadataParser.parse("09_渡口.flac")
+    assertNull(parsedSingle.artist)
+    assertEquals("渡口", parsedSingle.title)
+
+    assertTrue(FilenameMetadataParser.isGenericArtist("<unknown>"))
+    assertTrue(FilenameMetadataParser.isGenericArtist("未知艺术家"))
+    assertTrue(FilenameMetadataParser.isGenericArtist("本地音乐"))
+    assertFalse(FilenameMetadataParser.isGenericArtist("周杰伦"))
+  }
+
+  @Test
+  fun libraryGroupingEngineGroupsLocalAndUsbFoldersAndExcludesWebDav() {
+    val tracks = listOf(
+      MediaItem(
+        id = "u1",
+        title = "晴天",
+        artist = "周杰伦",
+        album = "叶惠美",
+        durationSec = 269,
+        format = "FLAC",
+        audioSpecs = "24bit/96kHz",
+        source = MediaSource.U_DISK,
+        mediaUrl = "/storage/usbotg/华语无损/01_晴天.flac",
+        gradientStart = 0xFF1E293BL,
+        gradientEnd = 0xFF0F172AL
+      ),
+      MediaItem(
+        id = "u2",
+        title = "东风破",
+        artist = "周杰伦",
+        album = "叶惠美",
+        durationSec = 315,
+        format = "FLAC",
+        audioSpecs = "24bit/96kHz",
+        source = MediaSource.U_DISK,
+        mediaUrl = "/storage/usbotg/华语无损/02_东风破.flac",
+        gradientStart = 0xFF1E293BL,
+        gradientEnd = 0xFF0F172AL
+      ),
+      MediaItem(
+        id = "l1",
+        title = "渡口",
+        artist = "蔡琴",
+        album = "民歌蔡琴",
+        durationSec = 210,
+        format = "WAV",
+        audioSpecs = "16bit/44.1kHz",
+        source = MediaSource.LOCAL,
+        mediaUrl = "/storage/emulated/0/Music/试音碟/渡口.wav",
+        gradientStart = 0xFF1E293BL,
+        gradientEnd = 0xFF0F172AL
+      ),
+      MediaItem(
+        id = "c1",
+        title = "云端曲目",
+        artist = "NAS",
+        album = "云盘",
+        durationSec = 200,
+        format = "FLAC",
+        audioSpecs = "16bit/44.1kHz",
+        source = MediaSource.WEBDAV,
+        mediaUrl = "https://nas.local/music/c1.flac",
+        gradientStart = 0xFF1E293BL,
+        gradientEnd = 0xFF0F172AL
+      )
+    )
+
+    val folders = LibraryGroupingEngine.groupByLocalFolders(tracks)
+    assertEquals(2, folders.size)
+    val usbFolder = folders.find { it.name == "华语无损" }
+    assertNotNull(usbFolder)
+    assertEquals(2, usbFolder!!.trackCount)
+    assertTrue(usbFolder.isUsb)
+
+    val filtered = LibraryGroupingEngine.groupByLocalFolders(tracks, query = "试音")
+    assertEquals(1, filtered.size)
+    assertEquals("试音碟", filtered[0].name)
+  }
+
+  @Test
+  fun viewModelCustomPlaylistsAndLyricFontSizeWorkCleanly() {
+    val vm = CarPlayerViewModel()
+
+    // Lyric font size cycles SMALL -> MEDIUM -> LARGE -> SMALL
+    vm.setLyricFontSize(LyricFontSize.SMALL)
+    assertEquals(LyricFontSize.SMALL, vm.lyricFontSize.value)
+    vm.cycleLyricFontSize()
+    assertEquals(LyricFontSize.MEDIUM, vm.lyricFontSize.value)
+    vm.cycleLyricFontSize()
+    assertEquals(LyricFontSize.LARGE, vm.lyricFontSize.value)
+    vm.cycleLyricFontSize()
+    assertEquals(LyricFontSize.SMALL, vm.lyricFontSize.value)
+
+    // Custom playlists CRUD
+    val plId = vm.createCustomPlaylist("高速提神")
+    assertNotNull(plId)
+    assertTrue(vm.customPlaylists.value.any { it.id == plId && it.name == "高速提神" })
+
+    vm.addTrackToCustomPlaylist(plId!!, "track_a")
+    vm.addTrackToCustomPlaylist(plId, "track_b")
+    vm.addTrackToCustomPlaylist(plId, "track_a") // deduplicated
+    val created = vm.customPlaylists.value.first { it.id == plId }
+    assertEquals(listOf("track_a", "track_b"), created.trackIds)
+
+    vm.removeTrackFromCustomPlaylist(plId, "track_a")
+    assertEquals(listOf("track_b"), vm.customPlaylists.value.first { it.id == plId }.trackIds)
+
+    vm.deleteCustomPlaylist(plId)
+    assertTrue(vm.customPlaylists.value.none { it.id == plId })
+  }
+
+  @Test
+  fun backupManagerRoundTripsConfigAndPlaylistsWhenOrgJsonAvailable() {
+    val payload = CarAppBackupPayload(
+      webDavConfigs = listOf(
+        WebDavConfig(
+          id = "wd_1",
+          name = "家用NAS",
+          url = "https://nas.example.com/dav",
+          username = "driver",
+          password = "secret",
+          isDefault = true
+        )
+      ),
+      favoriteTrackIds = listOf("fav_1", "fav_2"),
+      customPlaylists = listOf(
+        CustomPlaylistBackup(
+          id = "pl_1",
+          name = "深夜独驾",
+          createdAt = 1700000000000L,
+          trackIds = listOf("fav_1", "t_9")
+        )
+      ),
+      selectedEqPresetId = "custom",
+      customEqPresets = listOf(
+        EqualizerPreset(
+          id = "custom",
+          name = "自定义调音",
+          description = "座舱微调",
+          bassBoost = 0.45f,
+          vocalClarity = 0.6f,
+          surroundStage = 0.5f,
+          bands = listOf(3.0f, 1.5f, 0f, 2.0f, 4.0f)
+        )
+      ),
+      themePresetId = "cyber_blue",
+      isAutoCoverThemeEnabled = true,
+      isAutoNightModeEnabled = true,
+      isStealthNightMode = false,
+      isLitePerformanceMode = false,
+      isAutoResumeOnStartEnabled = false,
+      isKeepScreenOnEnabled = true,
+      isAudioFadeEnabled = true,
+      isReplayGainEnabled = true,
+      stereoBalance = -0.2f,
+      galaSensitivityName = GalaSensitivity.STANDARD.name,
+      lyricFontSizeName = LyricFontSize.LARGE.name,
+      isAutoHideControlsBarEnabled = true
+    )
+
+    val json = try {
+      CarBackupManager.encodeToJson(payload)
+    } catch (_: RuntimeException) {
+      // Pure JVM stubbed org.json in android.jar without Robolectric
+      return
+    }
+    if (json.isBlank()) return
+
+    val decoded = CarBackupManager.decodeFromJson(json).getOrThrow()
+    assertEquals(1, decoded.webDavConfigs.size)
+    assertEquals("家用NAS", decoded.webDavConfigs[0].name)
+    assertEquals(listOf("fav_1", "fav_2"), decoded.favoriteTrackIds)
+    assertEquals(1, decoded.customPlaylists.size)
+    assertEquals("深夜独驾", decoded.customPlaylists[0].name)
+    assertEquals(listOf("fav_1", "t_9"), decoded.customPlaylists[0].trackIds)
+    assertEquals("custom", decoded.selectedEqPresetId)
+    assertEquals(3.0f, decoded.customEqPresets[0].bands[0], 0.01f)
+    assertEquals(false, decoded.isAutoResumeOnStartEnabled)
+    assertEquals(-0.2f, decoded.stereoBalance, 0.01f)
+    assertEquals(GalaSensitivity.STANDARD.name, decoded.galaSensitivityName)
+    assertEquals(LyricFontSize.LARGE.name, decoded.lyricFontSizeName)
+    assertTrue(decoded.isAutoHideControlsBarEnabled)
+  }
+
+  @Test
+  fun autoHideControlsBarToggleAndUnifiedSubScreenNavigationAreMutuallyExclusive() {
+    val vm = CarPlayerViewModel()
+
+    // Auto-hide controls bar defaults to OFF and toggles cleanly
+    assertFalse(vm.isAutoHideControlsBarEnabled.value)
+    vm.toggleAutoHideControlsBar()
+    assertTrue(vm.isAutoHideControlsBarEnabled.value)
+    vm.toggleAutoHideControlsBar(false)
+    assertFalse(vm.isAutoHideControlsBarEnabled.value)
+
+    // Opening Music Library, then Private Cloud, then Settings, then WebDAV Config are mutually exclusive
+    vm.toggleMusicLibrary(true)
+    assertTrue(vm.showMusicLibrary.value)
+    assertFalse(vm.showWebDavSheet.value)
+    assertFalse(vm.showSettingsCenter.value)
+
+    vm.toggleWebDavSheet(true)
+    assertTrue(vm.showWebDavSheet.value)
+    assertFalse(vm.showMusicLibrary.value)
+    assertFalse(vm.showSettingsCenter.value)
+
+    vm.toggleSettingsCenter(true)
+    assertTrue(vm.showSettingsCenter.value)
+    assertFalse(vm.showWebDavSheet.value)
+    assertFalse(vm.showMusicLibrary.value)
+
+    vm.toggleWebDavConfigScreen(true)
+    assertTrue(vm.showWebDavConfigScreen.value)
+    assertFalse(vm.showSettingsCenter.value)
+    assertFalse(vm.showWebDavSheet.value)
+
+    // Returning to Now Playing closes every sub-screen cleanly
+    vm.returnToNowPlaying()
+    assertFalse(vm.showMusicLibrary.value)
+    assertFalse(vm.showWebDavSheet.value)
+    assertFalse(vm.showSettingsCenter.value)
+    assertFalse(vm.showWebDavConfigScreen.value)
   }
 
   private fun ByteArrayOutputStream.writeLe32(value: Int) {

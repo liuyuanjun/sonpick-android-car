@@ -14,7 +14,6 @@ import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.ChinesePinyinIndex
-import com.example.model.ChinesePinyinIndex
 import com.example.model.MediaItem
 import com.example.model.MediaSource
 import kotlinx.coroutines.flow.Flow
@@ -270,10 +269,40 @@ interface FavoriteTrackDao {
 }
 
 /**
+ * 自定义歌单实体（如“高速提神”“带娃儿歌”）。
+ */
+@Entity(tableName = "custom_playlists")
+data class CustomPlaylistEntity(
+  @androidx.room.PrimaryKey val id: String,
+  val name: String,
+  val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * 自定义歌单与曲目的关联实体。
+ */
+@Entity(
+  tableName = "custom_playlist_tracks",
+  primaryKeys = ["playlistId", "trackId"],
+  indices = [Index(value = ["playlistId"])]
+)
+data class CustomPlaylistTrackEntity(
+  val playlistId: String,
+  val trackId: String,
+  val addedAt: Long = System.currentTimeMillis()
+)
+
+/**
  * 播放历史记录数据访问对象。
  */
 @Dao
 interface PlayHistoryDao {
+  @Query("SELECT * FROM play_history ORDER BY lastPlayedAt DESC LIMIT :limit")
+  fun observeRecentHistory(limit: Int = 60): Flow<List<PlayHistoryEntity>>
+
+  @Query("SELECT * FROM play_history ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit")
+  fun observeMostPlayed(limit: Int = 60): Flow<List<PlayHistoryEntity>>
+
   @Query("SELECT * FROM play_history ORDER BY lastPlayedAt DESC LIMIT :limit")
   suspend fun getRecentHistory(limit: Int = 50): List<PlayHistoryEntity>
 
@@ -290,19 +319,64 @@ interface PlayHistoryDao {
   suspend fun clearAll()
 }
 
+/**
+ * 自定义歌单数据访问对象。
+ */
+@Dao
+interface CustomPlaylistDao {
+  @Query("SELECT * FROM custom_playlists ORDER BY createdAt DESC")
+  fun observeAllPlaylists(): Flow<List<CustomPlaylistEntity>>
+
+  @Query("SELECT * FROM custom_playlist_tracks ORDER BY addedAt ASC")
+  fun observeAllPlaylistTracks(): Flow<List<CustomPlaylistTrackEntity>>
+
+  @Query("SELECT * FROM custom_playlists ORDER BY createdAt DESC")
+  suspend fun getAllPlaylists(): List<CustomPlaylistEntity>
+
+  @Query("SELECT * FROM custom_playlist_tracks ORDER BY addedAt ASC")
+  suspend fun getAllPlaylistTracks(): List<CustomPlaylistTrackEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertPlaylist(entity: CustomPlaylistEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun addTrack(entity: CustomPlaylistTrackEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun addTracks(entities: List<CustomPlaylistTrackEntity>)
+
+  @Query("DELETE FROM custom_playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
+  suspend fun removeTrack(playlistId: String, trackId: String)
+
+  @Query("DELETE FROM custom_playlist_tracks WHERE playlistId = :playlistId")
+  suspend fun deleteTracksForPlaylist(playlistId: String)
+
+  @Query("DELETE FROM custom_playlists WHERE id = :playlistId")
+  suspend fun deletePlaylistById(playlistId: String)
+
+  @Transaction
+  suspend fun deletePlaylistWithTracks(playlistId: String) {
+    deleteTracksForPlaylist(playlistId)
+    deletePlaylistById(playlistId)
+  }
+}
+
 @Database(
   entities = [
     CloudTrackEntity::class,
     FavoriteTrackEntity::class,
-    PlayHistoryEntity::class
+    PlayHistoryEntity::class,
+    CustomPlaylistEntity::class,
+    CustomPlaylistTrackEntity::class
   ],
-  version = 6,
+  version = 7,
   exportSchema = false
 )
 abstract class CarMusicDatabase : RoomDatabase() {
   abstract fun cloudTrackDao(): CloudTrackDao
   abstract fun favoriteTrackDao(): FavoriteTrackDao
   abstract fun playHistoryDao(): PlayHistoryDao
+  abstract fun customPlaylistDao(): CustomPlaylistDao
 
   companion object {
     private const val DB_NAME = "sonpick_car_music.db"
@@ -322,6 +396,20 @@ abstract class CarMusicDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          "CREATE TABLE IF NOT EXISTS `custom_playlists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL(
+          "CREATE TABLE IF NOT EXISTS `custom_playlist_tracks` (`playlistId` TEXT NOT NULL, `trackId` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `trackId`))"
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_custom_playlist_tracks_playlistId` ON `custom_playlist_tracks` (`playlistId`)"
+        )
+      }
+    }
+
     @Volatile
     private var instance: CarMusicDatabase? = null
 
@@ -332,7 +420,7 @@ abstract class CarMusicDatabase : RoomDatabase() {
           CarMusicDatabase::class.java,
           DB_NAME
         )
-          .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
           .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
           .fallbackToDestructiveMigrationOnDowngrade(true)
           .build()

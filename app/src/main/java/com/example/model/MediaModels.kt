@@ -12,6 +12,24 @@ enum class PlaybackMode(val label: String) {
   SHUFFLE("随机播放")
 }
 
+enum class LyricFontSize(
+  val label: String,
+  val activeSp: Float,
+  val inactiveSp: Float,
+  val translationActiveSp: Float,
+  val translationInactiveSp: Float
+) {
+  SMALL("小", 17f, 13f, 11.5f, 10f),
+  MEDIUM("中", 20f, 14.5f, 13f, 11f),
+  LARGE("大", 24f, 16.5f, 14.5f, 12f);
+
+  fun next(): LyricFontSize = when (this) {
+    SMALL -> MEDIUM
+    MEDIUM -> LARGE
+    LARGE -> SMALL
+  }
+}
+
 data class LyricLine(
   val timeSec: Float,
   val text: String,

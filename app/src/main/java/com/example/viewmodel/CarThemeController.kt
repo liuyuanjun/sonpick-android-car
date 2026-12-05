@@ -110,7 +110,7 @@ internal class CarThemeController(
       coverThemeJob?.cancel()
       activeCoverPalette = null
       _isCoverThemeApplied.value = false
-      _currentTheme.value = manualBaseTheme
+      refreshDisplayedTheme()
     }
   }
 
@@ -250,6 +250,40 @@ internal class CarThemeController(
     } catch (_: Throwable) {}
   }
 
+  fun getManualBasePresetId(): String = manualBaseTheme.id
+
+  fun isManualStealthNightMode(): Boolean = manualBaseTheme.isStealthNightMode
+
+  fun applyBackupThemePreferences(
+    presetId: String?,
+    isStealth: Boolean,
+    isAutoCover: Boolean,
+    isAutoNight: Boolean,
+    isLite: Boolean?
+  ) {
+    coverThemeJob?.cancel()
+    activeCoverPalette = null
+    _isCoverThemeApplied.value = false
+    val base = CarThemePresets.presets.find { it.id == presetId } ?: CarThemePresets.defaultPreset
+    manualBaseTheme = if (isStealth) applyStealthSurfaces(base) else base
+    _isAutoCoverThemeEnabled.value = isAutoCover
+    _isAutoNightModeEnabled.value = isAutoNight
+    if (isLite != null) {
+      toggleLitePerformanceMode(isLite)
+    }
+    if (isAutoNight) {
+      startAutoNightMonitor()
+    } else {
+      autoNightMonitorJob?.cancel()
+      autoNightMonitorJob = null
+    }
+    refreshDisplayedTheme()
+    persistPreferences()
+    if (isAutoCover) {
+      applyCoverThemeForCurrentTrack(immediate = true)
+    }
+  }
+
   private fun persistPreferences() {
     try {
       prefsProvider()?.edit()?.apply {
@@ -271,7 +305,7 @@ internal class CarThemeController(
     if (media.id.isBlank() || media.isVideo || coverUrl.isNullOrBlank()) {
       activeCoverPalette = null
       _isCoverThemeApplied.value = false
-      _currentTheme.value = manualBaseTheme
+      refreshDisplayedTheme()
       return
     }
 
@@ -280,19 +314,18 @@ internal class CarThemeController(
       if (cachedPalette != null) {
         activeCoverPalette = cachedPalette
         _isCoverThemeApplied.value = true
-        _currentTheme.value = CoverThemeExtractor.buildAutomotiveTheme(manualBaseTheme, cachedPalette)
       } else {
         activeCoverPalette = null
         _isCoverThemeApplied.value = false
-        _currentTheme.value = manualBaseTheme
       }
+      refreshDisplayedTheme()
       return
     }
 
     if (coverUrl.startsWith("http://", ignoreCase = true) || coverUrl.startsWith("https://", ignoreCase = true)) {
       activeCoverPalette = null
       _isCoverThemeApplied.value = false
-      _currentTheme.value = manualBaseTheme
+      refreshDisplayedTheme()
       return
     }
 
@@ -315,12 +348,11 @@ internal class CarThemeController(
       if (extracted != null) {
         activeCoverPalette = extracted
         _isCoverThemeApplied.value = true
-        _currentTheme.value = CoverThemeExtractor.buildAutomotiveTheme(manualBaseTheme, extracted)
       } else {
         activeCoverPalette = null
         _isCoverThemeApplied.value = false
-        _currentTheme.value = manualBaseTheme
       }
+      refreshDisplayedTheme()
     }
   }
 

@@ -7,37 +7,62 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.engine.GalaSensitivity
 import com.example.model.LibraryQueueType
 import com.example.model.MediaSource
 import com.example.scanner.LocalMediaScanner
@@ -58,8 +83,14 @@ import com.example.ui.screens.CarSettingsScreen
 import com.example.ui.screens.MusicLibraryScreen
 import com.example.ui.screens.PrivateCloudScreen
 import com.example.ui.screens.WebDavConfigScreen
+import com.example.ui.theme.CarBorder
+import com.example.ui.theme.CarSurface
+import com.example.ui.theme.CarTextMuted
+import com.example.ui.theme.CarTextPrimary
+import com.example.ui.theme.LocalCarTheme
 import com.example.viewmodel.CarPlayerViewModel
 import com.example.viewmodel.ViewMode
+import kotlinx.coroutines.delay
 
 /**
  * First-Principles 1024x600 Automotive Master Interface.
@@ -117,6 +148,60 @@ fun CarPlayerMainScreen(
   ) { granted ->
     if (granted) {
       viewModel.startSpeedMonitorIfPermitted()
+    }
+  }
+
+  val exportBackupLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/json")
+  ) { uri ->
+    if (uri != null) {
+      try {
+        val json = viewModel.exportBackupJson()
+        context.contentResolver.openOutputStream(uri)?.use { stream ->
+          stream.write(json.toByteArray(Charsets.UTF_8))
+          stream.flush()
+        }
+        viewModel.setScanWarning("配置文件已成功导出")
+      } catch (e: Throwable) {
+        viewModel.setScanWarning("导出失败：${e.message ?: "无法写入文件"}")
+      }
+    }
+  }
+
+  val importBackupLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri != null) {
+      try {
+        val rawJson = context.contentResolver.openInputStream(uri)
+          ?.bufferedReader(Charsets.UTF_8)
+          ?.use { it.readText() }
+        if (!rawJson.isNullOrBlank()) {
+          val result = viewModel.importBackupJson(rawJson)
+          result.onFailure { err ->
+            viewModel.setScanWarning("导入失败：${err.message ?: "备份格式无效"}")
+          }
+        } else {
+          viewModel.setScanWarning("导入失败：所选备份文件为空")
+        }
+      } catch (e: Throwable) {
+        viewModel.setScanWarning("读取备份失败：${e.message ?: "文件不可读"}")
+      }
+    }
+  }
+
+  val onChangeGalaSensitivity: (GalaSensitivity) -> Unit = { sensitivity ->
+    viewModel.setGalaSensitivity(sensitivity)
+    if (sensitivity != GalaSensitivity.OFF) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+      ) == PackageManager.PERMISSION_GRANTED
+      if (granted) {
+        viewModel.startSpeedMonitorIfPermitted()
+      } else {
+        locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+      }
     }
   }
 
@@ -199,6 +284,20 @@ fun CarPlayerMainScreen(
   val showSleepTimerDialog by viewModel.showSleepTimerDialog.collectAsStateWithLifecycle()
   val isSleepTimerActive by viewModel.isSleepTimerActive.collectAsStateWithLifecycle()
   val sleepTimerRemainingMin by viewModel.sleepTimerRemainingMin.collectAsStateWithLifecycle()
+  val isAutoResumeOnStartEnabled by viewModel.isAutoResumeOnStartEnabled.collectAsStateWithLifecycle()
+  val isKeepScreenOnEnabled by viewModel.isKeepScreenOnEnabled.collectAsStateWithLifecycle()
+  val isAutoHideControlsBarEnabled by viewModel.isAutoHideControlsBarEnabled.collectAsStateWithLifecycle()
+  val isAutoNightModeEnabled by viewModel.isAutoNightModeEnabled.collectAsStateWithLifecycle()
+  val usbStatusBanner by viewModel.usbStatusBanner.collectAsStateWithLifecycle()
+  val isAudioFadeEnabled by viewModel.isAudioFadeEnabled.collectAsStateWithLifecycle()
+  val isReplayGainEnabled by viewModel.isReplayGainEnabled.collectAsStateWithLifecycle()
+  val stereoBalance by viewModel.stereoBalance.collectAsStateWithLifecycle()
+  val galaSensitivity by viewModel.galaSensitivity.collectAsStateWithLifecycle()
+  val recentHistory by viewModel.recentHistory.collectAsStateWithLifecycle()
+  val mostPlayedHistory by viewModel.mostPlayedHistory.collectAsStateWithLifecycle()
+  val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
+  val batchDownloadProgress by viewModel.batchDownloadProgress.collectAsStateWithLifecycle()
+  val lyricFontSize by viewModel.lyricFontSize.collectAsStateWithLifecycle()
 
   val isNowPlayingStageActive = viewMode == ViewMode.MUSIC &&
     !showMusicLibrary &&
@@ -206,6 +305,36 @@ fun CarPlayerMainScreen(
     !showPlaylistDrawer &&
     !showWebDavSheet &&
     !showWebDavConfigScreen
+
+  // Controls bar is shown ONLY on the Now-Playing Music stage (sub-screens use left-rail orb instead)
+  val shouldHostControlsBar = viewMode == ViewMode.MUSIC &&
+    !showMusicLibrary &&
+    !showSettingsCenter &&
+    !showWebDavSheet &&
+    !showWebDavConfigScreen
+
+  // Immersive Auto-Hide Controls Bar state (toggleable in Settings, 12s idle while playing)
+  var isControlsBarHidden by remember { mutableStateOf(false) }
+  var controlsInteractionToken by remember { mutableIntStateOf(0) }
+  val canAutoHideControlsBar = isAutoHideControlsBarEnabled &&
+    shouldHostControlsBar &&
+    isPlaying &&
+    !isReverseMuted &&
+    !showPlaylistDrawer &&
+    !showEqualizerSheet &&
+    !showHealthDialog &&
+    !showThemeDialog &&
+    !showSleepTimerDialog
+
+  LaunchedEffect(canAutoHideControlsBar, controlsInteractionToken) {
+    if (!canAutoHideControlsBar) {
+      isControlsBarHidden = false
+    } else {
+      isControlsBarHidden = false
+      delay(12_000L)
+      isControlsBarHidden = true
+    }
+  }
 
   val hasDismissibleOverlayOrSubMode = showSleepTimerDialog ||
     showThemeDialog ||
@@ -236,7 +365,7 @@ fun CarPlayerMainScreen(
         .fillMaxSize()
         .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-      // 1. Streamlined Zero-Scroll Left Navigation Rail (76dp, 4 primary items + monogram Home badge)
+      // 1. Streamlined Zero-Scroll Left Navigation Rail (76dp, 4 primary items + bottom Now-Playing Orb)
       CarSideNavBar(
         currentViewMode = viewMode,
         isNowPlayingActive = isNowPlayingStageActive,
@@ -246,14 +375,17 @@ fun CarPlayerMainScreen(
         isReverseMuted = isReverseMuted,
         isSleepTimerActive = isSleepTimerActive,
         sleepTimerMinutes = sleepTimerRemainingMin,
+        currentMedia = currentMedia,
+        isPlaying = isPlaying,
+        isLiteMode = isLitePerformanceMode,
         onReturnToNowPlaying = { viewModel.returnToNowPlaying() },
         onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
-        onOpenWebDav = { viewModel.toggleWebDavSheet(true) },
+        onOpenWebDav = { viewModel.toggleWebDavSheet() },
         onToggleHudDriving = { viewModel.toggleHudDrivingMode() },
         onToggleSettings = { viewModel.toggleSettingsCenter() }
       )
 
-      // 2. Main Display Area: Stage + Bottom Controls Bar
+      // 2. Main Display Area: Unified Stage (All sub-screens keep Left Rail & hide bottom controls bar)
       Column(
         modifier = Modifier
           .weight(1f)
@@ -266,15 +398,83 @@ fun CarPlayerMainScreen(
         ) {
           val isWideLayout = maxWidth >= 580.dp
 
-          MainPlaybackStage(
-            viewModel = viewModel,
-            viewMode = viewMode,
-            isWideLayout = isWideLayout,
-            isPlaying = isPlaying,
-            isLitePerformanceMode = isLitePerformanceMode
-          )
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(bottom = if (isAutoHideControlsBarEnabled && shouldHostControlsBar) 22.dp else 0.dp)
+              .pointerInput(isAutoHideControlsBarEnabled, shouldHostControlsBar) {
+                if (!isAutoHideControlsBarEnabled || !shouldHostControlsBar) return@pointerInput
+                awaitPointerEventScope {
+                  while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.pressed }) {
+                      isControlsBarHidden = false
+                      controlsInteractionToken++
+                    }
+                  }
+                }
+              }
+          ) {
+            MainPlaybackStage(
+              viewModel = viewModel,
+              viewMode = viewMode,
+              isWideLayout = isWideLayout,
+              isPlaying = isPlaying,
+              isLitePerformanceMode = isLitePerformanceMode
+            )
+          }
 
-          // Full-Screen Music Library (Albums & Artists) inside main display stage
+          // Immersive Auto-Hide Overlay Controls Bar (slides smoothly over stage with zero layout jump)
+          if (isAutoHideControlsBarEnabled && shouldHostControlsBar) {
+            androidx.compose.animation.AnimatedVisibility(
+              visible = !isControlsBarHidden,
+              enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
+              exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(180)),
+              modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+            ) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                      while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed }) {
+                          controlsInteractionToken++
+                        }
+                      }
+                    }
+                  }
+              ) {
+                BottomControlsHost(
+                  viewModel = viewModel,
+                  isNowPlayingStageActive = isNowPlayingStageActive,
+                  isLitePerformanceMode = isLitePerformanceMode
+                )
+              }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+              visible = isControlsBarHidden,
+              enter = fadeIn(tween(200)),
+              exit = fadeOut(tween(140)),
+              modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+            ) {
+              ImmersiveCollapsedProgressBarHost(
+                viewModel = viewModel,
+                onWakeControls = {
+                  isControlsBarHidden = false
+                  controlsInteractionToken++
+                }
+              )
+            }
+          }
+
+          // Unified Sub-Screen 1: Music Library
           androidx.compose.animation.AnimatedVisibility(
             visible = showMusicLibrary,
             enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
@@ -326,17 +526,126 @@ fun CarPlayerMainScreen(
                   shuffle = shuffle
                 )
               },
-              onReturnToNowPlaying = { viewModel.returnToNowPlaying() }
+              onReturnToNowPlaying = { viewModel.returnToNowPlaying() },
+              recentHistory = recentHistory,
+              mostPlayedHistory = mostPlayedHistory,
+              customPlaylists = customPlaylists,
+              batchDownloadProgress = batchDownloadProgress,
+              onClearPlayHistory = { viewModel.clearPlayHistory() },
+              onCreatePlaylist = { viewModel.createCustomPlaylist(it) },
+              onDeletePlaylist = { viewModel.deleteCustomPlaylist(it) },
+              onAddTrackToPlaylist = { playlistId, trackId ->
+                viewModel.addTrackToCustomPlaylist(playlistId, trackId)
+              },
+              onRemoveTrackFromPlaylist = { playlistId, trackId ->
+                viewModel.removeTrackFromCustomPlaylist(playlistId, trackId)
+              },
+              onBatchOfflineDownload = { tracks, label ->
+                viewModel.downloadTracksBatchForOffline(tracks, label)
+              },
+              onCancelBatchDownload = { viewModel.cancelBatchDownload() }
             )
           }
 
-          // Embedded Automotive Settings Center inside main display stage (keeps rail & bottom bar visible)
+          // Unified Sub-Screen 2: Private Cloud Music Center (preserves left rail, hides bottom bar)
+          androidx.compose.animation.AnimatedVisibility(
+            visible = showWebDavSheet,
+            enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
+            modifier = Modifier.fillMaxSize()
+          ) {
+            PrivateCloudScreen(
+              servers = webDavServers,
+              savedConfigs = savedWebDavConfigs,
+              onAddServer = { name, url, user, pass ->
+                viewModel.addWebDavServer(name, url, user, pass)
+              },
+              onUpdateServer = { serverId, name, url, user, pass ->
+                viewModel.updateWebDavServer(serverId, name, url, user, pass)
+              },
+              onToggleServer = { serverId ->
+                viewModel.toggleServerConnection(serverId)
+              },
+              onDeleteServer = { serverId ->
+                viewModel.deleteWebDavServer(serverId)
+              },
+              onClearAllServers = {
+                viewModel.clearAllWebDavServers()
+              },
+              onPlayRemoteMedia = { mediaItem ->
+                viewModel.selectMedia(mediaItem)
+              },
+              currentPath = currentRemotePath,
+              directoryResult = remoteDirectoryResult,
+              isLoading = isRemoteLoading,
+              filter = remoteFilter,
+              cloudMediaList = cloudMediaList,
+              cloudScanProgress = cloudScanProgress,
+              onSyncCloudLibrary = { full -> viewModel.syncCloudMusicLibrary(full) },
+              onNavigateToFolder = { viewModel.navigateToRemoteFolder(it) },
+              onNavigateUp = { viewModel.navigateUpRemoteFolder() },
+              onRefreshDirectory = { viewModel.loadRemoteDirectory() },
+              onSelectFilter = { viewModel.setRemoteFilter(it) },
+              onAddAllToPlaylist = { viewModel.addAllRemoteMediaToPlaylist(it) },
+              cachedTrackIds = cachedTrackIds,
+              downloadingTrackId = downloadingTrackId,
+              downloadProgressPercent = downloadProgressPercent,
+              cacheSizeMb = currentCacheSizeMb,
+              maxCacheSizeMb = maxCacheSizeMb,
+              autoCacheWhilePlaying = autoCacheWhilePlaying,
+              onDownloadTrackForOffline = { viewModel.downloadTrackForOffline(it) },
+              onRemoveTrackFromCache = { viewModel.removeTrackFromOfflineCache(it) },
+              onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
+              onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
+              onClearAudioCache = { viewModel.clearAudioPreloadCache() },
+              onOpenConfigScreen = {
+                viewModel.toggleWebDavConfigScreen(true)
+              },
+              onClose = { viewModel.toggleWebDavSheet(false) },
+              embeddedInStage = true
+            )
+          }
+
+          // Unified Sub-Screen 2B: Private Cloud Server Configuration
+          androidx.compose.animation.AnimatedVisibility(
+            visible = showWebDavConfigScreen,
+            enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
+            modifier = Modifier.fillMaxSize()
+          ) {
+            WebDavConfigScreen(
+              savedConfigs = savedWebDavConfigs,
+              activeConfig = activeWebDavConfig,
+              testState = webDavTestState,
+              onVerifyConnectivity = { url, user, pass ->
+                viewModel.testWebDavConnectivity(url, user, pass)
+              },
+              onResetTestState = { viewModel.resetWebDavTestState() },
+              onSaveConfig = { config ->
+                viewModel.saveWebDavConfig(config)
+              },
+              onDeleteConfig = { id ->
+                viewModel.deleteWebDavConfig(id)
+              },
+              onSetActiveConfig = { id ->
+                viewModel.setActiveWebDavConfig(id)
+              },
+              onBrowseRemoteFiles = {
+                viewModel.toggleWebDavSheet(true)
+              },
+              onClose = { viewModel.toggleWebDavConfigScreen(false) },
+              embeddedInStage = true
+            )
+          }
+
+          // Unified Sub-Screen 3: Embedded Automotive Settings Center (preserves left rail, hides bottom bar)
           androidx.compose.animation.AnimatedVisibility(
             visible = showSettingsCenter,
             enter = slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn(),
             exit = slideOutHorizontally(targetOffsetX = { it / 5 }) + fadeOut(),
             modifier = Modifier.fillMaxSize()
           ) {
+            val currentSpeedKmh by viewModel.simulatedSpeedKmh.collectAsStateWithLifecycle()
             CarSettingsScreen(
               activeTab = activeSettingsTab,
               activeEqualizer = activeEqualizer,
@@ -360,6 +669,34 @@ fun CarPlayerMainScreen(
               onClose = { viewModel.toggleSettingsCenter(false) },
               performanceContent = {
                 CarPerformanceSettingsTabHost(viewModel = viewModel)
+              },
+              isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
+              isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+              isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
+              isAutoNightModeEnabled = isAutoNightModeEnabled,
+              isAudioFadeEnabled = isAudioFadeEnabled,
+              isReplayGainEnabled = isReplayGainEnabled,
+              stereoBalance = stereoBalance,
+              galaSensitivity = galaSensitivity,
+              currentSpeedKmh = currentSpeedKmh,
+              onToggleAutoResumeOnStart = { viewModel.toggleAutoResumeOnStart() },
+              onToggleKeepScreenOn = { viewModel.toggleKeepScreenOn() },
+              onToggleAutoHideControlsBar = { viewModel.toggleAutoHideControlsBar() },
+              onToggleAutoNightMode = { viewModel.toggleAutoNightMode() },
+              onUpdateEqualizerBand = { bandIdx, gainDb ->
+                viewModel.updateCustomEqualizerBand(bandIdx, gainDb)
+              },
+              onUpdateEqualizerBassBoost = { viewModel.updateCustomBassBoost(it) },
+              onResetEqualizer = { viewModel.resetCustomEqualizer() },
+              onToggleAudioFade = { viewModel.toggleAudioFade() },
+              onToggleReplayGain = { viewModel.toggleReplayGain() },
+              onSetStereoBalance = { viewModel.setStereoBalance(it) },
+              onSetGalaSensitivity = onChangeGalaSensitivity,
+              lyricFontSize = lyricFontSize,
+              onSelectLyricFontSize = { viewModel.setLyricFontSize(it) },
+              onExportBackup = { exportBackupLauncher.launch("sonpick_backup.json") },
+              onImportBackup = {
+                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
               }
             )
           }
@@ -399,8 +736,8 @@ fun CarPlayerMainScreen(
           }
         }
 
-        // Bottom Floating Controls Bar (hidden in HUD Driving & Music Library to maximize browse area)
-        if (viewMode != ViewMode.HUD_DRIVING && !showMusicLibrary) {
+        // Classic Persistent Bottom Controls Bar (shown ONLY on Now-Playing stage when Auto-Hide is OFF)
+        if (!isAutoHideControlsBarEnabled && shouldHostControlsBar) {
           BottomControlsHost(
             viewModel = viewModel,
             isNowPlayingStageActive = isNowPlayingStageActive,
@@ -410,101 +747,27 @@ fun CarPlayerMainScreen(
       }
     }
 
-    // Full-Screen Private Cloud Music Center
-    AnimatedVisibility(
-      visible = showWebDavSheet,
-      enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-      exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
-    ) {
-      PrivateCloudScreen(
-        servers = webDavServers,
-        savedConfigs = savedWebDavConfigs,
-        onAddServer = { name, url, user, pass ->
-          viewModel.addWebDavServer(name, url, user, pass)
-        },
-        onUpdateServer = { serverId, name, url, user, pass ->
-          viewModel.updateWebDavServer(serverId, name, url, user, pass)
-        },
-        onToggleServer = { serverId ->
-          viewModel.toggleServerConnection(serverId)
-        },
-        onDeleteServer = { serverId ->
-          viewModel.deleteWebDavServer(serverId)
-        },
-        onClearAllServers = {
-          viewModel.clearAllWebDavServers()
-        },
-        onPlayRemoteMedia = { mediaItem ->
-          viewModel.selectMedia(mediaItem)
-        },
-        currentPath = currentRemotePath,
-        directoryResult = remoteDirectoryResult,
-        isLoading = isRemoteLoading,
-        filter = remoteFilter,
-        cloudMediaList = cloudMediaList,
-        cloudScanProgress = cloudScanProgress,
-        onSyncCloudLibrary = { full -> viewModel.syncCloudMusicLibrary(full) },
-        onNavigateToFolder = { viewModel.navigateToRemoteFolder(it) },
-        onNavigateUp = { viewModel.navigateUpRemoteFolder() },
-        onRefreshDirectory = { viewModel.loadRemoteDirectory() },
-        onSelectFilter = { viewModel.setRemoteFilter(it) },
-        onAddAllToPlaylist = { viewModel.addAllRemoteMediaToPlaylist(it) },
-        cachedTrackIds = cachedTrackIds,
-        downloadingTrackId = downloadingTrackId,
-        downloadProgressPercent = downloadProgressPercent,
-        cacheSizeMb = currentCacheSizeMb,
-        maxCacheSizeMb = maxCacheSizeMb,
-        autoCacheWhilePlaying = autoCacheWhilePlaying,
-        onDownloadTrackForOffline = { viewModel.downloadTrackForOffline(it) },
-        onRemoveTrackFromCache = { viewModel.removeTrackFromOfflineCache(it) },
-        onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
-        onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
-        onClearAudioCache = { viewModel.clearAudioPreloadCache() },
-        onOpenConfigScreen = {
-          viewModel.toggleWebDavSheet(false)
-          viewModel.toggleWebDavConfigScreen(true)
-        },
-        onClose = { viewModel.toggleWebDavSheet(false) }
-      )
-    }
-
-    // Full-Screen Private Cloud Configuration & Speed Verification Screen
-    AnimatedVisibility(
-      visible = showWebDavConfigScreen,
-      enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-      exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
-    ) {
-      WebDavConfigScreen(
-        savedConfigs = savedWebDavConfigs,
-        activeConfig = activeWebDavConfig,
-        testState = webDavTestState,
-        onVerifyConnectivity = { url, user, pass ->
-          viewModel.testWebDavConnectivity(url, user, pass)
-        },
-        onResetTestState = { viewModel.resetWebDavTestState() },
-        onSaveConfig = { config ->
-          viewModel.saveWebDavConfig(config)
-        },
-        onDeleteConfig = { id ->
-          viewModel.deleteWebDavConfig(id)
-        },
-        onSetActiveConfig = { id ->
-          viewModel.setActiveWebDavConfig(id)
-        },
-        onBrowseRemoteFiles = {
-          viewModel.toggleWebDavConfigScreen(false)
-          viewModel.toggleWebDavSheet(true)
-        },
-        onClose = { viewModel.toggleWebDavConfigScreen(false) }
-      )
-    }
-
     // Equalizer Tuning Modal Sheet
     if (showEqualizerSheet) {
+      val currentSpeedKmh by viewModel.simulatedSpeedKmh.collectAsStateWithLifecycle()
       EqualizerSheet(
         activePreset = activeEqualizer,
         onSelectPreset = { viewModel.setEqualizerPreset(it) },
-        onDismiss = { viewModel.toggleEqualizerSheet(false) }
+        onDismiss = { viewModel.toggleEqualizerSheet(false) },
+        isAudioFadeEnabled = isAudioFadeEnabled,
+        isReplayGainEnabled = isReplayGainEnabled,
+        stereoBalance = stereoBalance,
+        galaSensitivity = galaSensitivity,
+        currentSpeedKmh = currentSpeedKmh,
+        onUpdateBand = { bandIdx, gainDb ->
+          viewModel.updateCustomEqualizerBand(bandIdx, gainDb)
+        },
+        onUpdateBassBoost = { viewModel.updateCustomBassBoost(it) },
+        onResetEqualizer = { viewModel.resetCustomEqualizer() },
+        onToggleAudioFade = { viewModel.toggleAudioFade() },
+        onToggleReplayGain = { viewModel.toggleReplayGain() },
+        onSetStereoBalance = { viewModel.setStereoBalance(it) },
+        onSetGalaSensitivity = onChangeGalaSensitivity
       )
     }
 
@@ -524,7 +787,9 @@ fun CarPlayerMainScreen(
         onToggleStealthNightMode = { viewModel.toggleStealthNightMode() },
         onSetCustomAccent = { viewModel.setCustomAccent(it) },
         onResetDefault = { viewModel.resetToDefaultTheme() },
-        onDismiss = { viewModel.toggleThemeDialog(false) }
+        onDismiss = { viewModel.toggleThemeDialog(false) },
+        isAutoNightModeEnabled = isAutoNightModeEnabled,
+        onToggleAutoNightMode = { viewModel.toggleAutoNightMode() }
       )
     }
 
@@ -537,6 +802,45 @@ fun CarPlayerMainScreen(
         onCancelTimer = { viewModel.cancelSleepTimer() },
         onDismiss = { viewModel.toggleSleepTimerDialog(false) }
       )
+    }
+
+    // Top Floating Automotive Status Banner (USB hot-plug / DSD / Backup / Scan notifications)
+    val statusBannerText = usbStatusBanner ?: scanMessage
+    AnimatedVisibility(
+      visible = !statusBannerText.isNullOrBlank(),
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(top = 8.dp, start = 92.dp, end = 16.dp)
+    ) {
+      val themePrimary = LocalCarTheme.current.primary
+      Row(
+        modifier = Modifier
+          .clip(RoundedCornerShape(20.dp))
+          .background(CarSurface.copy(alpha = 0.94f))
+          .border(1.dp, themePrimary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+          .padding(horizontal = 14.dp, vertical = 8.dp)
+          .testTag("car_status_banner"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.Info,
+          contentDescription = null,
+          tint = themePrimary,
+          modifier = Modifier.size(16.dp)
+        )
+        Text(
+          text = statusBannerText.orEmpty(),
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Medium,
+          color = CarTextPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
     }
   }
 }
@@ -551,6 +855,7 @@ private fun MainPlaybackStage(
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val lyricOffsetMs by viewModel.lyricOffsetMs.collectAsStateWithLifecycle()
+  val lyricFontSize by viewModel.lyricFontSize.collectAsStateWithLifecycle()
 
   when (viewMode) {
     ViewMode.MUSIC -> {
@@ -570,7 +875,10 @@ private fun MainPlaybackStage(
             VinylDiscView(
               mediaItem = currentMedia,
               isPlaying = isPlaying,
-              isLiteMode = isLitePerformanceMode
+              isLiteMode = isLitePerformanceMode,
+              onSwipeNext = { viewModel.playNext() },
+              onSwipePrevious = { viewModel.playPrevious() },
+              onDoubleTapPlayPause = { viewModel.togglePlayPause() }
             )
           }
 
@@ -588,6 +896,8 @@ private fun MainPlaybackStage(
               lyricOffsetMs = lyricOffsetMs,
               onAdjustOffset = { viewModel.adjustLyricOffset(it) },
               onResetOffset = { viewModel.resetLyricOffset() },
+              lyricFontSize = lyricFontSize,
+              onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
               isLiteMode = isLitePerformanceMode
             )
           }
@@ -607,7 +917,10 @@ private fun MainPlaybackStage(
             VinylDiscView(
               mediaItem = currentMedia,
               isPlaying = isPlaying,
-              isLiteMode = isLitePerformanceMode
+              isLiteMode = isLitePerformanceMode,
+              onSwipeNext = { viewModel.playNext() },
+              onSwipePrevious = { viewModel.playPrevious() },
+              onDoubleTapPlayPause = { viewModel.togglePlayPause() }
             )
           }
 
@@ -625,6 +938,8 @@ private fun MainPlaybackStage(
               lyricOffsetMs = lyricOffsetMs,
               onAdjustOffset = { viewModel.adjustLyricOffset(it) },
               onResetOffset = { viewModel.resetLyricOffset() },
+              lyricFontSize = lyricFontSize,
+              onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
               isLiteMode = isLitePerformanceMode
             )
           }
@@ -686,6 +1001,7 @@ private fun BottomControlsHost(
     isMuted = isMuted,
     isReverseMuted = isReverseMuted,
     onOpenNowPlaying = { viewModel.returnToNowPlaying() },
+    onOpenAudioSpecs = { viewModel.toggleEqualizerSheet(true) },
     onPlayPauseToggle = { viewModel.togglePlayPause() },
     onPrevious = { viewModel.playPrevious() },
     onNext = { viewModel.playNext() },
@@ -695,6 +1011,57 @@ private fun BottomControlsHost(
     onToggleMute = { viewModel.toggleMute() },
     onTogglePlaylistDrawer = { viewModel.togglePlaylistDrawer() }
   )
+}
+
+@Composable
+private fun ImmersiveCollapsedProgressBarHost(
+  viewModel: CarPlayerViewModel,
+  onWakeControls: () -> Unit
+) {
+  val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
+  val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
+  val themePrimary = LocalCarTheme.current.primary
+  val duration = currentMedia.durationSec.coerceAtLeast(1).toFloat()
+  val fraction = (currentPos / duration).coerceIn(0f, 1f)
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(48.dp)
+      .pointerInput(Unit) {
+        detectVerticalDragGestures { _, dragAmount ->
+          if (dragAmount < -8f) {
+            onWakeControls()
+          }
+        }
+      }
+      .clickable(onClick = onWakeControls)
+      .testTag("controls_bar_wake_zone"),
+    verticalArrangement = Arrangement.Bottom,
+    horizontalAlignment = Alignment.CenterHorizontally
+  ) {
+    Box(
+      modifier = Modifier
+        .width(38.dp)
+        .height(3.5.dp)
+        .clip(RoundedCornerShape(2.dp))
+        .background(CarTextMuted.copy(alpha = 0.45f))
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(3.dp)
+        .background(CarBorder.copy(alpha = 0.45f))
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth(fraction = fraction)
+          .height(3.dp)
+          .background(themePrimary)
+      )
+    }
+  }
 }
 
 @Composable

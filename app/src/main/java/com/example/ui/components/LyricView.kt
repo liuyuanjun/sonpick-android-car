@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.lyric.LrcParser
+import com.example.model.LyricFontSize
 import com.example.model.LyricLine
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarSurfaceVariant
@@ -63,6 +64,8 @@ fun LyricView(
   lyricOffsetMs: Long = 0L,
   onAdjustOffset: (Long) -> Unit = {},
   onResetOffset: () -> Unit = {},
+  lyricFontSize: LyricFontSize = LyricFontSize.MEDIUM,
+  onCycleLyricFontSize: () -> Unit = {},
   isLiteMode: Boolean = false,
   modifier: Modifier = Modifier
 ) {
@@ -199,6 +202,29 @@ fun LyricView(
               )
             }
           }
+
+          Box(
+            modifier = Modifier
+              .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+              .clip(RoundedCornerShape(8.dp))
+              .clickable { onCycleLyricFontSize() }
+              .testTag("lyric_font_size_btn"),
+            contentAlignment = Alignment.Center
+          ) {
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(themePrimary.copy(alpha = 0.14f))
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+              Text(
+                text = "字号:${lyricFontSize.label}",
+                fontSize = 11.sp,
+                color = themePrimary,
+                fontWeight = FontWeight.Medium
+              )
+            }
+          }
         }
       } else {
         Spacer(modifier = Modifier.width(1.dp))
@@ -247,18 +273,18 @@ fun LyricView(
           ) {
             Text(
               text = lyric.text,
-              fontSize = if (isActive) 20.sp else 14.5.sp,
+              fontSize = if (isActive) lyricFontSize.activeSp.sp else lyricFontSize.inactiveSp.sp,
               fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
               color = if (isActive) themePrimary else CarTextSecondary.copy(alpha = 0.65f),
               textAlign = TextAlign.Center,
-              lineHeight = if (isActive) 28.sp else 22.sp
+              lineHeight = if (isActive) (lyricFontSize.activeSp + 8f).sp else (lyricFontSize.inactiveSp + 7.5f).sp
             )
 
             if (!lyric.translation.isNullOrBlank()) {
               Spacer(modifier = Modifier.height(3.dp))
               Text(
                 text = lyric.translation,
-                fontSize = if (isActive) 13.sp else 11.sp,
+                fontSize = if (isActive) lyricFontSize.translationActiveSp.sp else lyricFontSize.translationInactiveSp.sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Light,
                 color = if (isActive) CarAmber.copy(alpha = 0.95f) else CarTextMuted.copy(alpha = 0.5f),
                 textAlign = TextAlign.Center
