@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.GalaSensitivity
 import com.example.model.EqualizerPreset
 import com.example.model.LyricFontSize
+import com.example.ui.components.CarHeaderActionButton
+import com.example.ui.components.CarSubScreenHeader
 import com.example.ui.dialogs.CarThemeSettingsContent
 import com.example.ui.dialogs.EqualizerSettingsContent
 import com.example.ui.dialogs.SleepTimerSettingsContent
@@ -79,6 +81,7 @@ import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
 import com.example.ui.theme.CarThemePreset
+import com.example.ui.theme.CarUiTokens
 import com.example.ui.theme.LocalCarTheme
 import com.example.viewmodel.SettingsTab
 
@@ -151,111 +154,42 @@ fun CarSettingsScreen(
           )
         )
       )
-      .padding(horizontal = 14.dp, vertical = 10.dp)
+      .padding(
+        horizontal = CarUiTokens.PageHorizontalPaddingWide,
+        vertical = CarUiTokens.PageVerticalPadding
+      )
       .testTag("car_settings_screen")
   ) {
-    // Top Header Bar
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f)
-      ) {
-        Box(
-          modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(themePrimary.copy(alpha = 0.16f))
-            .border(1.dp, themePrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = Icons.Default.Tune,
-            contentDescription = null,
-            tint = themePrimary,
-            modifier = Modifier.size(18.dp)
-          )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-          Text(
-            text = "系统设置中心",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = CarTextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          Text(
-            text = activeTab.subtitle,
-            fontSize = 11.sp,
-            color = CarTextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-        }
-      }
-
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        if (activeTab == SettingsTab.THEME) {
-          OutlinedButton(
+    // Unified Single-Row Top Header Bar (44dp, no redundant subtitle row)
+    CarSubScreenHeader(
+      title = "系统设置",
+      icon = Icons.Default.Tune,
+      iconTint = themePrimary,
+      showBackArrow = false,
+      showCloseButton = true,
+      onClose = onClose,
+      closeButtonTestTag = "settings_close_btn",
+      closeContentDescription = "关闭设置中心",
+      actions = if (activeTab == SettingsTab.THEME) {
+        {
+          CarHeaderActionButton(
+            label = "恢复默认",
+            icon = Icons.Default.RestartAlt,
+            containerColor = CarSurfaceVariant.copy(alpha = 0.85f),
+            contentColor = CarTextSecondary,
+            borderColor = CarBorder,
             onClick = onResetDefaultTheme,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, CarBorder),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = CarTextSecondary),
-            modifier = Modifier
-              .defaultMinSize(minHeight = 48.dp)
-              .testTag("settings_reset_theme_btn")
-          ) {
-            Icon(
-              imageVector = Icons.Default.RestartAlt,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("恢复默认", fontSize = 12.sp)
-          }
+            testTag = "settings_reset_theme_btn"
+          )
         }
-
-        Box(
-          modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(CarSurfaceVariant.copy(alpha = 0.85f))
-            .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
-            .clickable { onClose() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag("settings_close_btn"),
-          contentAlignment = Alignment.Center
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Default.Close,
-              contentDescription = "关闭设置中心",
-              tint = CarTextPrimary,
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text = "返回",
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Medium,
-              color = CarTextPrimary
-            )
-          }
-        }
+      } else {
+        null
       }
-    }
+    )
 
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(CarUiTokens.SectionSpacing))
 
-    // Responsive Body: Left Vertical Tab Rail (Car Landscape) or Top Horizontal Tab Bar (Compact Phone)
+    // Responsive Body: Left Vertical Tab Rail (160dp Car Landscape) or Top Horizontal Tab Bar (Compact Phone)
     BoxWithConstraints(
       modifier = Modifier
         .weight(1f)
@@ -266,19 +200,19 @@ fun CarSettingsScreen(
       if (isWideSettings) {
         Row(
           modifier = Modifier.fillMaxSize(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp)
+          horizontalArrangement = Arrangement.spacedBy(CarUiTokens.PaneGap)
         ) {
-          // Left Group Tab Rail
+          // Left Group Tab Rail (unified 160dp width)
           Column(
             modifier = Modifier
-              .width(156.dp)
+              .width(CarUiTokens.SecondaryPaneWidth)
               .fillMaxHeight()
-              .clip(RoundedCornerShape(14.dp))
+              .clip(CarUiTokens.ContainerShape)
               .background(CarSurface.copy(alpha = 0.88f))
-              .border(1.dp, CarBorder.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+              .border(1.dp, CarBorder.copy(alpha = 0.7f), CarUiTokens.ContainerShape)
               .padding(8.dp)
               .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)
           ) {
             SettingsTab.entries.forEach { tab ->
               SettingsVerticalTabItem(
@@ -806,12 +740,12 @@ private fun DrivingAndTimerSettingsContent(
             }
           }
           Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = "播放界面连续 12 秒无操作时自动下滑隐藏底部播放栏并保留极细进度条，轻触屏幕或底部热区即可滑出恢复",
-            fontSize = 11.sp,
-            color = CarTextSecondary,
-            lineHeight = 15.sp
-          )
+            Text(
+              text = "播放界面连续 12 秒无操作时自动向左收进左下角播放球并保留细进度条，点击播放球或上滑底边即可滑出恢复",
+              fontSize = 11.sp,
+              color = CarTextSecondary,
+              lineHeight = 15.sp
+            )
         }
       }
 
@@ -1121,12 +1055,12 @@ private fun SettingsVerticalTabItem(
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .defaultMinSize(minHeight = 52.dp)
-      .clip(RoundedCornerShape(11.dp))
+      .defaultMinSize(minHeight = CarUiTokens.SecondaryNavItemHeight)
+      .clip(CarUiTokens.CardShape)
       .background(bgColor)
-      .border(1.dp, borderColor, RoundedCornerShape(11.dp))
+      .border(1.dp, borderColor, CarUiTokens.CardShape)
       .clickable { onClick() }
-      .padding(horizontal = 10.dp, vertical = 10.dp)
+      .padding(horizontal = 10.dp, vertical = 9.dp)
       .testTag(tabTestTag(tab)),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween

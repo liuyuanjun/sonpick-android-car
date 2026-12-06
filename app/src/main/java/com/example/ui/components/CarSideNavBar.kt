@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -71,6 +72,7 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import com.example.ui.theme.CarUiTokens
 import com.example.ui.theme.LocalCarTheme
 import com.example.viewmodel.ViewMode
 import kotlinx.coroutines.delay
@@ -102,7 +104,9 @@ fun CarSideNavBar(
   currentMedia: MediaItem = STANDBY_EMPTY_MEDIA,
   isPlaying: Boolean = false,
   isLiteMode: Boolean = false,
+  isControlsBarHidden: Boolean = false,
   onReturnToNowPlaying: () -> Unit,
+  onOrbClick: () -> Unit = onReturnToNowPlaying,
   onToggleMusicLibrary: () -> Unit,
   onOpenWebDav: () -> Unit,
   onToggleHudDriving: () -> Unit,
@@ -124,7 +128,7 @@ fun CarSideNavBar(
 
   Column(
     modifier = modifier
-      .width(76.dp)
+      .width(CarUiTokens.PrimaryNavRailWidth)
       .fillMaxHeight()
       .background(
         Brush.horizontalGradient(
@@ -266,14 +270,15 @@ fun CarSideNavBar(
       )
     }
 
-    // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb (one-tap return from any sub-screen)
+    // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb (returns to player & expands/toggles bottom bar)
     NavRailNowPlayingOrb(
       currentMedia = currentMedia,
       isPlaying = isPlaying,
       isNowPlayingActive = isNowPlayingActive,
+      isControlsBarHidden = isControlsBarHidden,
       isLiteMode = isLiteMode,
       activeColor = themePrimary,
-      onClick = onReturnToNowPlaying
+      onClick = onOrbClick
     )
   }
 }
@@ -283,6 +288,7 @@ private fun NavRailNowPlayingOrb(
   currentMedia: MediaItem,
   isPlaying: Boolean,
   isNowPlayingActive: Boolean,
+  isControlsBarHidden: Boolean,
   isLiteMode: Boolean,
   activeColor: Color,
   onClick: () -> Unit
@@ -290,6 +296,7 @@ private fun NavRailNowPlayingOrb(
   val context = LocalContext.current
   val coverModel = remember(currentMedia.coverUrl) { resolveCoilCoverModel(currentMedia.coverUrl) }
   val shouldSpin = isPlaying && !isLiteMode && currentMedia.id.isNotBlank()
+  val isBarTucked = isNowPlayingActive && isControlsBarHidden
 
   val spinAngle = if (shouldSpin) {
     val infiniteTransition = rememberInfiniteTransition(label = "nav_orb_spin")
@@ -309,6 +316,7 @@ private fun NavRailNowPlayingOrb(
 
   val ringColor by animateColorAsState(
     targetValue = when {
+      isBarTucked -> activeColor
       !isNowPlayingActive && isPlaying -> activeColor
       !isNowPlayingActive -> activeColor.copy(alpha = 0.65f)
       isPlaying -> activeColor.copy(alpha = 0.55f)
@@ -318,10 +326,11 @@ private fun NavRailNowPlayingOrb(
     label = "nav_orb_ring"
   )
 
-  val orbDescription = if (currentMedia.id.isNotBlank()) {
-    "正在播放 ${currentMedia.title}，点击返回播放界面"
-  } else {
-    "返回播放界面"
+  val orbDescription = when {
+    isBarTucked -> "展开底部播放控制栏"
+    isNowPlayingActive -> "收起或展开播放控制栏"
+    currentMedia.id.isNotBlank() -> "正在播放 ${currentMedia.title}，点击返回播放界面"
+    else -> "返回播放界面"
   }
 
   Box(
@@ -347,7 +356,7 @@ private fun NavRailNowPlayingOrb(
           )
         )
         .border(
-          width = if (!isNowPlayingActive) 2.dp else 1.4.dp,
+          width = if (!isNowPlayingActive || isBarTucked) 2.dp else 1.4.dp,
           color = ringColor,
           shape = CircleShape
         ),
@@ -386,22 +395,27 @@ private fun NavRailNowPlayingOrb(
       )
     }
 
-    // Bottom-right micro playback state badge (highlights return-to-player affordance on sub-screens)
+    // Bottom-right micro badge: shows expand chevron when controls bar is tucked into orb, otherwise play/pause state
     Box(
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .padding(end = 2.dp, bottom = 2.dp)
-        .size(17.dp)
+        .size(18.dp)
         .clip(CircleShape)
-        .background(if (isPlaying) activeColor else CarSurfaceVariant)
-        .border(1.2.dp, CarBg, CircleShape),
+        .background(if (isBarTucked || isPlaying) activeColor else CarSurfaceVariant)
+        .border(1.2.dp, CarBg, CircleShape)
+        .then(if (isBarTucked) Modifier.testTag("nav_orb_expand_indicator") else Modifier),
       contentAlignment = Alignment.Center
     ) {
       Icon(
-        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+        imageVector = when {
+          isBarTucked -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+          isPlaying -> Icons.Default.Pause
+          else -> Icons.Default.PlayArrow
+        },
         contentDescription = null,
-        tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary else CarTextSecondary,
-        modifier = Modifier.size(10.dp)
+        tint = if (isBarTucked || isPlaying) MaterialTheme.colorScheme.onPrimary else CarTextSecondary,
+        modifier = Modifier.size(if (isBarTucked) 12.dp else 10.dp)
       )
     }
   }
@@ -483,10 +497,10 @@ private fun NavRailItem(
         modifier = Modifier
           .align(Alignment.TopEnd)
           .padding(top = 4.dp, end = 4.dp)
+          .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier)
           .clip(RoundedCornerShape(6.dp))
           .background(badgeColor)
-          .padding(horizontal = 4.dp, vertical = 1.5.dp)
-          .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier),
+          .padding(horizontal = 4.dp, vertical = 1.5.dp),
         contentAlignment = Alignment.Center
       ) {
         Text(
@@ -496,6 +510,7 @@ private fun NavRailItem(
           fontWeight = FontWeight.ExtraBold,
           color = MaterialTheme.colorScheme.onPrimary,
           maxLines = 1,
+          softWrap = false,
           style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
         )
       }

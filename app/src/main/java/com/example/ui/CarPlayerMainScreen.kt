@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -326,11 +327,10 @@ fun CarPlayerMainScreen(
     !showThemeDialog &&
     !showSleepTimerDialog
 
-  LaunchedEffect(canAutoHideControlsBar, controlsInteractionToken) {
+  LaunchedEffect(canAutoHideControlsBar, controlsInteractionToken, isControlsBarHidden) {
     if (!canAutoHideControlsBar) {
-      isControlsBarHidden = false
-    } else {
-      isControlsBarHidden = false
+      if (isControlsBarHidden) isControlsBarHidden = false
+    } else if (!isControlsBarHidden) {
       delay(12_000L)
       isControlsBarHidden = true
     }
@@ -378,7 +378,24 @@ fun CarPlayerMainScreen(
         currentMedia = currentMedia,
         isPlaying = isPlaying,
         isLiteMode = isLitePerformanceMode,
-        onReturnToNowPlaying = { viewModel.returnToNowPlaying() },
+        isControlsBarHidden = isAutoHideControlsBarEnabled && shouldHostControlsBar && isControlsBarHidden,
+        onReturnToNowPlaying = {
+          viewModel.returnToNowPlaying()
+          isControlsBarHidden = false
+          controlsInteractionToken++
+        },
+        onOrbClick = {
+          if (!isNowPlayingStageActive) {
+            viewModel.returnToNowPlaying()
+            isControlsBarHidden = false
+            controlsInteractionToken++
+          } else if (isControlsBarHidden) {
+            isControlsBarHidden = false
+            controlsInteractionToken++
+          } else if (canAutoHideControlsBar) {
+            isControlsBarHidden = true
+          }
+        },
         onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
         onOpenWebDav = { viewModel.toggleWebDavSheet() },
         onToggleHudDriving = { viewModel.toggleHudDrivingMode() },
@@ -395,25 +412,14 @@ fun CarPlayerMainScreen(
           modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
+            .clipToBounds()
         ) {
           val isWideLayout = maxWidth >= 580.dp
 
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .padding(bottom = if (isAutoHideControlsBarEnabled && shouldHostControlsBar) 22.dp else 0.dp)
-              .pointerInput(isAutoHideControlsBarEnabled, shouldHostControlsBar) {
-                if (!isAutoHideControlsBarEnabled || !shouldHostControlsBar) return@pointerInput
-                awaitPointerEventScope {
-                  while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.any { it.pressed }) {
-                      isControlsBarHidden = false
-                      controlsInteractionToken++
-                    }
-                  }
-                }
-              }
+              .padding(bottom = if (isAutoHideControlsBarEnabled && shouldHostControlsBar) 18.dp else 0.dp)
           ) {
             MainPlaybackStage(
               viewModel = viewModel,
@@ -424,12 +430,12 @@ fun CarPlayerMainScreen(
             )
           }
 
-          // Immersive Auto-Hide Overlay Controls Bar (slides smoothly over stage with zero layout jump)
+          // Immersive Auto-Hide Overlay Controls Bar: slides smoothly LEFT into the bottom-left Now-Playing orb
           if (isAutoHideControlsBarEnabled && shouldHostControlsBar) {
             androidx.compose.animation.AnimatedVisibility(
               visible = !isControlsBarHidden,
-              enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
-              exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(180)),
+              enter = slideInHorizontally(tween(260)) { -it } + fadeIn(tween(180)),
+              exit = slideOutHorizontally(tween(260)) { -it } + fadeOut(tween(180)),
               modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()

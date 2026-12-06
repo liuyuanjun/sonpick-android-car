@@ -95,14 +95,16 @@ object CarSystemHealthMonitor {
     prevProcCpuMs = -1L
     prevWallClockMs = -1L
 
-    // 在主线程安全注册帧率监控（先移除旧回调防止快速开关看板时重复注册）
-    mainHandler.post {
-      if (isMonitoring) {
-        try {
-          val choreographer = Choreographer.getInstance()
-          choreographer.removeFrameCallback(frameCallback)
-          choreographer.postFrameCallback(frameCallback)
-        } catch (_: Throwable) {}
+    // 在主线程安全注册帧率监控（先移除旧回调防止快速开关看板时重复注册；Robolectric 单元测试无真实 VSYNC 跳过以避免 Looper 永不空闲）
+    if (!"robolectric".equals(Build.FINGERPRINT, ignoreCase = true)) {
+      mainHandler.post {
+        if (isMonitoring) {
+          try {
+            val choreographer = Choreographer.getInstance()
+            choreographer.removeFrameCallback(frameCallback)
+            choreographer.postFrameCallback(frameCallback)
+          } catch (_: Throwable) {}
+        }
       }
     }
 

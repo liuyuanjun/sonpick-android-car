@@ -43,7 +43,10 @@ class Android11DialogAndCloudUiTest {
     // Click "私有云" on side rail -> full-screen PrivateCloudScreen appears
     composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
     composeTestRule.onNodeWithTag("private_cloud_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithText("私有云音乐中心").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("private_cloud_close_btn").assertIsDisplayed()
+    org.junit.Assert.assertTrue(
+      composeTestRule.onAllNodesWithText("私有云").fetchSemanticsNodes().size >= 2
+    )
     composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").assertIsDisplayed()
 
     // Jump from PrivateCloudScreen to full-screen WebDavConfigScreen
@@ -68,7 +71,7 @@ class Android11DialogAndCloudUiTest {
       }
     }
 
-    composeTestRule.onNodeWithText("车载声学均衡器").assertIsDisplayed()
+    composeTestRule.onNodeWithText("车载声学均衡器", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
     composeTestRule.onNodeWithTag("confirm_eq_btn").assertIsDisplayed()
   }

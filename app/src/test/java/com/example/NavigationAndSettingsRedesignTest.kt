@@ -71,57 +71,59 @@ class NavigationAndSettingsRedesignTest {
       }
     }
 
-    // Open embedded Settings Center -> left rail + orb stay visible, bottom controls bar hides
-    composeTestRule.onNodeWithTag("nav_item_settings").performClick()
-    composeTestRule.onNodeWithTag("car_settings_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("car_side_nav_bar").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
-    assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
-    assertEquals(SettingsTab.EQUALIZER, viewModel.activeSettingsTab.value)
-    composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("eq_replay_gain_toggle").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("eq_audio_fade_toggle").performScrollTo().assertIsDisplayed()
+    try {
+      // Open embedded Settings Center -> left rail + orb stay visible, bottom controls bar hides
+      composeTestRule.onNodeWithTag("nav_item_settings").performClick()
+      composeTestRule.onNodeWithTag("car_settings_screen").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("car_side_nav_bar").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
+      assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
+      assertEquals(SettingsTab.EQUALIZER, viewModel.activeSettingsTab.value)
+      composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("eq_replay_gain_toggle").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("eq_audio_fade_toggle").performScrollTo().assertIsDisplayed()
 
-    // Switch to Theme tab
-    composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
-    assertEquals(SettingsTab.THEME, viewModel.activeSettingsTab.value)
-    composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("settings_auto_night_toggle").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("settings_reset_theme_btn").assertIsDisplayed()
+      // Switch to Theme tab
+      composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
+      assertEquals(SettingsTab.THEME, viewModel.activeSettingsTab.value)
+      composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_auto_night_toggle").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_reset_theme_btn").assertIsDisplayed()
 
-    // Switch to Performance & Cache tab
-    composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
-    assertEquals(SettingsTab.PERFORMANCE, viewModel.activeSettingsTab.value)
-    composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
+      // Switch to Performance & Cache tab
+      composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
+      assertEquals(SettingsTab.PERFORMANCE, viewModel.activeSettingsTab.value)
+      composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
 
-    // Switch to Driving & Timer tab -> verify Auto-Resume, Keep Screen On, Auto-Hide Bar, Sleep Timer & Reverse Gear Mute
-    composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
-    assertEquals(SettingsTab.DRIVING_TIMER, viewModel.activeSettingsTab.value)
-    composeTestRule.onNodeWithTag("settings_auto_resume_toggle").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("settings_keep_screen_on_toggle").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("settings_auto_hide_bar_toggle").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("sleep_timer_option_15").performScrollTo().performClick()
-    assertTrue(viewModel.isSleepTimerActive.value)
-    assertEquals(15, viewModel.sleepTimerRemainingMin.value)
-    composeTestRule.onNodeWithTag("nav_settings_badge_sleep").assertIsDisplayed()
+      // Switch to Driving & Timer tab -> verify Auto-Resume, Keep Screen On, Auto-Hide Bar, Sleep Timer & Reverse Gear Mute
+      composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
+      assertEquals(SettingsTab.DRIVING_TIMER, viewModel.activeSettingsTab.value)
+      composeTestRule.onNodeWithTag("settings_auto_resume_toggle").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_keep_screen_on_toggle").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_auto_hide_bar_toggle").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("sleep_timer_option_15").performScrollTo().performClick()
+      assertTrue(viewModel.isSleepTimerActive.value)
+      assertEquals(15, viewModel.sleepTimerRemainingMin.value)
+      composeTestRule.onNodeWithTag("nav_settings_badge_sleep", useUnmergedTree = true).assertIsDisplayed()
 
-    // Toggle Reverse Gear Mute -> red R badge takes priority on left rail + bottom warning banner appears
-    composeTestRule.onNodeWithTag("settings_reverse_gear_toggle").performScrollTo().performClick()
-    assertTrue(viewModel.isReverseMuted.value)
-    composeTestRule.onNodeWithTag("nav_settings_badge_reverse").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("reverse_mute_banner").assertIsDisplayed()
+      // Toggle Reverse Gear Mute -> red R badge takes priority on left rail
+      composeTestRule.onNodeWithTag("settings_reverse_gear_toggle").performScrollTo().performClick()
+      assertTrue(viewModel.isReverseMuted.value)
+      composeTestRule.onNodeWithTag("nav_settings_badge_reverse", useUnmergedTree = true).assertIsDisplayed()
 
-    // Tap left-rail Now Playing orb -> closes Settings Center, returns to Now Playing & restores controls bar with audio spec pill
-    composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
-    composeTestRule.waitForIdle()
-    assertFalse(viewModel.showSettingsCenter.value)
-    assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
-    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("controls_audio_spec_badge").assertIsDisplayed()
-
-    // Clean up timer coroutine
-    viewModel.cancelSleepTimer()
+      // Tap left-rail Now Playing orb -> closes Settings Center, returns to Now Playing & restores controls bar with reverse mute banner + audio spec pill
+      composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
+      composeTestRule.waitForIdle()
+      assertFalse(viewModel.showSettingsCenter.value)
+      assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+      composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("reverse_mute_banner").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("controls_audio_spec_badge").assertIsDisplayed()
+    } finally {
+      // Always clean up timer coroutine so Robolectric looper exits immediately
+      viewModel.cancelSleepTimer()
+    }
   }
 
   @Test
@@ -209,5 +211,89 @@ class NavigationAndSettingsRedesignTest {
     assertEquals(0, composeTestRule.onAllNodesWithTag("vinyl_format_badge").fetchSemanticsNodes().size)
     // Redundant Vinyl/Poster text badge must be completely absent
     assertEquals(0, composeTestRule.onAllNodesWithTag("disc_mode_badge").fetchSemanticsNodes().size)
+  }
+
+  @Test
+  fun privateCloudUsesDualPaneWithUnifiedHeaderAndOrbReturnsToNowPlaying() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Open Private Cloud from left rail -> embedded dual-pane keeps left nav rail & hides bottom bar
+    composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
+    composeTestRule.onNodeWithTag("private_cloud_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("car_side_nav_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("private_cloud_close_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_cloud_cache_config_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("filter_offline_cached_chip").assertIsDisplayed()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
+
+    // Tap Now Playing orb -> closes Private Cloud and restores Now Playing + bottom controls bar
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
+    composeTestRule.waitForIdle()
+    assertFalse(viewModel.showWebDavSheet.value)
+    assertEquals(ViewMode.MUSIC, viewModel.currentViewMode.value)
+    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+  }
+
+  @Test
+  fun nowPlayingOrbTogglesControlsBarExpandWhenTuckedInImmersiveMode() {
+    val viewModel = CarPlayerViewModel()
+    viewModel.toggleAutoHideControlsBar(true)
+    val sampleTrack = com.example.model.MediaItem(
+      id = "orb_test_1",
+      title = "夜曲",
+      artist = "周杰伦",
+      album = "十一月的萧邦",
+      durationSec = 226,
+      format = "FLAC",
+      audioSpecs = "960k",
+      source = com.example.model.MediaSource.LOCAL,
+      gradientStart = 0xFF0D324D,
+      gradientEnd = 0xFF007A87
+    )
+    viewModel.selectMedia(sampleTrack)
+
+    composeTestRule.mainClock.autoAdvance = false
+    try {
+      composeTestRule.setContent {
+        MyApplicationTheme {
+          CarPlayerMainScreen(viewModel = viewModel)
+        }
+      }
+      composeTestRule.mainClock.advanceTimeByFrame()
+
+      composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+      assertEquals(
+        0,
+        composeTestRule.onAllNodesWithTag("nav_orb_expand_indicator", useUnmergedTree = true)
+          .fetchSemanticsNodes().size
+      )
+
+      // Tap bottom-left Now Playing orb -> tucks controls bar left into the orb
+      composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
+      composeTestRule.mainClock.advanceTimeBy(400)
+      composeTestRule.onNodeWithTag("nav_orb_expand_indicator", useUnmergedTree = true).assertIsDisplayed()
+      composeTestRule.onNodeWithTag("controls_bar_wake_zone").assertIsDisplayed()
+
+      // Tap bottom-left Now Playing orb again -> expands controls bar back out immediately
+      composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
+      composeTestRule.mainClock.advanceTimeBy(400)
+      composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+      assertEquals(
+        0,
+        composeTestRule.onAllNodesWithTag("nav_orb_expand_indicator", useUnmergedTree = true)
+          .fetchSemanticsNodes().size
+      )
+    } finally {
+      if (viewModel.isPlaying.value) {
+        viewModel.togglePlayPause()
+      }
+      composeTestRule.mainClock.autoAdvance = true
+      composeTestRule.mainClock.advanceTimeByFrame()
+    }
   }
 }

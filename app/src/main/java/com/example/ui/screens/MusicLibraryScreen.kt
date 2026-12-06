@@ -107,6 +107,7 @@ import com.example.model.MediaSource
 import com.example.model.PlaybackQueueContext
 import com.example.ui.components.AlphabetIndexBar
 import com.example.ui.components.AlphabetScrubBubble
+import com.example.ui.components.CarSubScreenHeader
 import com.example.ui.components.resolveCoilCoverModel
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
@@ -119,6 +120,7 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import com.example.ui.theme.CarUiTokens
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -773,40 +775,24 @@ private fun LibraryRootHeader(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      // Row 1: Title + 7-Tab Scrollable Segmented Switcher + Search + Close
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier.weight(1f, fill = false)
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Default.LibraryMusic,
-              contentDescription = null,
-              tint = CarCyan,
-              modifier = Modifier.size(21.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "音乐库",
-              fontSize = 19.sp,
-              fontWeight = FontWeight.Bold,
-              color = CarTextPrimary
-            )
-          }
-
-          // 7-Tab Scrollable Segmented Switcher
+      // Row 1: Unified Single-Row 44dp Header + 7-Tab Scrollable Segmented Switcher + Search + Compact Close
+      CarSubScreenHeader(
+        title = "音乐库",
+        icon = Icons.Default.LibraryMusic,
+        iconTint = CarCyan,
+        showBackArrow = false,
+        showCloseButton = true,
+        onClose = onClose,
+        closeButtonTestTag = "close_music_library_btn",
+        closeContentDescription = "关闭音乐库",
+        centerContent = {
           Row(
             modifier = Modifier
+              .weight(1f, fill = false)
               .horizontalScroll(rememberScrollState())
-              .clip(RoundedCornerShape(12.dp))
+              .clip(CarUiTokens.CardShape)
               .background(CarSurfaceVariant.copy(alpha = 0.85f))
-              .border(0.8.dp, CarBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+              .border(0.8.dp, CarBorder.copy(alpha = 0.7f), CarUiTokens.CardShape)
               .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
           ) {
@@ -860,52 +846,19 @@ private fun LibraryRootHeader(
               testTag = "library_tab_playlists"
             )
           }
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          if (isWide) {
+        },
+        actions = if (isWide) {
+          {
             LibrarySearchInput(
               value = searchQuery,
               onValueChange = onSearchChange,
-              modifier = Modifier.width(184.dp)
+              modifier = Modifier.width(176.dp)
             )
           }
-
-          Box(
-            modifier = Modifier
-              .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-              .clip(RoundedCornerShape(10.dp))
-              .background(CarSurfaceVariant.copy(alpha = 0.8f))
-              .clickable { onClose() }
-              .padding(horizontal = 10.dp, vertical = 7.dp)
-              .testTag("close_music_library_btn"),
-            contentAlignment = Alignment.Center
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "返回播放",
-                tint = CarTextSecondary,
-                modifier = Modifier.size(16.dp)
-              )
-              if (isWide) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = "返回播放",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Medium,
-                  color = CarTextSecondary
-                )
-              }
-            }
-          }
+        } else {
+          null
         }
-      }
+      )
 
       if (!isWide) {
         LibrarySearchInput(

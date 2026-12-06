@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,9 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -42,7 +45,10 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -56,6 +62,8 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.engine.CarGaplessPreloadEngine
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +99,9 @@ import com.example.model.MediaItem
 import com.example.model.WebDavConfig
 import com.example.model.WebDavServer
 import com.example.scanner.CloudScanProgress
+import com.example.ui.components.CarAutoDismissToast
+import com.example.ui.components.CarHeaderActionButton
+import com.example.ui.components.CarSubScreenHeader
 import com.example.ui.dialogs.CarDialogContainer
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
@@ -101,6 +114,8 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import com.example.ui.theme.CarUiTokens
+import com.example.ui.theme.LocalCarTheme
 import com.example.viewmodel.RemoteMediaFilter
 import com.example.webdav.WebDavDirectoryResult
 import com.example.webdav.WebDavEngine
@@ -151,16 +166,38 @@ fun PrivateCloudScreen(
 ) {
   BackHandler(onBack = onClose)
 
-  var activeTab by remember { mutableStateOf(1) } // 1: 云端音乐馆, 2: 目录浏览, 0: 服务设置
+  var activeTab by remember { mutableStateOf(1) } // 1: 云端音乐馆, 2: 目录浏览, 0: 服务管理
   var showAddDialog by remember { mutableStateOf(false) }
   var editingServer by remember { mutableStateOf<WebDavServer?>(null) }
   var pendingDeleteServer by remember { mutableStateOf<WebDavServer?>(null) }
   var showClearAllConfirmDialog by remember { mutableStateOf(false) }
   var showCacheConfigDialog by remember { mutableStateOf(false) }
   var onlyOfflineCached by remember { mutableStateOf(false) }
+  var showCloudFilterMenu by remember { mutableStateOf(false) }
+  var showDirFilterMenu by remember { mutableStateOf(false) }
+  var showServerSwitcherMenu by remember { mutableStateOf(false) }
   var cloudSearchQuery by remember { mutableStateOf("") }
   var searchQuery by remember { mutableStateOf("") }
   var toastMessage by remember { mutableStateOf<String?>(null) }
+  var lastAnnouncedSyncMsg by remember { mutableStateOf<String?>(null) }
+
+  val themePrimary = LocalCarTheme.current.primary
+
+  // Show sync completion as a transient 3-second floating toast instead of a permanent banner
+  LaunchedEffect(cloudScanProgress.isScanning, cloudScanProgress.message) {
+    val msg = cloudScanProgress.message
+    if (!cloudScanProgress.isScanning && msg.isNotBlank() && msg != lastAnnouncedSyncMsg) {
+      lastAnnouncedSyncMsg = msg
+      toastMessage = msg
+    }
+  }
+
+  val activeServerName = remember(servers, savedConfigs) {
+    val defaultCfg = savedConfigs.firstOrNull { it.isDefault }
+    servers.firstOrNull { it.id == defaultCfg?.id }?.name
+      ?: servers.firstOrNull { it.isConnected }?.name
+      ?: servers.firstOrNull()?.name
+  }
 
   val rawResources = directoryResult?.resources ?: emptyList()
 
@@ -200,6 +237,8 @@ fun PrivateCloudScreen(
     }
   }
 
+  val limitLabel = if (maxCacheSizeMb >= 1024) "${maxCacheSizeMb / 1024}GB" else "${maxCacheSizeMb}MB"
+
   BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
@@ -207,841 +246,971 @@ fun PrivateCloudScreen(
       .then(if (!embeddedInStage) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
       .testTag("private_cloud_screen")
   ) {
-    val isCompactPhone = maxWidth < 600.dp
+    val isWideDualPane = maxWidth >= 560.dp
 
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = if (isCompactPhone) 14.dp else 20.dp, vertical = 14.dp)
+        .padding(
+          horizontal = if (isWideDualPane) CarUiTokens.PageHorizontalPaddingWide else CarUiTokens.PageHorizontalPaddingCompact,
+          vertical = CarUiTokens.PageVerticalPadding
+        )
     ) {
-      // 1. Full-Screen Header (matches WebDavConfigScreen)
-      if (isCompactPhone) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-          ) {
-            PrivateCloudTitleRow(onClose = onClose)
-          }
-
-          FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            HeaderActionButtons(
-              activeTab = activeTab,
-              cloudScanProgress = cloudScanProgress,
-              displayedResources = displayedResources,
-              onOpenConfigScreen = {
-                onClose()
-                onOpenConfigScreen()
-              },
-              onOpenAddDialog = {
-                editingServer = null
-                showAddDialog = true
-              },
-              onSyncCloudLibrary = { onSyncCloudLibrary(true) },
-              onAddAll = {
-                val mediaFiles = displayedResources.filter { it.isAudio || it.isVideo }
-                if (mediaFiles.isNotEmpty()) {
-                  onAddAllToPlaylist(mediaFiles)
-                  toastMessage = "已将 ${mediaFiles.size} 首云端曲目加入播放队列"
-                }
-              }
-            )
-          }
-        }
-      } else {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-          PrivateCloudTitleRow(onClose = onClose)
-
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            HeaderActionButtons(
-              activeTab = activeTab,
-              cloudScanProgress = cloudScanProgress,
-              displayedResources = displayedResources,
-              onOpenConfigScreen = {
-                onClose()
-                onOpenConfigScreen()
-              },
-              onOpenAddDialog = {
-                editingServer = null
-                showAddDialog = true
-              },
-              onSyncCloudLibrary = { onSyncCloudLibrary(true) },
-              onAddAll = {
-                val mediaFiles = displayedResources.filter { it.isAudio || it.isVideo }
-                if (mediaFiles.isNotEmpty()) {
-                  onAddAllToPlaylist(mediaFiles)
-                  toastMessage = "已将 ${mediaFiles.size} 首云端曲目加入播放队列"
-                }
-              }
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // 2. Segmented Tab Bar
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(CarSurface)
-          .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
-          .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        CloudSegmentTab(
-          label = "云端音乐馆 (${cloudMediaList.size})",
-          selected = activeTab == 1,
-          onClick = { activeTab = 1 },
-          testTag = "tab_cloud_music_library",
-          modifier = Modifier.weight(1f)
-        )
-        CloudSegmentTab(
-          label = "目录浏览",
-          selected = activeTab == 2,
-          onClick = { activeTab = 2 },
-          testTag = "tab_remote_browser",
-          modifier = Modifier.weight(1f)
-        )
-        CloudSegmentTab(
-          label = "服务设置 (${servers.size})",
-          selected = activeTab == 0,
-          onClick = { activeTab = 0 },
-          testTag = "tab_mount_manager",
-          modifier = Modifier.weight(1f)
-        )
-      }
-
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // 3. Spacious Tab Body
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .weight(1f)
-      ) {
-        when (activeTab) {
-          1 -> {
-            // Tab 1: Pure Cloud Music Library (Steve Jobs philosophy)
-            Column(
-              modifier = Modifier.fillMaxSize(),
-              verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              if (cloudScanProgress.isScanning) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CarCyan.copy(alpha = 0.14f))
-                    .border(1.dp, CarCyan.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("cloud_scanning_banner"),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  CircularProgressIndicator(
-                    color = CarCyan,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp)
-                  )
-                  Spacer(modifier = Modifier.width(10.dp))
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = "${cloudScanProgress.workerThreads} 线程并发增量扫描中 (已扫 ${cloudScanProgress.scannedFolders} 目录 • 发现 ${cloudScanProgress.totalSongsFound} 首)",
-                      fontSize = 13.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = CarCyan
-                    )
-                    Text(
-                      text = cloudScanProgress.message,
-                      fontSize = 11.sp,
-                      color = CarTextSecondary,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis
-                    )
-                  }
-                }
-              } else if (cloudScanProgress.message.isNotBlank()) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CarGreen.copy(alpha = 0.12f))
-                    .border(1.dp, CarGreen.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("cloud_sync_summary_banner"),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Check,
-                      contentDescription = null,
-                      tint = CarGreen,
-                      modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                      text = cloudScanProgress.message,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Medium,
-                      color = CarGreen,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis
-                    )
-                  }
-                }
-              }
-
-              // Offline Cache Filter & Quota Controls Row
-              FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+      // 1. Unified Single-Row 44dp Header (no redundant left back arrow, no subtitle)
+      CarSubScreenHeader(
+        title = "私有云",
+        icon = Icons.Default.Cloud,
+        iconTint = CarCyan,
+        showBackArrow = false,
+        showCloseButton = true,
+        onClose = onClose,
+        closeButtonTestTag = "private_cloud_close_btn",
+        closeContentDescription = "关闭私有云",
+        leadingAccessory = if (!activeServerName.isNullOrBlank()) {
+          {
+            Box {
+              Row(
+                modifier = Modifier
+                  .height(30.dp)
+                  .clip(CarUiTokens.ChipShape)
+                  .background(CarSurfaceVariant.copy(alpha = 0.85f))
+                  .border(0.8.dp, CarBorder, CarUiTokens.ChipShape)
+                  .clickable(enabled = servers.size > 1) { showServerSwitcherMenu = true }
+                  .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
               ) {
                 Box(
                   modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (onlyOfflineCached) CarGreen.copy(alpha = 0.22f) else CarSurfaceVariant)
-                    .border(
-                      width = 1.dp,
-                      color = if (onlyOfflineCached) CarGreen else CarBorder,
-                      shape = RoundedCornerShape(8.dp)
-                    )
-                    .clickable { onlyOfflineCached = !onlyOfflineCached }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("filter_offline_cached_chip")
-                ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                      imageVector = Icons.Default.CloudDone,
-                      contentDescription = null,
-                      tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
-                      modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                      text = "仅看已缓存离线可播 ($offlineCachedCount)",
-                      fontSize = 11.sp,
-                      fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Medium,
-                      color = if (onlyOfflineCached) CarGreen else CarTextSecondary
-                    )
-                  }
-                }
-
-                val limitLabel = if (maxCacheSizeMb >= 1024) "${maxCacheSizeMb / 1024}GB" else "${maxCacheSizeMb}MB"
-                Box(
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(CarAmber.copy(alpha = 0.14f))
-                    .border(1.dp, CarAmber.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                    .clickable { showCacheConfigDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("open_cloud_cache_config_btn")
-                ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                      imageVector = Icons.Default.Storage,
-                      contentDescription = null,
-                      tint = CarAmber,
-                      modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                      text = "本地缓存: ${cacheSizeMb}MB / $limitLabel • 配置上限",
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = CarAmber
-                    )
-                  }
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(CarGreen)
+                )
+                Text(
+                  text = activeServerName,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = CarTextSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                if (servers.size > 1) {
+                  Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = "切换服务器",
+                    tint = CarTextSecondary,
+                    modifier = Modifier.size(16.dp)
+                  )
                 }
               }
 
-              // Search & Stats Bar
-              if (isCompactPhone) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                  CloudSearchBar(
-                    query = cloudSearchQuery,
-                    onQueryChange = { cloudSearchQuery = it },
-                    placeholder = "搜索云端歌曲、歌手、专辑...",
-                    modifier = Modifier.fillMaxWidth()
+              DropdownMenu(
+                expanded = showServerSwitcherMenu,
+                onDismissRequest = { showServerSwitcherMenu = false },
+                modifier = Modifier.background(CarSurface)
+              ) {
+                servers.forEach { srv ->
+                  DropdownMenuItem(
+                    text = {
+                      Text(
+                        text = srv.name,
+                        fontSize = 12.sp,
+                        fontWeight = if (srv.isConnected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (srv.isConnected) CarCyan else CarTextPrimary
+                      )
+                    },
+                    onClick = {
+                      showServerSwitcherMenu = false
+                      onToggleServer(srv.id)
+                      toastMessage = "已切换私有云：${srv.name}"
+                    }
                   )
+                }
+              }
+            }
+          }
+        } else {
+          null
+        },
+        actions = {
+          HeaderActionButtons(
+            activeTab = activeTab,
+            cloudScanProgress = cloudScanProgress,
+            displayedResources = displayedResources,
+            compactLabels = !isWideDualPane,
+            onOpenConfigScreen = {
+              onClose()
+              onOpenConfigScreen()
+            },
+            onOpenAddDialog = {
+              editingServer = null
+              showAddDialog = true
+            },
+            onSyncCloudLibrary = { onSyncCloudLibrary(true) },
+            onAddAll = {
+              val mediaFiles = displayedResources.filter { it.isAudio || it.isVideo }
+              if (mediaFiles.isNotEmpty()) {
+                onAddAllToPlaylist(mediaFiles)
+                toastMessage = "已将 ${mediaFiles.size} 首云端曲目加入播放队列"
+              }
+            }
+          )
+        }
+      )
+
+      Spacer(modifier = Modifier.height(CarUiTokens.SectionSpacing))
+
+      // Reusable Right Content Pane Body (maximum vertical height devoted to track list!)
+      val tabContentBody: @Composable (Modifier) -> Unit = { contentModifier ->
+        Box(modifier = contentModifier) {
+          when (activeTab) {
+            1 -> {
+              // Tab 1: Pure Cloud Music Library
+              Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)
+              ) {
+                // Active scanning compact bar (disappears automatically when finished)
+                if (cloudScanProgress.isScanning) {
                   Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(34.dp)
+                      .clip(CarUiTokens.ChipShape)
+                      .background(CarCyan.copy(alpha = 0.14f))
+                      .border(0.8.dp, CarCyan.copy(alpha = 0.55f), CarUiTokens.ChipShape)
+                      .padding(horizontal = 10.dp)
+                      .testTag("cloud_scanning_banner"),
                     verticalAlignment = Alignment.CenterVertically
                   ) {
-                    Text(
-                      text = "共 ${filteredCloudList.size} 首无损曲目 • 自动匹配封面与歌词",
-                      fontSize = 12.sp,
-                      color = CarTextSecondary
+                    CircularProgressIndicator(
+                      color = CarCyan,
+                      strokeWidth = 2.dp,
+                      modifier = Modifier.size(14.dp)
                     )
-                    if (filteredCloudList.isNotEmpty()) {
-                      PlayAllChip(
-                        onClick = {
-                          onPlayRemoteMedia(filteredCloudList.first())
-                          onClose()
-                        }
-                      )
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                      text = "${cloudScanProgress.workerThreads}线程扫描中 · 已扫 ${cloudScanProgress.scannedFolders} 目录 · 发现 ${cloudScanProgress.totalSongsFound} 首",
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = CarCyan,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f)
+                    )
                   }
                 }
-              } else {
+
+                // Single 38dp Toolbar Row: Search (with live count placeholder) + Filter Dropdown + Play All (+ Compact Cache btn on narrow phone)
                 Row(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                  ) {
-                    Text(
-                      text = "已发现 ${filteredCloudList.size} 首云端曲目 (自动关联封面与歌词)",
-                      fontSize = 12.sp,
-                      color = CarTextSecondary,
-                      fontWeight = FontWeight.Medium
-                    )
-                    if (filteredCloudList.isNotEmpty()) {
-                      PlayAllChip(
-                        onClick = {
-                          onPlayRemoteMedia(filteredCloudList.first())
-                          onClose()
-                        }
-                      )
-                    }
-                  }
-
                   CloudSearchBar(
                     query = cloudSearchQuery,
                     onQueryChange = { cloudSearchQuery = it },
-                    placeholder = "搜索云端歌曲、歌手...",
-                    modifier = Modifier.width(260.dp)
+                    placeholder = "搜索 ${filteredCloudList.size} 首云端曲目、歌手、专辑...",
+                    modifier = Modifier.weight(1f)
                   )
-                }
-              }
 
-              if (cloudMediaList.isEmpty() && !cloudScanProgress.isScanning) {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(CarSurface)
-                    .border(1.dp, CarBorder, RoundedCornerShape(14.dp))
-                    .padding(24.dp),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Album,
-                      contentDescription = null,
-                      tint = CarCyan,
-                      modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                      text = "尚未同步私有云音乐库",
-                      fontSize = 16.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = CarTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                      text = "无需在繁杂的歌手、专辑文件夹中逐层翻找。\n系统将自动深度扫描全盘目录，为您整理出带封面与歌词的纯粹曲库。",
-                      fontSize = 12.sp,
-                      color = CarTextSecondary,
-                      textAlign = TextAlign.Center,
-                      lineHeight = 18.sp
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    FlowRow(
-                      horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                      verticalArrangement = Arrangement.spacedBy(10.dp)
+                  // Filter Dropdown Pill (All vs Offline Cached Only)
+                  Box {
+                    Row(
+                      modifier = Modifier
+                        .height(CarUiTokens.ToolbarControlHeight)
+                        .clip(CarUiTokens.CardShape)
+                        .background(if (onlyOfflineCached) CarGreen.copy(alpha = 0.2f) else CarSurfaceVariant)
+                        .border(
+                          width = 0.9.dp,
+                          color = if (onlyOfflineCached) CarGreen else CarBorder,
+                          shape = CarUiTokens.CardShape
+                        )
+                        .clickable { showCloudFilterMenu = true }
+                        .padding(horizontal = 10.dp)
+                        .testTag("filter_offline_cached_chip"),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                      Button(
-                        onClick = { onSyncCloudLibrary(true) },
-                        colors = ButtonDefaults.buttonColors(
-                          containerColor = CarCyan,
-                          contentColor = Color(0xFF04141B)
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                      ) {
-                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("一键递归同步私有云音乐库", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
-                      }
+                      Icon(
+                        imageVector = if (onlyOfflineCached) Icons.Default.CloudDone else Icons.Default.FilterList,
+                        contentDescription = "筛选云端曲目",
+                        tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
+                        modifier = Modifier.size(15.dp)
+                      )
+                      Text(
+                        text = if (onlyOfflineCached) "已缓存 ($offlineCachedCount)" else "全部",
+                        fontSize = 11.5.sp,
+                        fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Medium,
+                        color = if (onlyOfflineCached) CarGreen else CarTextPrimary,
+                        maxLines = 1
+                      )
+                      Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
+                        modifier = Modifier.size(16.dp)
+                      )
+                    }
 
-                      if (servers.isEmpty()) {
-                        Button(
-                          onClick = {
-                            onClose()
-                            onOpenConfigScreen()
-                          },
-                          colors = ButtonDefaults.buttonColors(
-                            containerColor = CarAmber,
-                            contentColor = Color(0xFF140D04)
-                          ),
-                          shape = RoundedCornerShape(10.dp),
-                          modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                          Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                          Spacer(modifier = Modifier.width(6.dp))
-                          Text("先去配置与测速", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF140D04))
+                    DropdownMenu(
+                      expanded = showCloudFilterMenu,
+                      onDismissRequest = { showCloudFilterMenu = false },
+                      modifier = Modifier.background(CarSurface)
+                    ) {
+                      DropdownMenuItem(
+                        text = {
+                          Text(
+                            text = "全部曲目 (${cloudMediaList.size})",
+                            fontSize = 12.sp,
+                            fontWeight = if (!onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
+                            color = if (!onlyOfflineCached) CarCyan else CarTextPrimary
+                          )
+                        },
+                        onClick = {
+                          onlyOfflineCached = false
+                          showCloudFilterMenu = false
                         }
+                      )
+                      DropdownMenuItem(
+                        text = {
+                          Text(
+                            text = "仅看已缓存离线可播 ($offlineCachedCount)",
+                            fontSize = 12.sp,
+                            fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
+                            color = if (onlyOfflineCached) CarGreen else CarTextPrimary
+                          )
+                        },
+                        onClick = {
+                          onlyOfflineCached = true
+                          showCloudFilterMenu = false
+                        }
+                      )
+                    }
+                  }
+
+                  if (!isWideDualPane) {
+                    // Compact Cache Quota trigger on narrow phone (wide mode puts this in left sidebar bottom)
+                    Box(
+                      modifier = Modifier
+                        .height(CarUiTokens.ToolbarControlHeight)
+                        .clip(CarUiTokens.CardShape)
+                        .background(CarAmber.copy(alpha = 0.14f))
+                        .border(0.9.dp, CarAmber.copy(alpha = 0.5f), CarUiTokens.CardShape)
+                        .clickable { showCacheConfigDialog = true }
+                        .padding(horizontal = 9.dp)
+                        .testTag("open_cloud_cache_config_btn"),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                          imageVector = Icons.Default.Storage,
+                          contentDescription = "缓存设置",
+                          tint = CarAmber,
+                          modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                          text = "$limitLabel",
+                          fontSize = 11.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = CarAmber
+                        )
                       }
                     }
                   }
-                }
-              } else if (filteredCloudList.isEmpty()) {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(CarSurface)
-                    .border(1.dp, CarBorder, RoundedCornerShape(14.dp)),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Text(
-                    text = "没有找到匹配 \"$cloudSearchQuery\" 的云端歌曲",
-                    fontSize = 13.sp,
-                    color = CarTextMuted
-                  )
-                }
-              } else {
-                LazyColumn(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                  contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                  items(filteredCloudList, key = { it.id }) { item ->
-                    val isCached = item.isOfflineCached || cachedTrackIds.contains(item.id)
-                    val isDownloading = downloadingTrackId == item.id
-                    CloudTrackCard(
-                      item = item,
-                      isOfflineCached = isCached,
-                      isDownloading = isDownloading,
-                      downloadProgressPercent = if (isDownloading) downloadProgressPercent else 0,
-                      onDownloadClick = {
-                        if (isCached) {
-                          onRemoveTrackFromCache(item.id)
-                          toastMessage = "已移除《${item.title}》的本地离线缓存"
-                        } else {
-                          onDownloadTrackForOffline(item)
-                          toastMessage = "正在缓存《${item.title}》到本地离线空间..."
-                        }
-                      },
+
+                  if (filteredCloudList.isNotEmpty() && isWideDualPane) {
+                    PlayAllChip(
                       onClick = {
-                        onPlayRemoteMedia(item)
+                        onPlayRemoteMedia(filteredCloudList.first())
                         onClose()
                       }
                     )
                   }
                 }
-              }
-            }
-          }
 
-          2 -> {
-            // Tab 2: Directory Tree Browser
-            Column(
-              modifier = Modifier.fillMaxSize(),
-              verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              if (directoryResult?.subDirectories?.isNotEmpty() == true && directoryResult.audioFiles.isEmpty()) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CarAmber.copy(alpha = 0.14f))
-                    .border(0.8.dp, CarAmber.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = "检测到当前目录包含 ${directoryResult.subDirectories.size} 个子文件夹，建议使用【云端音乐馆】自动全盘整理。",
-                    fontSize = 11.sp,
-                    color = CarAmber,
-                    modifier = Modifier.weight(1f)
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Button(
-                    onClick = {
-                      activeTab = 1
-                      onSyncCloudLibrary(true)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CarAmber, contentColor = Color(0xFF1A1200)),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 36.dp)
-                  ) {
-                    Text("一键全盘同步", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1200))
-                  }
-                }
-              }
-
-              AnimatedVisibility(visible = toastMessage != null) {
-                toastMessage?.let { msg ->
-                  Row(
+                // Track List / Empty States (occupies 100% of remaining vertical space!)
+                if (cloudMediaList.isEmpty() && !cloudScanProgress.isScanning) {
+                  Box(
                     modifier = Modifier
                       .fillMaxWidth()
-                      .clip(RoundedCornerShape(8.dp))
-                      .background(CarGreen.copy(alpha = 0.18f))
-                      .border(1.dp, CarGreen, RoundedCornerShape(8.dp))
-                      .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                      .weight(1f)
+                      .clip(CarUiTokens.ContainerShape)
+                      .background(CarSurface)
+                      .border(1.dp, CarBorder, CarUiTokens.ContainerShape)
+                      .padding(20.dp),
+                    contentAlignment = Alignment.Center
                   ) {
-                    Text(text = msg, fontSize = 12.sp, color = CarGreen, fontWeight = FontWeight.Bold)
-                    IconButton(onClick = { toastMessage = null }, modifier = Modifier.size(28.dp)) {
-                      Icon(Icons.Default.Check, contentDescription = "OK", tint = CarGreen, modifier = Modifier.size(16.dp))
-                    }
-                  }
-                }
-              }
-
-              // Path Breadcrumb Bar
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(CarSurface)
-                  .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
-                  .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.weight(1f)
-                ) {
-                  if (currentPath != "/" && currentPath.isNotBlank()) {
-                    IconButton(
-                      onClick = onNavigateUp,
-                      modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(CarCyan.copy(alpha = 0.2f))
-                        .testTag("navigate_up_btn")
+                    Column(
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.Center
                     ) {
                       Icon(
-                        imageVector = Icons.Default.ArrowUpward,
-                        contentDescription = "返回上级目录",
+                        imageVector = Icons.Default.Album,
+                        contentDescription = null,
                         tint = CarCyan,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(44.dp)
+                      )
+                      Spacer(modifier = Modifier.height(10.dp))
+                      Text(
+                        text = "尚未同步私有云音乐库",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CarTextPrimary
+                      )
+                      Spacer(modifier = Modifier.height(5.dp))
+                      Text(
+                        text = "自动深度扫描全盘目录，整理带封面与歌词的纯粹无损曲库。",
+                        fontSize = 12.sp,
+                        color = CarTextSecondary,
+                        textAlign = TextAlign.Center
+                      )
+                      Spacer(modifier = Modifier.height(16.dp))
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                        Button(
+                          onClick = { onSyncCloudLibrary(true) },
+                          colors = ButtonDefaults.buttonColors(
+                            containerColor = CarCyan,
+                            contentColor = Color(0xFF04141B)
+                          ),
+                          shape = CarUiTokens.CardShape,
+                          modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                          Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("一键同步私有云曲库", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+                        }
+
+                        if (servers.isEmpty()) {
+                          Button(
+                            onClick = {
+                              onClose()
+                              onOpenConfigScreen()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                              containerColor = CarAmber,
+                              contentColor = Color(0xFF140D04)
+                            ),
+                            shape = CarUiTokens.CardShape,
+                            modifier = Modifier.heightIn(min = 44.dp)
+                          ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("先去配置与测速", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF140D04))
+                          }
+                        }
+                      }
+                    }
+                  }
+                } else if (filteredCloudList.isEmpty()) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .weight(1f)
+                      .clip(CarUiTokens.ContainerShape)
+                      .background(CarSurface)
+                      .border(1.dp, CarBorder, CarUiTokens.ContainerShape),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Text(
+                      text = if (onlyOfflineCached) "暂无已离线缓存的云端曲目" else "没有找到匹配 \"$cloudSearchQuery\" 的云端歌曲",
+                      fontSize = 13.sp,
+                      color = CarTextMuted
+                    )
+                  }
+                } else {
+                  LazyColumn(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing),
+                    contentPadding = PaddingValues(bottom = 8.dp)
+                  ) {
+                    items(filteredCloudList, key = { it.id }) { item ->
+                      val isCached = item.isOfflineCached || cachedTrackIds.contains(item.id)
+                      val isDownloading = downloadingTrackId == item.id
+                      CloudTrackCard(
+                        item = item,
+                        isOfflineCached = isCached,
+                        isDownloading = isDownloading,
+                        downloadProgressPercent = if (isDownloading) downloadProgressPercent else 0,
+                        onDownloadClick = {
+                          if (isCached) {
+                            onRemoveTrackFromCache(item.id)
+                            toastMessage = "已移除《${item.title}》的本地离线缓存"
+                          } else {
+                            onDownloadTrackForOffline(item)
+                            toastMessage = "正在缓存《${item.title}》到本地离线空间..."
+                          }
+                        },
+                        onClick = {
+                          onPlayRemoteMedia(item)
+                          onClose()
+                        }
                       )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                  }
-
-                  Icon(
-                    imageVector = Icons.Default.Folder,
-                    contentDescription = null,
-                    tint = CarAmber,
-                    modifier = Modifier.size(18.dp)
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = currentPath.ifEmpty { "/" },
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = CarCyan,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-
-                IconButton(
-                  onClick = onRefreshDirectory,
-                  enabled = !isLoading,
-                  modifier = Modifier
-                    .size(48.dp)
-                    .testTag("refresh_directory_btn")
-                ) {
-                  if (isLoading) {
-                    CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                  } else {
-                    Icon(
-                      imageVector = Icons.Default.Refresh,
-                      contentDescription = "刷新",
-                      tint = CarTextSecondary,
-                      modifier = Modifier.size(20.dp)
-                    )
                   }
                 }
               }
+            }
 
-              // Filter Chips & Search Bar (responsive wrap)
-              FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            2 -> {
+              // Tab 2: Compact Directory Tree Browser
+              Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)
               ) {
-                RemoteMediaFilter.values().forEach { itemFilter ->
-                  val selected = (filter == itemFilter)
-                  val count = when (itemFilter) {
+                // Single Compact Row: Path Breadcrumb + Search + Type Dropdown + Refresh
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  // Path Bar
+                  Row(
+                    modifier = Modifier
+                      .weight(1f)
+                      .height(CarUiTokens.ToolbarControlHeight)
+                      .clip(CarUiTokens.CardShape)
+                      .background(CarSurface)
+                      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+                      .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    if (currentPath != "/" && currentPath.isNotBlank()) {
+                      Box(
+                        modifier = Modifier
+                          .size(28.dp)
+                          .clip(CircleShape)
+                          .background(CarCyan.copy(alpha = 0.2f))
+                          .clickable(onClick = onNavigateUp)
+                          .testTag("navigate_up_btn"),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = Icons.Default.ArrowUpward,
+                          contentDescription = "返回上级目录",
+                          tint = CarCyan,
+                          modifier = Modifier.size(16.dp)
+                        )
+                      }
+                      Spacer(modifier = Modifier.width(6.dp))
+                    }
+
+                    Icon(
+                      imageVector = Icons.Default.Folder,
+                      contentDescription = null,
+                      tint = CarAmber,
+                      modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = currentPath.ifEmpty { "/" },
+                      fontSize = 11.5.sp,
+                      fontFamily = FontFamily.Monospace,
+                      color = CarCyan,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f)
+                    )
+
+                    Box(
+                      modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !isLoading, onClick = onRefreshDirectory)
+                        .testTag("refresh_directory_btn"),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      if (isLoading) {
+                        CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                      } else {
+                        Icon(
+                          imageVector = Icons.Default.Refresh,
+                          contentDescription = "刷新",
+                          tint = CarTextSecondary,
+                          modifier = Modifier.size(16.dp)
+                        )
+                      }
+                    }
+                  }
+
+                  // Compact Filter Dropdown (ALL / AUDIO / VIDEO / FOLDER)
+                  val currentFilterCount = when (filter) {
                     RemoteMediaFilter.ALL -> rawResources.size
                     RemoteMediaFilter.AUDIO -> directoryResult?.audioFiles?.size ?: 0
                     RemoteMediaFilter.VIDEO -> directoryResult?.videoFiles?.size ?: 0
                     RemoteMediaFilter.FOLDER -> directoryResult?.subDirectories?.size ?: 0
                   }
-                  Box(
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(8.dp))
-                      .background(if (selected) CarCyan.copy(alpha = 0.22f) else CarSurfaceVariant)
-                      .border(
-                        width = if (selected) 1.dp else 0.8.dp,
-                        color = if (selected) CarCyan else CarBorder,
-                        shape = RoundedCornerShape(8.dp)
+                  Box {
+                    Row(
+                      modifier = Modifier
+                        .height(CarUiTokens.ToolbarControlHeight)
+                        .clip(CarUiTokens.CardShape)
+                        .background(CarSurfaceVariant)
+                        .border(0.8.dp, if (filter != RemoteMediaFilter.ALL) CarCyan else CarBorder, CarUiTokens.CardShape)
+                        .clickable { showDirFilterMenu = true }
+                        .padding(horizontal = 9.dp)
+                        .testTag("filter_${filter.name}"),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                      Text(
+                        text = "${filter.label} ($currentFilterCount)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (filter != RemoteMediaFilter.ALL) CarCyan else CarTextPrimary
                       )
-                      .clickable { onSelectFilter(itemFilter) }
-                      .padding(horizontal = 10.dp, vertical = 8.dp)
-                      .testTag("filter_${itemFilter.name}")
-                  ) {
-                    Text(
-                      text = "${itemFilter.label} ($count)",
-                      fontSize = 11.sp,
-                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                      color = if (selected) CarCyan else CarTextSecondary
+                      Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = "类型筛选",
+                        tint = CarTextSecondary,
+                        modifier = Modifier.size(16.dp)
+                      )
+                    }
+
+                    DropdownMenu(
+                      expanded = showDirFilterMenu,
+                      onDismissRequest = { showDirFilterMenu = false },
+                      modifier = Modifier.background(CarSurface)
+                    ) {
+                      RemoteMediaFilter.entries.forEach { itemFilter ->
+                        val count = when (itemFilter) {
+                          RemoteMediaFilter.ALL -> rawResources.size
+                          RemoteMediaFilter.AUDIO -> directoryResult?.audioFiles?.size ?: 0
+                          RemoteMediaFilter.VIDEO -> directoryResult?.videoFiles?.size ?: 0
+                          RemoteMediaFilter.FOLDER -> directoryResult?.subDirectories?.size ?: 0
+                        }
+                        DropdownMenuItem(
+                          text = {
+                            Text(
+                              text = "${itemFilter.label} ($count)",
+                              fontSize = 12.sp,
+                              fontWeight = if (filter == itemFilter) FontWeight.Bold else FontWeight.Normal,
+                              color = if (filter == itemFilter) CarCyan else CarTextPrimary
+                            )
+                          },
+                          onClick = {
+                            onSelectFilter(itemFilter)
+                            showDirFilterMenu = false
+                          }
+                        )
+                      }
+                    }
+                  }
+
+                  if (isWideDualPane) {
+                    CloudSearchBar(
+                      query = searchQuery,
+                      onQueryChange = { searchQuery = it },
+                      placeholder = "过滤目录...",
+                      modifier = Modifier
+                        .width(168.dp)
+                        .testTag("remote_search_input")
                     )
                   }
                 }
 
-                CloudSearchBar(
-                  query = searchQuery,
-                  onQueryChange = { searchQuery = it },
-                  placeholder = "过滤当前目录...",
-                  modifier = Modifier
-                    .width(if (isCompactPhone) 200.dp else 220.dp)
-                    .testTag("remote_search_input")
-                )
-              }
-
-              if (isLoading) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.Center
-                ) {
-                  CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text("正在加载云端目录...", fontSize = 12.sp, color = CarCyan)
-                }
-              } else if (directoryResult != null && !directoryResult.isSuccess && !directoryResult.errorMessage.isNullOrBlank()) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(CarAmber.copy(alpha = 0.15f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    text = directoryResult.errorMessage,
-                    fontSize = 11.sp,
-                    color = CarAmber
+                if (!isWideDualPane) {
+                  CloudSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "过滤当前目录...",
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("remote_search_input")
                   )
                 }
-              }
 
-              if (displayedResources.isEmpty()) {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(CarSurface)
-                    .border(1.dp, CarBorder, RoundedCornerShape(14.dp)),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Text(
-                    text = if (isLoading) "正在解析远程媒体..." else "此目录下未找到符合条件的媒体文件",
-                    fontSize = 13.sp,
-                    color = CarTextMuted
-                  )
+                if (directoryResult != null && !directoryResult.isSuccess && !directoryResult.errorMessage.isNullOrBlank()) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(CarUiTokens.ChipShape)
+                      .background(CarAmber.copy(alpha = 0.15f))
+                      .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Text(
+                      text = directoryResult.errorMessage,
+                      fontSize = 11.sp,
+                      color = CarAmber
+                    )
+                  }
                 }
-              } else {
-                LazyColumn(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                  contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                  items(displayedResources) { res ->
-                    RemoteResourceCard(
-                      resource = res,
-                      onClick = {
-                        if (res.isDirectory) {
-                          onNavigateToFolder(res)
-                        } else if (res.isAudio || res.isVideo) {
-                          val activeCfg = savedConfigs.firstOrNull { it.isDefault } ?: savedConfigs.firstOrNull()
-                          val activeServer = servers.firstOrNull { it.id == activeCfg?.id }
-                            ?: servers.firstOrNull { it.isConnected }
-                            ?: servers.firstOrNull()
-                          val serverUrl = activeCfg?.url ?: activeServer?.url ?: ""
-                          val serverName = activeCfg?.name ?: activeServer?.name ?: "私有云"
-                          val siblings = directoryResult?.resources ?: emptyList()
-                          val media = WebDavEngine.toMediaItem(res, serverUrl, serverName, siblings)
-                          onPlayRemoteMedia(media)
-                          onClose()
+
+                if (displayedResources.isEmpty()) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .weight(1f)
+                      .clip(CarUiTokens.ContainerShape)
+                      .background(CarSurface)
+                      .border(1.dp, CarBorder, CarUiTokens.ContainerShape),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Text(
+                      text = if (isLoading) "正在解析远程媒体..." else "此目录下未找到符合条件的媒体文件",
+                      fontSize = 13.sp,
+                      color = CarTextMuted
+                    )
+                  }
+                } else {
+                  LazyColumn(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing),
+                    contentPadding = PaddingValues(bottom = 8.dp)
+                  ) {
+                    items(displayedResources) { res ->
+                      RemoteResourceCard(
+                        resource = res,
+                        onClick = {
+                          if (res.isDirectory) {
+                            onNavigateToFolder(res)
+                          } else if (res.isAudio || res.isVideo) {
+                            val activeCfg = savedConfigs.firstOrNull { it.isDefault } ?: savedConfigs.firstOrNull()
+                            val activeServer = servers.firstOrNull { it.id == activeCfg?.id }
+                              ?: servers.firstOrNull { it.isConnected }
+                              ?: servers.firstOrNull()
+                            val serverUrl = activeCfg?.url ?: activeServer?.url ?: ""
+                            val serverName = activeCfg?.name ?: activeServer?.name ?: "私有云"
+                            val siblings = directoryResult?.resources ?: emptyList()
+                            val media = WebDavEngine.toMediaItem(res, serverUrl, serverName, siblings)
+                            onPlayRemoteMedia(media)
+                            onClose()
+                          }
+                        }
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
+            else -> {
+              // Tab 0: Server Mount Manager
+              Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)
+              ) {
+                if (servers.isNotEmpty()) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(32.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Text(
+                      text = "已添加的私有云服务 (${servers.size})",
+                      fontSize = 12.5.sp,
+                      color = CarTextSecondary,
+                      fontWeight = FontWeight.Medium
+                    )
+                    TextButton(
+                      onClick = { showClearAllConfirmDialog = true },
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                      modifier = Modifier.testTag("clear_all_servers_btn")
+                    ) {
+                      Text("清空所有", fontSize = 11.5.sp, color = CarRed)
+                    }
+                  }
+                }
+
+                if (servers.isEmpty()) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .weight(1f)
+                      .clip(CarUiTokens.ContainerShape)
+                      .background(CarSurface)
+                      .border(1.dp, CarBorder, CarUiTokens.ContainerShape)
+                      .padding(20.dp),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Column(
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.Center
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Cloud,
+                        contentDescription = null,
+                        tint = CarTextMuted,
+                        modifier = Modifier.size(44.dp)
+                      )
+                      Spacer(modifier = Modifier.height(10.dp))
+                      Text(
+                        text = "当前未挂载任何私有云存储",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CarTextPrimary
+                      )
+                      Spacer(modifier = Modifier.height(5.dp))
+                      Text(
+                        text = "添加群晖 NAS、Alist 或坚果云网盘，即可在车内畅听无损母带音乐。",
+                        fontSize = 12.sp,
+                        color = CarTextSecondary,
+                        textAlign = TextAlign.Center
+                      )
+                      Spacer(modifier = Modifier.height(14.dp))
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                        Button(
+                          onClick = {
+                            editingServer = null
+                            showAddDialog = true
+                          },
+                          colors = ButtonDefaults.buttonColors(containerColor = CarCyan, contentColor = Color(0xFF04141B)),
+                          shape = CarUiTokens.CardShape,
+                          modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("快速添加私有云", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+                        }
+
+                        Button(
+                          onClick = {
+                            onClose()
+                            onOpenConfigScreen()
+                          },
+                          colors = ButtonDefaults.buttonColors(containerColor = CarAmber, contentColor = Color(0xFF140D04)),
+                          shape = CarUiTokens.CardShape,
+                          modifier = Modifier.heightIn(min = 44.dp)
+                        ) {
+                          Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("详细配置与测速", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF140D04))
                         }
                       }
-                    )
+                    }
+                  }
+                } else {
+                  LazyColumn(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing),
+                    contentPadding = PaddingValues(bottom = 8.dp)
+                  ) {
+                    items(servers, key = { it.id }) { server ->
+                      WebDavServerCard(
+                        server = server,
+                        onEdit = {
+                          editingServer = server
+                          showAddDialog = true
+                        },
+                        onToggle = { onToggleServer(server.id) },
+                        onDelete = { pendingDeleteServer = server }
+                      )
+                    }
                   }
                 }
               }
             }
           }
+        }
+      }
 
-          else -> {
-            // Tab 0: Server Mount Manager
+      // 2. Responsive Dual-Pane Body: 160dp Left Sidebar + Right Full-Height Content (Car Landscape)
+      if (isWideDualPane) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+          horizontalArrangement = Arrangement.spacedBy(CarUiTokens.PaneGap)
+        ) {
+          // Left Secondary Navigation Pane (160dp, visually identical to CarSettingsScreen)
+          Column(
+            modifier = Modifier
+              .width(CarUiTokens.SecondaryPaneWidth)
+              .fillMaxHeight()
+              .clip(CarUiTokens.ContainerShape)
+              .background(CarSurface.copy(alpha = 0.88f))
+              .border(1.dp, CarBorder.copy(alpha = 0.7f), CarUiTokens.ContainerShape)
+              .padding(8.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)) {
+              CloudSidebarNavItem(
+                label = "云端音乐馆",
+                icon = Icons.Default.LibraryMusic,
+                badgeText = if (cloudMediaList.isNotEmpty()) "${cloudMediaList.size}" else null,
+                isSelected = activeTab == 1,
+                activeColor = themePrimary,
+                onClick = { activeTab = 1 },
+                testTag = "tab_cloud_music_library"
+              )
+              CloudSidebarNavItem(
+                label = "目录浏览",
+                icon = Icons.Default.Folder,
+                badgeText = null,
+                isSelected = activeTab == 2,
+                activeColor = themePrimary,
+                onClick = { activeTab = 2 },
+                testTag = "tab_remote_browser"
+              )
+              CloudSidebarNavItem(
+                label = "服务管理",
+                icon = Icons.Default.Dns,
+                badgeText = if (servers.isNotEmpty()) "${servers.size}" else null,
+                isSelected = activeTab == 0,
+                activeColor = themePrimary,
+                onClick = { activeTab = 0 },
+                testTag = "tab_mount_manager"
+              )
+            }
+
+            // Bottom Compact Offline Cache Quota Card (zero list height wasted!)
+            val cacheFraction = (cacheSizeMb / maxCacheSizeMb.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
             Column(
-              modifier = Modifier.fillMaxSize(),
-              verticalArrangement = Arrangement.spacedBy(10.dp)
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(CarUiTokens.CardShape)
+                .background(CarSurfaceVariant.copy(alpha = 0.72f))
+                .border(0.8.dp, CarAmber.copy(alpha = 0.42f), CarUiTokens.CardShape)
+                .clickable { showCacheConfigDialog = true }
+                .padding(10.dp)
+                .testTag("open_cloud_cache_config_btn"),
+              verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
               ) {
-                Text(
-                  text = if (servers.isEmpty()) "暂无已挂载的私有云服务器" else "已添加的私有云服务 (${servers.size})",
-                  fontSize = 13.sp,
-                  color = CarTextSecondary,
-                  fontWeight = FontWeight.Medium
-                )
-                if (servers.isNotEmpty()) {
-                  TextButton(
-                    onClick = { showClearAllConfirmDialog = true },
-                    modifier = Modifier.testTag("clear_all_servers_btn")
-                  ) {
-                    Text("清空所有", fontSize = 12.sp, color = CarRed)
-                  }
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Storage,
+                    contentDescription = "离线缓存设置",
+                    tint = CarAmber,
+                    modifier = Modifier.size(14.dp)
+                  )
+                  Text(
+                    text = "离线缓存",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CarTextPrimary
+                  )
                 }
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                  contentDescription = null,
+                  tint = CarAmber,
+                  modifier = Modifier.size(15.dp)
+                )
               }
 
-              if (servers.isEmpty()) {
+              // Usage progress strip
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(4.dp)
+                  .clip(RoundedCornerShape(2.dp))
+                  .background(CarBorder)
+              ) {
                 Box(
                   modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(CarSurface)
-                    .border(1.dp, CarBorder, RoundedCornerShape(14.dp))
-                    .padding(24.dp),
-                  contentAlignment = Alignment.Center
-                ) {
-                  Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Cloud,
-                      contentDescription = null,
-                      tint = CarTextMuted,
-                      modifier = Modifier.size(46.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                      text = "当前未挂载任何私有云存储",
-                      fontSize = 15.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = CarTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                      text = "添加家中的群晖 NAS、Alist 或坚果云网盘，即可在车内畅听无损母带音乐。",
-                      fontSize = 12.sp,
-                      color = CarTextSecondary,
-                      textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    FlowRow(
-                      horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                      verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                      Button(
-                        onClick = {
-                          editingServer = null
-                          showAddDialog = true
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = CarCyan, contentColor = Color(0xFF04141B)),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                      ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("快速添加私有云", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
-                      }
+                    .fillMaxWidth(fraction = cacheFraction.coerceAtLeast(if (cacheSizeMb > 0f) 0.06f else 0f))
+                    .height(4.dp)
+                    .background(CarAmber)
+                )
+              }
 
-                      Button(
-                        onClick = {
-                          onClose()
-                          onOpenConfigScreen()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = CarAmber, contentColor = Color(0xFF140D04)),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                      ) {
-                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("进入详细配置与测速", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF140D04))
-                      }
-                    }
-                  }
-                }
-              } else {
-                LazyColumn(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                  verticalArrangement = Arrangement.spacedBy(10.dp),
-                  contentPadding = PaddingValues(bottom = 8.dp)
-                ) {
-                  items(servers, key = { it.id }) { server ->
-                    WebDavServerCard(
-                      server = server,
-                      onEdit = {
-                        editingServer = server
-                        showAddDialog = true
-                      },
-                      onToggle = { onToggleServer(server.id) },
-                      onDelete = { pendingDeleteServer = server }
-                    )
-                  }
-                }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "${cacheSizeMb.toInt()}M / $limitLabel",
+                  fontSize = 10.sp,
+                  fontFamily = FontFamily.Monospace,
+                  fontWeight = FontWeight.SemiBold,
+                  color = CarAmber
+                )
+                Text(
+                  text = "${offlineCachedCount}首",
+                  fontSize = 10.sp,
+                  color = CarTextSecondary
+                )
               }
             }
           }
+
+          // Right Full-Height Content Pane
+          tabContentBody(
+            Modifier
+              .weight(1f)
+              .fillMaxHeight()
+          )
         }
+      } else {
+        // Compact Portrait Phone Fallback: Slim Top Tab Bar + Full Content
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(CarUiTokens.CardShape)
+            .background(CarSurface)
+            .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+            .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          CloudSegmentTab(
+            label = "曲库 (${cloudMediaList.size})",
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            testTag = "tab_cloud_music_library",
+            modifier = Modifier.weight(1f)
+          )
+          CloudSegmentTab(
+            label = "目录",
+            selected = activeTab == 2,
+            onClick = { activeTab = 2 },
+            testTag = "tab_remote_browser",
+            modifier = Modifier.weight(1f)
+          )
+          CloudSegmentTab(
+            label = "服务 (${servers.size})",
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            testTag = "tab_mount_manager",
+            modifier = Modifier.weight(1f)
+          )
+        }
+
+        Spacer(modifier = Modifier.height(CarUiTokens.ListItemSpacing))
+
+        tabContentBody(
+          Modifier
+            .fillMaxWidth()
+            .weight(1f)
+        )
       }
     }
+
+    // Floating 3s Auto-Dismiss Toast (replaces permanent SQLite sync banner)
+    CarAutoDismissToast(
+      message = toastMessage,
+      accentColor = CarGreen,
+      onDismiss = { toastMessage = null },
+      testTag = "cloud_sync_summary_banner",
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+    )
   }
 
   if (showAddDialog) {
@@ -1367,47 +1536,68 @@ fun PrivateCloudScreen(
 }
 
 @Composable
-private fun PrivateCloudTitleRow(onClose: () -> Unit) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    IconButton(
-      onClick = onClose,
-      modifier = Modifier
-        .size(44.dp)
-        .clip(CircleShape)
-        .background(CarSurfaceVariant)
-        .testTag("private_cloud_back_btn")
+private fun CloudSidebarNavItem(
+  label: String,
+  icon: ImageVector,
+  badgeText: String?,
+  isSelected: Boolean,
+  activeColor: Color,
+  onClick: () -> Unit,
+  testTag: String
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .defaultMinSize(minHeight = CarUiTokens.SecondaryNavItemHeight)
+      .clip(CarUiTokens.CardShape)
+      .background(if (isSelected) activeColor.copy(alpha = 0.18f) else Color.Transparent)
+      .border(
+        width = 1.dp,
+        color = if (isSelected) activeColor.copy(alpha = 0.5f) else Color.Transparent,
+        shape = CarUiTokens.CardShape
+      )
+      .clickable(onClick = onClick)
+      .padding(horizontal = 10.dp, vertical = 9.dp)
+      .testTag(testTag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.weight(1f)
     ) {
       Icon(
-        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-        contentDescription = "返回播放器",
-        tint = CarCyan,
-        modifier = Modifier.size(22.dp)
+        imageVector = icon,
+        contentDescription = label,
+        tint = if (isSelected) activeColor else CarTextSecondary,
+        modifier = Modifier.size(18.dp)
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = label,
+        fontSize = 12.5.sp,
+        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+        color = if (isSelected) CarTextPrimary else CarTextSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
     }
 
-    Spacer(modifier = Modifier.width(12.dp))
-
-    Column {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Default.Cloud,
-          contentDescription = null,
-          tint = CarCyan,
-          modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+    if (badgeText != null) {
+      Box(
+        modifier = Modifier
+          .clip(RoundedCornerShape(5.dp))
+          .background(if (isSelected) activeColor.copy(alpha = 0.22f) else CarSurfaceVariant)
+          .padding(horizontal = 5.dp, vertical = 2.dp)
+      ) {
         Text(
-          text = "私有云音乐中心",
-          fontSize = 18.sp,
+          text = badgeText,
+          fontSize = 9.5.sp,
+          fontFamily = FontFamily.Monospace,
           fontWeight = FontWeight.Bold,
-          color = CarTextPrimary
+          color = if (isSelected) activeColor else CarTextSecondary
         )
       }
-      Text(
-        text = "自动识别歌手专辑、内置封面与同步歌词",
-        fontSize = 11.sp,
-        color = CarTextSecondary
-      )
     }
   }
 }
@@ -1417,95 +1607,59 @@ private fun HeaderActionButtons(
   activeTab: Int,
   cloudScanProgress: CloudScanProgress,
   displayedResources: List<WebDavResource>,
+  compactLabels: Boolean = false,
   onOpenConfigScreen: () -> Unit,
   onOpenAddDialog: () -> Unit,
   onSyncCloudLibrary: () -> Unit,
   onAddAll: () -> Unit
 ) {
-  Button(
-    onClick = onOpenConfigScreen,
-    colors = ButtonDefaults.buttonColors(
-      containerColor = CarAmber,
-      contentColor = Color(0xFF140D04)
-    ),
-    shape = RoundedCornerShape(10.dp),
-    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-    modifier = Modifier
-      .heightIn(min = 42.dp)
-      .testTag("open_webdav_config_screen_btn")
-  ) {
-    Icon(imageVector = Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-    Spacer(modifier = Modifier.width(6.dp))
-    Text("配置与测速", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF140D04))
-  }
-
   when (activeTab) {
     0 -> {
-      Button(
+      CarHeaderActionButton(
+        label = if (compactLabels) "新增" else "快速添加",
+        icon = Icons.Default.Add,
+        containerColor = CarCyan,
+        contentColor = Color(0xFF04141B),
         onClick = onOpenAddDialog,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = CarCyan,
-          contentColor = Color(0xFF04141B)
-        ),
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = Modifier
-          .heightIn(min = 42.dp)
-          .testTag("open_add_server_dialog_btn")
-      ) {
-        Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("快速添加", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF04141B))
-      }
+        testTag = "open_add_server_dialog_btn"
+      )
     }
 
     1 -> {
-      Button(
-        onClick = onSyncCloudLibrary,
+      CarHeaderActionButton(
+        label = if (cloudScanProgress.isScanning) "同步中" else if (compactLabels) "同步" else "同步曲库",
+        icon = Icons.Default.Sync,
+        containerColor = CarCyan,
+        contentColor = Color(0xFF04141B),
         enabled = !cloudScanProgress.isScanning,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = CarCyan,
-          contentColor = Color(0xFF04141B)
-        ),
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = Modifier
-          .heightIn(min = 42.dp)
-          .testTag("sync_cloud_library_btn")
-      ) {
-        if (cloudScanProgress.isScanning) {
-          CircularProgressIndicator(color = Color(0xFF04141B), strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("正在同步...", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF04141B))
-        } else {
-          Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("同步全盘曲库", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF04141B))
-        }
-      }
+        isLoading = cloudScanProgress.isScanning,
+        onClick = onSyncCloudLibrary,
+        testTag = "sync_cloud_library_btn"
+      )
     }
 
     else -> {
       val hasPlayable = displayedResources.any { it.isAudio || it.isVideo }
-      Button(
-        onClick = onAddAll,
+      CarHeaderActionButton(
+        label = if (compactLabels) "入队" else "批量入队",
+        icon = Icons.Default.PlaylistAdd,
+        containerColor = CarCyan,
+        contentColor = Color(0xFF04141B),
         enabled = hasPlayable,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = CarCyan,
-          contentColor = Color(0xFF04141B)
-        ),
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = Modifier
-          .heightIn(min = 42.dp)
-          .testTag("add_all_remote_btn")
-      ) {
-        Icon(imageVector = Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("批量入队", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF04141B))
-      }
+        onClick = onAddAll,
+        testTag = "add_all_remote_btn"
+      )
     }
   }
+
+  CarHeaderActionButton(
+    label = if (compactLabels) "配置" else "配置测速",
+    icon = Icons.Default.Settings,
+    containerColor = CarAmber,
+    contentColor = Color(0xFF140D04),
+    onClick = onOpenConfigScreen,
+    testTag = "open_webdav_config_screen_btn"
+  )
 }
 
 @Composable
@@ -1518,17 +1672,17 @@ private fun CloudSegmentTab(
 ) {
   Box(
     modifier = modifier
-      .heightIn(min = 40.dp)
-      .clip(RoundedCornerShape(9.dp))
+      .height(34.dp)
+      .clip(CarUiTokens.ChipShape)
       .background(if (selected) CarCyan else Color.Transparent)
       .clickable { onClick() }
-      .padding(horizontal = 8.dp, vertical = 8.dp)
+      .padding(horizontal = 8.dp)
       .testTag(testTag),
     contentAlignment = Alignment.Center
   ) {
     Text(
       text = label,
-      fontSize = 12.sp,
+      fontSize = 11.5.sp,
       fontWeight = FontWeight.Bold,
       color = if (selected) Color(0xFF04141B) else CarTextSecondary,
       maxLines = 1,
@@ -1546,20 +1700,20 @@ private fun CloudSearchBar(
 ) {
   Row(
     modifier = modifier
-      .heightIn(min = 42.dp)
-      .clip(RoundedCornerShape(10.dp))
+      .height(CarUiTokens.ToolbarControlHeight)
+      .clip(CarUiTokens.CardShape)
       .background(CarSurfaceVariant)
-      .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
-      .padding(horizontal = 12.dp, vertical = 8.dp),
+      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+      .padding(horizontal = 10.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
     Icon(
       imageVector = Icons.Default.Search,
       contentDescription = null,
       tint = CarTextMuted,
-      modifier = Modifier.size(16.dp)
+      modifier = Modifier.size(15.dp)
     )
-    Spacer(modifier = Modifier.width(8.dp))
+    Spacer(modifier = Modifier.width(6.dp))
     Box(
       modifier = Modifier.weight(1f),
       contentAlignment = Alignment.CenterStart
@@ -1567,7 +1721,7 @@ private fun CloudSearchBar(
       if (query.isEmpty()) {
         Text(
           text = placeholder,
-          fontSize = 12.sp,
+          fontSize = 11.5.sp,
           color = CarTextMuted,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
@@ -1579,7 +1733,7 @@ private fun CloudSearchBar(
         singleLine = true,
         textStyle = TextStyle(
           color = CarTextPrimary,
-          fontSize = 13.sp,
+          fontSize = 12.5.sp,
           fontWeight = FontWeight.Normal
         ),
         cursorBrush = SolidColor(CarCyan),
@@ -1593,7 +1747,7 @@ private fun CloudSearchBar(
         contentDescription = "清除搜索",
         tint = CarTextSecondary,
         modifier = Modifier
-          .size(18.dp)
+          .size(16.dp)
           .clickable { onQueryChange("") }
       )
     }
@@ -1604,16 +1758,17 @@ private fun CloudSearchBar(
 private fun PlayAllChip(onClick: () -> Unit) {
   Row(
     modifier = Modifier
-      .clip(RoundedCornerShape(8.dp))
+      .height(CarUiTokens.ToolbarControlHeight)
+      .clip(CarUiTokens.CardShape)
       .background(CarCyan.copy(alpha = 0.16f))
-      .border(0.8.dp, CarCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+      .border(0.8.dp, CarCyan.copy(alpha = 0.55f), CarUiTokens.CardShape)
       .clickable { onClick() }
-      .padding(horizontal = 10.dp, vertical = 5.dp),
+      .padding(horizontal = 10.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = CarCyan, modifier = Modifier.size(14.dp))
-    Spacer(modifier = Modifier.width(4.dp))
-    Text("立即播放", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CarCyan)
+    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = CarCyan, modifier = Modifier.size(15.dp))
+    Spacer(modifier = Modifier.width(3.dp))
+    Text("播放全部", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = CarCyan)
   }
 }
 

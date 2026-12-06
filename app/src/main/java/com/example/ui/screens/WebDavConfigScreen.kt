@@ -88,6 +88,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.WebDavConfig
+import com.example.ui.components.CarAutoDismissToast
+import com.example.ui.components.CarHeaderActionButton
+import com.example.ui.components.CarSubScreenHeader
 import com.example.ui.dialogs.CarDialogContainer
 import com.example.ui.theme.CarAmber
 import com.example.ui.theme.CarBg
@@ -100,6 +103,7 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import com.example.ui.theme.CarUiTokens
 import com.example.viewmodel.WebDavTestState
 
 /**
@@ -201,86 +205,59 @@ fun WebDavConfigScreen(
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = if (isNarrowPhone) 14.dp else 18.dp, vertical = 14.dp)
+        .padding(
+          horizontal = if (isNarrowPhone) CarUiTokens.PageHorizontalPaddingCompact else CarUiTokens.PageHorizontalPaddingWide,
+          vertical = CarUiTokens.PageVerticalPadding
+        )
     ) {
-      // 1. Screen Header
-      if (isWideScreen) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-          ConfigHeaderTitle(onClose = onClose)
-          ConfigHeaderActions(
-            onBrowseRemoteFiles = onBrowseRemoteFiles,
-            onNewServer = {
-              isCreatingNew = true
-              editingId = null
-              serverName = ""
-              serverUrl = ""
-              username = ""
-              password = ""
-              isAutoConnect = true
-              onResetTestState()
-              feedbackMessage = "已清空表单，请输入新的 WebDAV 服务器信息"
-            }
-          )
-        }
-      } else {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          ConfigHeaderTitle(onClose = onClose)
-          FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
+      val onResetForNewServer: () -> Unit = {
+        isCreatingNew = true
+        editingId = null
+        serverName = ""
+        serverUrl = ""
+        username = ""
+        password = ""
+        isAutoConnect = true
+        onResetTestState()
+        feedbackMessage = "已清空表单，请输入新的 WebDAV 服务器信息"
+      }
+
+      // 1. Unified Secondary Single-Row Header (44dp with level-up back arrow)
+      CarSubScreenHeader(
+        title = "私有云盘配置与测速",
+        icon = Icons.Default.Cloud,
+        iconTint = CarCyan,
+        showBackArrow = true,
+        onBack = onClose,
+        backButtonTestTag = "webdav_config_back_btn",
+        showCloseButton = false,
+        actions = if (isWideScreen) {
+          {
             ConfigHeaderActions(
               onBrowseRemoteFiles = onBrowseRemoteFiles,
-              onNewServer = {
-                isCreatingNew = true
-                editingId = null
-                serverName = ""
-                serverUrl = ""
-                username = ""
-                password = ""
-                isAutoConnect = true
-                onResetTestState()
-                feedbackMessage = "已清空表单，请输入新的 WebDAV 服务器信息"
-              }
+              onNewServer = onResetForNewServer
             )
           }
+        } else {
+          null
+        }
+      )
+
+      if (!isWideScreen) {
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          ConfigHeaderActions(
+            onBrowseRemoteFiles = onBrowseRemoteFiles,
+            onNewServer = onResetForNewServer
+          )
         }
       }
 
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // Feedback banner
-      AnimatedVisibility(visible = feedbackMessage != null) {
-        feedbackMessage?.let { msg ->
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(8.dp))
-              .background(CarGreen.copy(alpha = 0.15f))
-              .border(1.dp, CarGreen.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-              .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Icon(Icons.Default.CheckCircle, contentDescription = null, tint = CarGreen, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(text = msg, fontSize = 12.sp, color = CarGreen, fontWeight = FontWeight.Medium)
-            }
-            IconButton(onClick = { feedbackMessage = null }, modifier = Modifier.size(28.dp)) {
-              Icon(Icons.Default.Check, contentDescription = "Close", tint = CarGreen, modifier = Modifier.size(16.dp))
-            }
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-        }
-      }
+      Spacer(modifier = Modifier.height(CarUiTokens.SectionSpacing))
 
       val formSection: LazyListScope.() -> Unit = {
         // URL Format Reference Guide (read-only)
@@ -864,6 +841,16 @@ fun WebDavConfigScreen(
         }
       }
     }
+
+    // Floating 3s Auto-Dismiss Toast (never compresses form height)
+    CarAutoDismissToast(
+      message = feedbackMessage,
+      accentColor = CarGreen,
+      onDismiss = { feedbackMessage = null },
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+    )
   }
 
   pendingDeleteConfig?.let { target ->
@@ -928,87 +915,29 @@ fun WebDavConfigScreen(
 }
 
 @Composable
-private fun ConfigHeaderTitle(onClose: () -> Unit) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    IconButton(
-      onClick = onClose,
-      modifier = Modifier
-        .size(44.dp)
-        .clip(CircleShape)
-        .background(CarSurfaceVariant)
-        .testTag("webdav_config_back_btn")
-    ) {
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-        contentDescription = "返回",
-        tint = CarCyan,
-        modifier = Modifier.size(22.dp)
-      )
-    }
-
-    Spacer(modifier = Modifier.width(12.dp))
-
-    Column {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Default.Cloud,
-          contentDescription = null,
-          tint = CarCyan,
-          modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = "私有云盘配置与测速",
-          fontSize = 18.sp,
-          fontWeight = FontWeight.Bold,
-          color = CarTextPrimary
-        )
-      }
-      Text(
-        text = "连接您的私有音乐库，随时畅听无损曲目",
-        fontSize = 11.sp,
-        color = CarTextSecondary
-      )
-    }
-  }
-}
-
-@Composable
 private fun ConfigHeaderActions(
   onBrowseRemoteFiles: () -> Unit,
   onNewServer: () -> Unit
 ) {
-  Box(
-    modifier = Modifier
-      .clip(RoundedCornerShape(8.dp))
-      .background(CarCyan.copy(alpha = 0.2f))
-      .border(1.dp, CarCyan, RoundedCornerShape(8.dp))
-      .clickable { onBrowseRemoteFiles() }
-      .padding(horizontal = 12.dp, vertical = 8.dp)
-      .testTag("open_browser_from_config_btn")
-  ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Icon(imageVector = Icons.Default.Folder, contentDescription = null, tint = CarCyan, modifier = Modifier.size(16.dp))
-      Spacer(modifier = Modifier.width(4.dp))
-      Text("进入私有云曲库", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = CarCyan)
-    }
-  }
+  CarHeaderActionButton(
+    label = "私有云曲库",
+    icon = Icons.Default.Folder,
+    containerColor = CarCyan.copy(alpha = 0.18f),
+    contentColor = CarCyan,
+    borderColor = CarCyan.copy(alpha = 0.7f),
+    onClick = onBrowseRemoteFiles,
+    testTag = "open_browser_from_config_btn"
+  )
 
-  Box(
-    modifier = Modifier
-      .clip(RoundedCornerShape(8.dp))
-      .background(CarSurfaceVariant)
-      .border(1.dp, CarBorder, RoundedCornerShape(8.dp))
-      .clickable { onNewServer() }
-      .padding(horizontal = 12.dp, vertical = 8.dp)
-      .testTag("webdav_new_server_btn")
-  ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = CarCyan, modifier = Modifier.size(16.dp))
-      Spacer(modifier = Modifier.width(4.dp))
-      Text("新增服务配置", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = CarCyan)
-    }
-  }
+  CarHeaderActionButton(
+    label = "新增配置",
+    icon = Icons.Default.Add,
+    containerColor = CarSurfaceVariant,
+    contentColor = CarCyan,
+    borderColor = CarBorder,
+    onClick = onNewServer,
+    testTag = "webdav_new_server_btn"
+  )
 }
 
 @Composable

@@ -66,6 +66,7 @@ import com.example.ui.theme.CarSurfaceVariant
 import com.example.ui.theme.CarTextMuted
 import com.example.ui.theme.CarTextPrimary
 import com.example.ui.theme.CarTextSecondary
+import com.example.ui.theme.CarUiTokens
 import com.example.ui.theme.LocalCarTheme
 import java.util.Locale
 
@@ -231,9 +232,8 @@ fun CarControlsBar(
             AudioQualitySpecPill(
               mediaItem = currentMedia,
               themePrimary = themePrimary,
-              compact = availableWidth < 680.dp,
               onClick = onOpenAudioSpecs,
-              modifier = Modifier.widthIn(min = 104.dp, max = 196.dp)
+              modifier = Modifier.widthIn(max = 156.dp)
             )
 
             PlaybackModePill(
@@ -290,7 +290,6 @@ fun CarControlsBar(
             AudioQualitySpecPill(
               mediaItem = currentMedia,
               themePrimary = themePrimary,
-              compact = true,
               onClick = onOpenAudioSpecs,
               modifier = Modifier.weight(1f, fill = false)
             )
@@ -345,7 +344,6 @@ fun CarControlsBar(
 private fun AudioQualitySpecPill(
   mediaItem: MediaItem,
   themePrimary: Color,
-  compact: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -367,69 +365,44 @@ private fun AudioQualitySpecPill(
     isLossless -> CarAmber
     else -> themePrimary
   }
-  val primaryLabel = formatBadge ?: "Hi-Fi 待机"
-  val secondarySpec = remember(mediaItem.id, mediaItem.audioSpecs, mediaItem.isCueTrack, primaryLabel) {
-    when {
-      isStandby -> "等待音源"
-      mediaItem.isCueTrack -> "CUE 无损分轨"
-      mediaItem.audioSpecs.isNotBlank() &&
-        !mediaItem.audioSpecs.equals(primaryLabel, ignoreCase = true) -> mediaItem.audioSpecs
-      isLossless -> "无损母带品质"
-      else -> "音频规格"
-    }
-  }
+  val primaryLabel = formatBadge ?: "Hi-Fi"
 
-  Row(
+  Box(
     modifier = modifier
-      .defaultMinSize(minHeight = 48.dp)
-      .clip(RoundedCornerShape(12.dp))
-      .background(if (isStandby) CarSurfaceVariant.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.12f))
-      .border(
-        width = 1.dp,
-        color = if (isStandby) CarBorder.copy(alpha = 0.65f) else accentColor.copy(alpha = 0.42f),
-        shape = RoundedCornerShape(12.dp)
-      )
+      .defaultMinSize(minWidth = CarUiTokens.MinTouchTarget, minHeight = CarUiTokens.MinTouchTarget)
       .clickable(onClick = onClick)
-      .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 6.dp)
       .testTag("controls_audio_spec_badge"),
-    verticalAlignment = Alignment.CenterVertically
+    contentAlignment = Alignment.CenterStart
   ) {
-    Box(
+    Row(
       modifier = Modifier
-        .size(if (compact) 26.dp else 30.dp)
-        .clip(RoundedCornerShape(8.dp))
-        .background(accentColor.copy(alpha = if (isStandby) 0.12f else 0.2f)),
-      contentAlignment = Alignment.Center
+        .height(CarUiTokens.ControlsBarPillVisualHeight)
+        .clip(CarUiTokens.CardShape)
+        .background(if (isStandby) CarSurfaceVariant.copy(alpha = 0.72f) else accentColor.copy(alpha = 0.14f))
+        .border(
+          width = 0.9.dp,
+          color = if (isStandby) CarBorder.copy(alpha = 0.65f) else accentColor.copy(alpha = 0.45f),
+          shape = CarUiTokens.CardShape
+        )
+        .padding(horizontal = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
       Icon(
         imageVector = Icons.Default.GraphicEq,
         contentDescription = "音频规格与声学调音",
         tint = accentColor,
-        modifier = Modifier.size(if (compact) 15.dp else 17.dp)
+        modifier = Modifier.size(16.dp)
       )
-    }
-
-    Spacer(modifier = Modifier.width(8.dp))
-
-    Column(verticalArrangement = Arrangement.Center) {
       Text(
         text = primaryLabel,
-        fontSize = if (compact) 11.sp else 12.sp,
+        fontSize = 11.5.sp,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
         color = if (isStandby) CarTextSecondary else accentColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
       )
-      if (!compact) {
-        Text(
-          text = secondarySpec,
-          fontSize = 9.5.sp,
-          color = CarTextMuted,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
     }
   }
 }
@@ -446,27 +419,34 @@ private fun TransportButtonsRow(
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 14.dp)
+    horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 12.dp)
   ) {
     Box(
       modifier = Modifier
-        .size(48.dp)
+        .size(CarUiTokens.MinTouchTarget)
         .clip(CircleShape)
-        .background(CarSurfaceVariant.copy(alpha = 0.85f))
         .clickable { onPrevious() }
         .testTag("prev_track_btn"),
       contentAlignment = Alignment.Center
     ) {
-      Icon(
-        imageVector = Icons.Default.SkipPrevious,
-        contentDescription = "上一首",
-        tint = CarTextPrimary,
-        modifier = Modifier.size(26.dp)
-      )
+      Box(
+        modifier = Modifier
+          .size(44.dp)
+          .clip(CircleShape)
+          .background(CarSurfaceVariant.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.SkipPrevious,
+          contentDescription = "上一首",
+          tint = CarTextPrimary,
+          modifier = Modifier.size(25.dp)
+        )
+      }
     }
 
     val playButtonModifier = Modifier
-      .size(if (compact) 52.dp else 56.dp)
+      .size(if (compact) 50.dp else 52.dp)
       .then(
         if (!isLiteMode) Modifier.shadow(14.dp, CircleShape, spotColor = themePrimary)
         else Modifier
@@ -488,25 +468,32 @@ private fun TransportButtonsRow(
         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
         contentDescription = if (isPlaying) "暂停" else "播放",
         tint = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.size(30.dp)
+        modifier = Modifier.size(28.dp)
       )
     }
 
     Box(
       modifier = Modifier
-        .size(48.dp)
+        .size(CarUiTokens.MinTouchTarget)
         .clip(CircleShape)
-        .background(CarSurfaceVariant.copy(alpha = 0.85f))
         .clickable { onNext() }
         .testTag("next_track_btn"),
       contentAlignment = Alignment.Center
     ) {
-      Icon(
-        imageVector = Icons.Default.SkipNext,
-        contentDescription = "下一首",
-        tint = CarTextPrimary,
-        modifier = Modifier.size(26.dp)
-      )
+      Box(
+        modifier = Modifier
+          .size(44.dp)
+          .clip(CircleShape)
+          .background(CarSurfaceVariant.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.SkipNext,
+          contentDescription = "下一首",
+          tint = CarTextPrimary,
+          modifier = Modifier.size(25.dp)
+        )
+      }
     }
   }
 }
@@ -521,15 +508,19 @@ private fun PlaybackModePill(
 ) {
   Box(
     modifier = Modifier
-      .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-      .clip(RoundedCornerShape(10.dp))
-      .background(CarSurfaceVariant.copy(alpha = 0.75f))
+      .defaultMinSize(minWidth = CarUiTokens.MinTouchTarget, minHeight = CarUiTokens.MinTouchTarget)
       .clickable(onClick = onClick)
-      .padding(horizontal = if (iconOnly) 10.dp else if (compact) 10.dp else 12.dp, vertical = 8.dp)
       .testTag("playback_mode_btn"),
     contentAlignment = Alignment.Center
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      modifier = Modifier
+        .height(CarUiTokens.ControlsBarPillVisualHeight)
+        .clip(CarUiTokens.CardShape)
+        .background(CarSurfaceVariant.copy(alpha = 0.75f))
+        .padding(horizontal = if (iconOnly) 11.dp else if (compact) 10.dp else 12.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
       Icon(
         imageVector = when (playbackMode) {
           PlaybackMode.SEQUENCE -> Icons.Default.Repeat
@@ -538,13 +529,13 @@ private fun PlaybackModePill(
         },
         contentDescription = playbackMode.label,
         tint = themePrimary,
-        modifier = Modifier.size(18.dp)
+        modifier = Modifier.size(17.dp)
       )
       if (!iconOnly) {
         Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
         Text(
           text = if (compact) playbackMode.label.take(2) else playbackMode.label,
-          fontSize = 11.sp,
+          fontSize = 11.5.sp,
           color = CarTextPrimary,
           fontWeight = FontWeight.Medium,
           maxLines = 1
@@ -563,39 +554,44 @@ private fun VolumeSliderPill(
   onToggleMute: () -> Unit,
   onVolumeChange: (Float) -> Unit
 ) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier
-      .defaultMinSize(minHeight = 48.dp)
-      .clip(RoundedCornerShape(10.dp))
-      .background(CarSurfaceVariant.copy(alpha = 0.75f))
-      .padding(end = 8.dp)
+  Box(
+    modifier = Modifier.defaultMinSize(minHeight = CarUiTokens.MinTouchTarget),
+    contentAlignment = Alignment.Center
   ) {
-    IconButton(
-      onClick = onToggleMute,
-      modifier = Modifier.size(48.dp)
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .height(CarUiTokens.ControlsBarPillVisualHeight)
+        .clip(CarUiTokens.CardShape)
+        .background(CarSurfaceVariant.copy(alpha = 0.75f))
+        .padding(end = 8.dp)
     ) {
-      Icon(
-        imageVector = if (isMuted || volume == 0f) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
-        contentDescription = "静音切换",
-        tint = if (isMuted) CarRed else themePrimary,
-        modifier = Modifier.size(20.dp)
+      IconButton(
+        onClick = onToggleMute,
+        modifier = Modifier.size(CarUiTokens.ControlsBarPillVisualHeight)
+      ) {
+        Icon(
+          imageVector = if (isMuted || volume == 0f) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
+          contentDescription = "静音切换",
+          tint = if (isMuted) CarRed else themePrimary,
+          modifier = Modifier.size(18.dp)
+        )
+      }
+
+      Slider(
+        value = if (isMuted) 0f else volume,
+        onValueChange = onVolumeChange,
+        valueRange = 0f..1f,
+        colors = SliderDefaults.colors(
+          thumbColor = CarAmber,
+          activeTrackColor = CarAmber,
+          inactiveTrackColor = CarBorder
+        ),
+        modifier = Modifier
+          .width(sliderWidth)
+          .testTag("volume_slider")
       )
     }
-
-    Slider(
-      value = if (isMuted) 0f else volume,
-      onValueChange = onVolumeChange,
-      valueRange = 0f..1f,
-      colors = SliderDefaults.colors(
-        thumbColor = CarAmber,
-        activeTrackColor = CarAmber,
-        inactiveTrackColor = CarBorder
-      ),
-      modifier = Modifier
-        .width(sliderWidth)
-        .testTag("volume_slider")
-    )
   }
 }
 
@@ -606,15 +602,19 @@ private fun PlaylistDrawerTriggerPill(
 ) {
   Box(
     modifier = Modifier
-      .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-      .clip(RoundedCornerShape(10.dp))
-      .background(CarSurfaceVariant.copy(alpha = 0.75f))
+      .defaultMinSize(minWidth = CarUiTokens.MinTouchTarget, minHeight = CarUiTokens.MinTouchTarget)
       .clickable(onClick = onClick)
-      .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 8.dp)
       .testTag("playlist_drawer_btn"),
-    contentAlignment = Alignment.Center
+    contentAlignment = Alignment.CenterEnd
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      modifier = Modifier
+        .height(CarUiTokens.ControlsBarPillVisualHeight)
+        .clip(CarUiTokens.CardShape)
+        .background(CarSurfaceVariant.copy(alpha = 0.75f))
+        .padding(horizontal = if (compact) 10.dp else 12.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
       Icon(
         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
         contentDescription = "播放列表",
@@ -624,7 +624,7 @@ private fun PlaylistDrawerTriggerPill(
       Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
       Text(
         text = if (compact) "列表" else "播放列表",
-        fontSize = 11.sp,
+        fontSize = 11.5.sp,
         color = CarTextPrimary,
         fontWeight = FontWeight.Medium,
         maxLines = 1
