@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -105,6 +107,7 @@ fun CarSideNavBar(
   isPlaying: Boolean = false,
   isLiteMode: Boolean = false,
   isControlsBarHidden: Boolean = false,
+  tuckedProgressArc: (@Composable () -> Unit)? = null,
   onReturnToNowPlaying: () -> Unit,
   onOrbClick: () -> Unit = onReturnToNowPlaying,
   onToggleMusicLibrary: () -> Unit,
@@ -270,7 +273,8 @@ fun CarSideNavBar(
       )
     }
 
-    // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb (returns to player & expands/toggles bottom bar)
+    // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb
+    // Spins ONLY on sub-screens; stays calm & static on Now Playing so it never competes with the main VinylDiscView
     NavRailNowPlayingOrb(
       currentMedia = currentMedia,
       isPlaying = isPlaying,
@@ -278,10 +282,18 @@ fun CarSideNavBar(
       isControlsBarHidden = isControlsBarHidden,
       isLiteMode = isLiteMode,
       activeColor = themePrimary,
+      tuckedProgressArc = tuckedProgressArc,
       onClick = onOrbClick
     )
   }
 }
+
+internal fun shouldSpinNowPlayingOrb(
+  isPlaying: Boolean,
+  isNowPlayingActive: Boolean,
+  isLiteMode: Boolean,
+  hasTrack: Boolean
+): Boolean = isPlaying && !isNowPlayingActive && !isLiteMode && hasTrack
 
 @Composable
 private fun NavRailNowPlayingOrb(
@@ -291,12 +303,19 @@ private fun NavRailNowPlayingOrb(
   isControlsBarHidden: Boolean,
   isLiteMode: Boolean,
   activeColor: Color,
+  tuckedProgressArc: (@Composable () -> Unit)? = null,
   onClick: () -> Unit
 ) {
   val context = LocalContext.current
   val coverModel = remember(currentMedia.coverUrl) { resolveCoilCoverModel(currentMedia.coverUrl) }
-  val shouldSpin = isPlaying && !isLiteMode && currentMedia.id.isNotBlank()
   val isBarTucked = isNowPlayingActive && isControlsBarHidden
+  val isQuietNowPlaying = isNowPlayingActive && !isBarTucked
+  val shouldSpin = shouldSpinNowPlayingOrb(
+    isPlaying = isPlaying,
+    isNowPlayingActive = isNowPlayingActive,
+    isLiteMode = isLiteMode,
+    hasTrack = currentMedia.id.isNotBlank()
+  )
 
   val spinAngle = if (shouldSpin) {
     val infiniteTransition = rememberInfiniteTransition(label = "nav_orb_spin")
@@ -314,13 +333,18 @@ private fun NavRailNowPlayingOrb(
     0f
   }
 
+  val orbVisualAlpha by animateFloatAsState(
+    targetValue = if (isQuietNowPlaying) 0.56f else 1f,
+    animationSpec = tween(durationMillis = 220),
+    label = "nav_orb_alpha"
+  )
+
   val ringColor by animateColorAsState(
     targetValue = when {
       isBarTucked -> activeColor
       !isNowPlayingActive && isPlaying -> activeColor
       !isNowPlayingActive -> activeColor.copy(alpha = 0.65f)
-      isPlaying -> activeColor.copy(alpha = 0.55f)
-      else -> CarBorder
+      else -> CarBorder.copy(alpha = 0.72f)
     },
     animationSpec = tween(durationMillis = 220),
     label = "nav_orb_ring"
@@ -341,10 +365,16 @@ private fun NavRailNowPlayingOrb(
       .testTag("nav_now_playing_orb"),
     contentAlignment = Alignment.Center
   ) {
-    // Rotating outer vinyl disc cover orb
+    // Optional circular progress arc when the bottom controls bar is tucked into the orb
+    if (isBarTucked && tuckedProgressArc != null) {
+      tuckedProgressArc()
+    }
+
+    // Outer vinyl disc cover orb (static & subtly dimmed on Now Playing; spinning on sub-screens)
     Box(
       modifier = Modifier
         .size(48.dp)
+        .alpha(orbVisualAlpha)
         .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
         .clip(CircleShape)
         .background(
@@ -356,7 +386,7 @@ private fun NavRailNowPlayingOrb(
           )
         )
         .border(
-          width = if (!isNowPlayingActive || isBarTucked) 2.dp else 1.4.dp,
+          width = if (!isNowPlayingActive || isBarTucked) 1.8.dp else 1.dp,
           color = ringColor,
           shape = CircleShape
         ),
@@ -396,13 +426,24 @@ private fun NavRailNowPlayingOrb(
     }
 
     // Bottom-right micro badge: shows expand chevron when controls bar is tucked into orb, otherwise play/pause state
+    val badgeBgColor = when {
+      isBarTucked -> activeColor
+      !isNowPlayingActive && isPlaying -> activeColor
+      else -> CarSurfaceVariant
+    }
+    val badgeIconTint = when {
+      isBarTucked -> MaterialTheme.colorScheme.onPrimary
+      !isNowPlayingActive && isPlaying -> MaterialTheme.colorScheme.onPrimary
+      else -> CarTextSecondary
+    }
     Box(
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .padding(end = 2.dp, bottom = 2.dp)
         .size(18.dp)
+        .alpha(if (isQuietNowPlaying) 0.72f else 1f)
         .clip(CircleShape)
-        .background(if (isBarTucked || isPlaying) activeColor else CarSurfaceVariant)
+        .background(badgeBgColor)
         .border(1.2.dp, CarBg, CircleShape)
         .then(if (isBarTucked) Modifier.testTag("nav_orb_expand_indicator") else Modifier),
       contentAlignment = Alignment.Center
@@ -414,7 +455,7 @@ private fun NavRailNowPlayingOrb(
           else -> Icons.Default.PlayArrow
         },
         contentDescription = null,
-        tint = if (isBarTucked || isPlaying) MaterialTheme.colorScheme.onPrimary else CarTextSecondary,
+        tint = badgeIconTint,
         modifier = Modifier.size(if (isBarTucked) 12.dp else 10.dp)
       )
     }

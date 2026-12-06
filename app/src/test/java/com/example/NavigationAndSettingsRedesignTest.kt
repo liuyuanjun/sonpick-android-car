@@ -277,6 +277,7 @@ class NavigationAndSettingsRedesignTest {
       composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
       composeTestRule.mainClock.advanceTimeBy(400)
       composeTestRule.onNodeWithTag("nav_orb_expand_indicator", useUnmergedTree = true).assertIsDisplayed()
+      composeTestRule.onNodeWithTag("nav_orb_progress_ring", useUnmergedTree = true).assertIsDisplayed()
       composeTestRule.onNodeWithTag("controls_bar_wake_zone").assertIsDisplayed()
 
       // Tap bottom-left Now Playing orb again -> expands controls bar back out immediately
@@ -295,5 +296,36 @@ class NavigationAndSettingsRedesignTest {
       composeTestRule.mainClock.autoAdvance = true
       composeTestRule.mainClock.advanceTimeByFrame()
     }
+
+    // Verify orb only spins on sub-screens (never simultaneously with the main vinyl disc)
+    assertFalse(
+      com.example.ui.components.shouldSpinNowPlayingOrb(
+        isPlaying = true,
+        isNowPlayingActive = true,
+        isLiteMode = false,
+        hasTrack = true
+      )
+    )
+    assertTrue(
+      com.example.ui.components.shouldSpinNowPlayingOrb(
+        isPlaying = true,
+        isNowPlayingActive = false,
+        isLiteMode = false,
+        hasTrack = true
+      )
+    )
+    assertFalse(
+      com.example.ui.components.shouldSpinNowPlayingOrb(
+        isPlaying = true,
+        isNowPlayingActive = false,
+        isLiteMode = true,
+        hasTrack = true
+      )
+    )
+
+    // Verify slim vinyl rim proportion (~80.7% cover diameter, ~19.3% black rim)
+    val artToDiscRatio = com.example.ui.components.VINYL_ART_RATIO / com.example.ui.components.VINYL_BODY_RATIO
+    assertTrue("Expected slim vinyl rim with cover >= 78% of disc, got $artToDiscRatio", artToDiscRatio >= 0.78f)
+    assertTrue("Expected visible vinyl rim with cover <= 84% of disc, got $artToDiscRatio", artToDiscRatio <= 0.84f)
   }
 }

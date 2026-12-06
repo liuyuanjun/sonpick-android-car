@@ -171,10 +171,10 @@ fun VinylDiscView(
   ) {
     val stageSize = minOf(maxWidth - 4.dp, maxHeight - 62.dp).coerceIn(148.dp, 344.dp)
     val scale = stageSize / 290.dp
-    val vinylBodySize = stageSize * (280f / 290f)
-    val vinylArtSize = stageSize * (173f / 290f)
-    val spindleSize = stageSize * (34f / 290f)
-    val spindleHoleSize = stageSize * (13f / 290f)
+    val vinylBodySize = stageSize * (VINYL_BODY_RATIO)
+    val vinylArtSize = stageSize * (VINYL_ART_RATIO)
+    val spindleSize = stageSize * (26f / 290f)
+    val spindleHoleSize = stageSize * (10f / 290f)
     val posterGlowSize = stageSize * (282f / 290f)
     val posterCardSize = stageSize * (268f / 290f)
 
@@ -331,29 +331,29 @@ fun VinylDiscView(
 
                     drawCircle(
                       color = Color(0xFF080B11),
-                      radius = baseRadius * 0.775f,
+                      radius = baseRadius * 0.878f,
                       center = center,
-                      style = Stroke(width = 2.2f)
+                      style = Stroke(width = 1.8f)
                     )
 
                     INNER_BAND_GROOVES.forEach { ratio ->
                       drawCircle(
-                        color = Color.White.copy(alpha = 0.050f),
+                        color = Color.White.copy(alpha = 0.055f),
                         radius = baseRadius * ratio,
                         center = center,
                         style = Stroke(width = 0.85f)
                       )
                       drawCircle(
                         color = Color(0xFF090C12),
-                        radius = baseRadius * (ratio - 0.010f),
+                        radius = baseRadius * (ratio - 0.008f),
                         center = center,
-                        style = Stroke(width = 0.9f)
+                        style = Stroke(width = 0.85f)
                       )
                     }
 
                     drawCircle(
-                      color = Color(0xFF38455A).copy(alpha = 0.50f),
-                      radius = baseRadius * 0.625f,
+                      color = Color(0xFF38455A).copy(alpha = 0.55f),
+                      radius = baseRadius * 0.816f,
                       center = center,
                       style = Stroke(width = 1.2f)
                     )
@@ -780,8 +780,11 @@ private class VinylSpinState(
   var wasSpinning: Boolean = false
 )
 
-private val OUTER_BAND_GROOVES = floatArrayOf(0.92f, 0.89f, 0.86f, 0.83f, 0.805f)
-private val INNER_BAND_GROOVES = floatArrayOf(0.745f, 0.72f, 0.695f, 0.67f, 0.645f)
+internal const val VINYL_BODY_RATIO = 280f / 290f
+internal const val VINYL_ART_RATIO = 226f / 290f
+
+private val OUTER_BAND_GROOVES = floatArrayOf(0.942f, 0.920f, 0.898f)
+private val INNER_BAND_GROOVES = floatArrayOf(0.858f, 0.838f)
 
 fun resolveCoilCoverModel(coverUrl: String?): Any? {
   val trimmed = coverUrl?.trim()

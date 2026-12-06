@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -379,6 +382,9 @@ fun CarPlayerMainScreen(
         isPlaying = isPlaying,
         isLiteMode = isLitePerformanceMode,
         isControlsBarHidden = isAutoHideControlsBarEnabled && shouldHostControlsBar && isControlsBarHidden,
+        tuckedProgressArc = {
+          NavOrbProgressRingHost(viewModel = viewModel)
+        },
         onReturnToNowPlaying = {
           viewModel.returnToNowPlaying()
           isControlsBarHidden = false
@@ -1065,6 +1071,43 @@ private fun ImmersiveCollapsedProgressBarHost(
           .fillMaxWidth(fraction = fraction)
           .height(3.dp)
           .background(themePrimary)
+      )
+    }
+  }
+}
+
+@Composable
+private fun NavOrbProgressRingHost(
+  viewModel: CarPlayerViewModel
+) {
+  val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
+  val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
+  val themePrimary = LocalCarTheme.current.primary
+  val trackColor = CarBorder.copy(alpha = 0.45f)
+  val duration = currentMedia.durationSec.coerceAtLeast(1).toFloat()
+  val fraction = (currentPos / duration).coerceIn(0f, 1f)
+
+  Canvas(
+    modifier = Modifier
+      .size(54.dp)
+      .padding(1.5.dp)
+      .testTag("nav_orb_progress_ring")
+  ) {
+    val strokePx = 2.dp.toPx()
+    drawArc(
+      color = trackColor,
+      startAngle = -90f,
+      sweepAngle = 360f,
+      useCenter = false,
+      style = Stroke(width = strokePx)
+    )
+    if (fraction > 0f) {
+      drawArc(
+        color = themePrimary,
+        startAngle = -90f,
+        sweepAngle = 360f * fraction,
+        useCenter = false,
+        style = Stroke(width = strokePx, cap = StrokeCap.Round)
       )
     }
   }
