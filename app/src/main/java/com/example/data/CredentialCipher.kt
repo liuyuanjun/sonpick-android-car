@@ -27,7 +27,10 @@ import javax.crypto.spec.SecretKeySpec
  * - Transparent legacy migration: Decrypts `"enc_v1:"` ciphertexts and passes through legacy
  *   unencrypted passwords so upgrades are seamless while immediately re-encrypting on save/init.
  */
-class CredentialCipher(private val context: Context) {
+class CredentialCipher(
+  private val context: Context,
+  private val sdkInt: Int = Build.VERSION.SDK_INT
+) {
 
   companion object {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -119,7 +122,7 @@ class CredentialCipher(private val context: Context) {
   @Synchronized
   private fun getOrCreateSecretKey(): SecretKey {
     // 1. Primary: AndroidKeyStore AES-256-GCM key (API 23+ only; isolated to avoid ART VerifyError on API 21-22)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    if (sdkInt >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       try {
         return getOrCreateKeyStoreAesKey()
       } catch (_: Throwable) {

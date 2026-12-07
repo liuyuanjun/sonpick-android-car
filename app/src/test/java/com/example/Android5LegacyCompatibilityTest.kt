@@ -19,10 +19,24 @@ import org.robolectric.annotation.Config
 
 /**
  * Compatibility & Legacy Performance Mode verification targeting Android 5.1.1 (API 22) head units.
+ *
+ * Note: Robolectric 4.16+ dropped built-in SDK 21/22 framework jars (throwing UnknownSdk at runtime),
+ * so tests execute on supported SDK 30 while explicitly exercising API 22 fallback code paths in
+ * CredentialCipher and CarDeviceProfile without reflection.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [Build.VERSION_CODES.LOLLIPOP_MR1])
+@Config(sdk = [Build.VERSION_CODES.R])
 class Android5LegacyCompatibilityTest {
+
+  private inline fun withSimulatedLegacySdk(sdkInt: Int, block: () -> Unit) {
+    val previousProvider = CarDeviceProfile.sdkIntProvider
+    CarDeviceProfile.sdkIntProvider = { sdkInt }
+    try {
+      block()
+    } finally {
+      CarDeviceProfile.sdkIntProvider = previousProvider
+    }
+  }
 
   @Test
   fun `device profile classifies Android 5_1_1 and low RAM head units as legacy`() {
@@ -50,9 +64,8 @@ class Android5LegacyCompatibilityTest {
 
   @Test
   fun `credential cipher works safely on Android 5_1_1 without API 23 KeyGenParameterSpec`() {
-    assertEquals(Build.VERSION_CODES.LOLLIPOP_MR1, Build.VERSION.SDK_INT)
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val cipher = CredentialCipher(context)
+    val cipher = CredentialCipher(context, sdkInt = Build.VERSION_CODES.LOLLIPOP_MR1)
 
     val secret = "webdav-secret-pass-511!"
     val encrypted = cipher.encrypt(secret)
@@ -62,29 +75,30 @@ class Android5LegacyCompatibilityTest {
 
   @Test
   fun `view model boots cleanly on Android 5_1_1 with Lite Performance Mode enabled by default`() {
-    assertEquals(Build.VERSION_CODES.LOLLIPOP_MR1, Build.VERSION.SDK_INT)
-    val viewModel = CarPlayerViewModel()
+    withSimulatedLegacySdk(Build.VERSION_CODES.LOLLIPOP_MR1) {
+      val viewModel = CarPlayerViewModel()
 
-    assertTrue("Android 5.1.1 must auto-enable Lite Performance Mode", viewModel.isLegacyHardwareDetected)
-    assertTrue(viewModel.isLitePerformanceMode.value)
+      assertTrue("Android 5.1.1 must auto-enable Lite Performance Mode", viewModel.isLegacyHardwareDetected)
+      assertTrue(viewModel.isLitePerformanceMode.value)
 
-    // User can manually toggle Lite Performance Mode off and back on
-    viewModel.toggleLitePerformanceMode(false)
-    assertFalse(viewModel.isLitePerformanceMode.value)
+      // User can manually toggle Lite Performance Mode off and back on
+      viewModel.toggleLitePerformanceMode(false)
+      assertFalse(viewModel.isLitePerformanceMode.value)
 
-    viewModel.toggleLitePerformanceMode(true)
-    assertTrue(viewModel.isLitePerformanceMode.value)
+      viewModel.toggleLitePerformanceMode(true)
+      assertTrue(viewModel.isLitePerformanceMode.value)
 
-    // Theme & auto cover theme toggles remain stable on API 22
-    viewModel.toggleAutoCoverTheme(true)
-    assertTrue(viewModel.isAutoCoverThemeEnabled.value)
-    viewModel.selectThemePreset(CarThemePresets.TRACK_RED)
-    assertFalse(viewModel.isAutoCoverThemeEnabled.value)
-    assertEquals(CarThemePresets.TRACK_RED.id, viewModel.currentTheme.value.id)
+      // Theme & auto cover theme toggles remain stable on API 22
+      viewModel.toggleAutoCoverTheme(true)
+      assertTrue(viewModel.isAutoCoverThemeEnabled.value)
+      viewModel.selectThemePreset(CarThemePresets.TRACK_RED)
+      assertFalse(viewModel.isAutoCoverThemeEnabled.value)
+      assertEquals(CarThemePresets.TRACK_RED.id, viewModel.currentTheme.value.id)
 
-    // Pure-Kotlin cover palette extraction runs cleanly on API 22
-    val pixels = IntArray(128) { 0xFF00C853.toInt() }
-    val palette = CoverThemeExtractor.extractPaletteFromPixels(pixels)
-    assertNotNull(palette)
+      // Pure-Kotlin cover palette extraction runs cleanly on API 22
+      val pixels = IntArray(128) { 0xFF00C853.toInt() }
+      val palette = CoverThemeExtractor.extractPaletteFromPixels(pixels)
+      assertNotNull(palette)
+    }
   }
 }

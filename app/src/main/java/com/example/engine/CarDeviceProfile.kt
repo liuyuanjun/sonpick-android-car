@@ -3,6 +3,7 @@ package com.example.engine
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import androidx.annotation.VisibleForTesting
 
 /**
  * Runtime hardware tier classification for single-APK support across legacy Android 5.x car head units
@@ -19,6 +20,9 @@ object CarDeviceProfile {
 
   const val LEGACY_SDK_THRESHOLD = Build.VERSION_CODES.M // Android 5.x & 6.x (API <= 23)
   const val LEGACY_RAM_THRESHOLD_MB = 2048
+
+  @VisibleForTesting
+  internal var sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT }
 
   fun evaluate(
     sdkInt: Int,
@@ -37,7 +41,7 @@ object CarDeviceProfile {
   }
 
   fun detect(context: Context?): DevicePerformanceProfile {
-    val sdkInt = Build.VERSION.SDK_INT
+    val sdkInt = sdkIntProvider()
     var totalRamMb = 0
     var lowRam = false
 

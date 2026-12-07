@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
 import java.net.URI
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -118,8 +119,8 @@ class WebDavRecursiveScanner(
     val baselineSnapshot = repository.getExistingEntityMap(serverId)
 
     val allDiscoveredMedia = ConcurrentLinkedQueue<MediaItem>()
-    val seenUrls = ConcurrentHashMap.newKeySet<String>()
-    val visitedFolders = ConcurrentHashMap.newKeySet<String>()
+    val seenUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    val visitedFolders: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     val folderCount = AtomicInteger(0)
     val activeWorkers = AtomicInteger(0)

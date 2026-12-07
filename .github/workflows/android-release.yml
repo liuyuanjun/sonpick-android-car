@@ -62,6 +62,10 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             IS_TAG="true"
           fi
+          SHOULD_BUILD_APK="false"
+          if [ "$IS_TAG" = "true" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SHOULD_BUILD_APK="true"
+          fi
           SHOULD_RELEASE="false"
           if [ "$IS_TAG" = "true" ] || [ "${{ inputs.publish_release }}" = "true" ]; then
             SHOULD_RELEASE="true"
@@ -69,6 +73,7 @@ jobs:
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+          echo "should_build_apk=${SHOULD_BUILD_APK}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Run core JVM & Android 5.1.1 compatibility unit tests
@@ -77,8 +82,9 @@ jobs:
       - name: Run Android Lint
         run: ./gradlew :app:lintDebug
 
-      - name: Build APK (Signed Release on tag/release if secrets configured, otherwise Debug)
+      - name: Build APK (Only on v* Tag or Manual Trigger)
         id: build_apk
+        if: steps.version.outputs.should_build_apk == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -115,6 +121,7 @@ jobs:
           echo "build_type=${BUILD_TYPE}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
+        if: steps.version.outputs.should_build_apk == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.build_apk.outputs.apk_name }}

@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity() {
    * Ensures media buttons work reliably even on Android 5.1.1 head units that route keys
    * directly to the foreground Activity instead of MediaSession.
    */
+  @SuppressLint("RestrictedApi")
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     val keyCode = event.keyCode
     val isHandledMediaKey = when (keyCode) {

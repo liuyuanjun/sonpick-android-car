@@ -27,11 +27,11 @@
 - **日常开发一律在开发分支进行**：
   - 持续迭代可使用 `dev` 分支；独立新功能建议从 `main` 切出 `feat/<功能名>`，缺陷修复切出 `fix/<问题名>`。
   - 禁止直接在 `main` 上提交未验证的日常开发代码。
-- **`main` 分支 = 稳定主干（持续集成，不污染正式 Release）**：
-  - 开发分支通过 Pull Request（PR）合并进 `main`；PR 与合入 `main` 时会自动运行单元测试、Android Lint 并生成可下载的测试包（Actions Artifact），不会产生多余的正式 Release。
-- **打 `v*` Tag = 正式发版（推荐语义化版本，如 `v2.1.0`）**：
-  - 准备正式发版前，先在 `app/build.gradle.kts` 中同步更新 `versionCode`（严格递增）与 `versionName`，合并进 `main`。
-  - 在 `main` 上推送 `v*` Tag（如 `git tag v2.1.0 && git push origin v2.1.0`，或直接在 GitHub Releases 页面创建新 Tag/Release），GitHub Actions 会自动编译打包并把 APK 挂载到对应的 GitHub Release 附件中。
+- **`main` 分支 = 稳定主干（轻量持续集成，不污染正式 Release）**：
+  - 开发分支通过 Pull Request（PR）合并进 `main`；PR 与推送到 `main` 时仅运行核心单元测试与 Android Lint，跳过耗时的 APK 打包与上传。
+- **打 `v*` Tag 或手动触发 `Run workflow` = 打包与发版（推荐语义化版本，如 `v2.1.0`）**：
+  - 准备发版前，先在 `app/build.gradle.kts` 中同步更新 `versionCode`（严格递增）与 `versionName`，合入 `main`。
+  - 在 GitHub Actions 手动点 `Run workflow`（不勾选发版则仅生成可下载测试 APK Artifact；勾选发版则自动打 Tag 并发布 GitHub Release），或直接在 GitHub Releases 页面 / 命令行推送 `v*` Tag，均会完整编译打包并挂载 APK。
 
 ## 4. 安全与构建约束
 - **严禁提交密钥**：`.env`、正式签名文件 `*.jks` / `*.keystore` 严禁提交到仓库；正式版签名仅通过 GitHub Actions Secrets（`RELEASE_KEYSTORE_BASE64`、`STORE_PASSWORD`、`KEY_PASSWORD`）在构建期注入。
