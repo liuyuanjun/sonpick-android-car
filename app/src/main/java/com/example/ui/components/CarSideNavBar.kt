@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -129,7 +131,7 @@ fun CarSideNavBar(
     }
   }
 
-  Column(
+  BoxWithConstraints(
     modifier = modifier
       .width(CarUiTokens.PrimaryNavRailWidth)
       .fillMaxHeight()
@@ -141,150 +143,222 @@ fun CarSideNavBar(
           )
         )
       )
-      .padding(vertical = 10.dp, horizontal = 6.dp)
-      .testTag("car_side_nav_bar"),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.SpaceBetween
+      .testTag("car_side_nav_bar")
   ) {
-    // Top Section: Unified Brand Monogram Badge (also Home -> Now Playing) + Compact Clock
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      val badgeBorderColor by animateColorAsState(
-        targetValue = if (isNowPlayingActive) themePrimary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
-        animationSpec = tween(durationMillis = 200),
-        label = "brand_badge_border"
-      )
+    val isUltraCompact = maxHeight < 340.dp
+    val isCompact = maxHeight < 410.dp
 
-      Box(
-        modifier = Modifier
-          .size(width = 50.dp, height = 44.dp)
-          .clip(RoundedCornerShape(12.dp))
-          .background(
-            Brush.linearGradient(
-              colors = listOf(
-                themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
-                CarSurfaceVariant
+    val outerVerticalPadding = when {
+      isUltraCompact -> 4.dp
+      isCompact -> 6.dp
+      else -> 10.dp
+    }
+    val brandBadgeHeight = when {
+      isUltraCompact -> 32.dp
+      isCompact -> 36.dp
+      else -> 44.dp
+    }
+    val showRailClock = !isUltraCompact
+    val middleVerticalPadding = when {
+      isUltraCompact -> 2.dp
+      isCompact -> 3.dp
+      else -> 6.dp
+    }
+    val navItemSpacing = when {
+      isUltraCompact -> 2.dp
+      isCompact -> 4.dp
+      else -> 8.dp
+    }
+    val navItemHeight = when {
+      isUltraCompact -> ((maxHeight - 98.dp) / 4f).coerceIn(42.dp, 48.dp)
+      isCompact -> 48.dp
+      else -> 54.dp
+    }
+    val navIconSize = when {
+      isUltraCompact -> 18.dp
+      isCompact -> 20.dp
+      else -> 22.dp
+    }
+    val orbOuterSize = when {
+      isUltraCompact -> 46.dp
+      isCompact -> 48.dp
+      else -> 54.dp
+    }
+    val orbDiscSize = when {
+      isUltraCompact -> 40.dp
+      isCompact -> 42.dp
+      else -> 48.dp
+    }
+
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(vertical = outerVerticalPadding, horizontal = 6.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      // Top Section: Unified Brand Monogram Badge (also Home -> Now Playing) + Compact Clock
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally
+      ) {
+        val badgeBorderColor by animateColorAsState(
+          targetValue = if (isNowPlayingActive) themePrimary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+          animationSpec = tween(durationMillis = 200),
+          label = "brand_badge_border"
+        )
+
+        Box(
+          modifier = Modifier
+            .size(width = 50.dp, height = brandBadgeHeight)
+            .clip(RoundedCornerShape(if (isCompact) 10.dp else 12.dp))
+            .background(
+              Brush.linearGradient(
+                colors = listOf(
+                  themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
+                  CarSurfaceVariant
+                )
               )
             )
-          )
-          .border(width = 1.dp, color = badgeBorderColor, shape = RoundedCornerShape(12.dp))
-          .clickable { onReturnToNowPlaying() }
-          .testTag("nav_brand_home"),
-        contentAlignment = Alignment.Center
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.Center
+            .border(
+              width = 1.dp,
+              color = badgeBorderColor,
+              shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
+            )
+            .clickable { onReturnToNowPlaying() }
+            .testTag("nav_brand_home"),
+          contentAlignment = Alignment.Center
         ) {
-          Icon(
-            imageVector = Icons.Default.GraphicEq,
-            contentDescription = "拾音 返回正在播放",
-            tint = themePrimary,
-            modifier = Modifier.size(14.dp)
-          )
-          Spacer(modifier = Modifier.height(1.dp))
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+          ) {
+            Icon(
+              imageVector = Icons.Default.GraphicEq,
+              contentDescription = "拾音 返回正在播放",
+              tint = themePrimary,
+              modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
+            )
+            if (!isUltraCompact) {
+              Spacer(modifier = Modifier.height(1.dp))
+            }
+            Text(
+              text = "拾音",
+              fontSize = if (isCompact) 10.sp else 11.sp,
+              lineHeight = if (isCompact) 11.sp else 12.sp,
+              fontWeight = FontWeight.ExtraBold,
+              color = CarTextPrimary,
+              letterSpacing = 0.8.sp,
+              style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+            )
+          }
+        }
+
+        if (showRailClock) {
+          Spacer(modifier = Modifier.height(if (isCompact) 2.dp else 4.dp))
+
           Text(
-            text = "拾音",
-            fontSize = 11.sp,
-            lineHeight = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = CarTextPrimary,
-            letterSpacing = 0.8.sp,
+            text = currentTimeString,
+            fontSize = if (isCompact) 10.sp else 11.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            color = CarTextSecondary,
             style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
           )
         }
       }
 
-      Spacer(modifier = Modifier.height(4.dp))
+      // Middle Section: Minimalist 4-Item Primary Automotive Dock (Adaptive Zero-Scroll)
+      Column(
+        modifier = Modifier
+          .weight(1f, fill = false)
+          .padding(vertical = middleVerticalPadding)
+          .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(navItemSpacing)
+      ) {
+        // 1. Music Library (Albums, Artists, Favorites)
+        NavRailItem(
+          icon = Icons.Default.LibraryMusic,
+          label = "音乐库",
+          isActive = isMusicLibraryOpen,
+          activeColor = themePrimary,
+          itemHeight = navItemHeight,
+          iconSize = navIconSize,
+          compact = isCompact,
+          onClick = onToggleMusicLibrary,
+          testTag = "nav_item_library"
+        )
 
-      Text(
-        text = currentTimeString,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        fontFamily = FontFamily.Monospace,
-        color = CarTextSecondary,
-        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        // 2. Private Cloud (WebDAV)
+        NavRailItem(
+          icon = Icons.Default.Cloud,
+          label = "私有云",
+          isActive = isWebDavOpen,
+          activeColor = themePrimary,
+          itemHeight = navItemHeight,
+          iconSize = navIconSize,
+          compact = isCompact,
+          onClick = onOpenWebDav,
+          testTag = "nav_item_webdav"
+        )
+
+        // 3. HUD Driving Mode (toggle on/off)
+        NavRailItem(
+          icon = Icons.Default.Speed,
+          label = "HUD驾驶",
+          isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
+          activeColor = themePrimary,
+          itemHeight = navItemHeight,
+          iconSize = navIconSize,
+          compact = isCompact,
+          onClick = onToggleHudDriving,
+          testTag = "nav_item_hud"
+        )
+
+        // 4. Unified Settings Center (with live Reverse Mute / Sleep Timer status badge)
+        val settingsBadgeText = when {
+          isReverseMuted -> "R"
+          isSleepTimerActive -> "${sleepTimerMinutes}m"
+          else -> null
+        }
+        val settingsBadgeColor = if (isReverseMuted) CarRed else CarAmber
+        val settingsBadgeTag = when {
+          isReverseMuted -> "nav_settings_badge_reverse"
+          isSleepTimerActive -> "nav_settings_badge_sleep"
+          else -> null
+        }
+
+        NavRailItem(
+          icon = Icons.Default.Tune,
+          label = "设置",
+          isActive = isSettingsOpen,
+          activeColor = themePrimary,
+          itemHeight = navItemHeight,
+          iconSize = navIconSize,
+          compact = isCompact,
+          badgeText = settingsBadgeText,
+          badgeColor = settingsBadgeColor,
+          badgeTestTag = settingsBadgeTag,
+          onClick = onToggleSettings,
+          testTag = "nav_item_settings"
+        )
+      }
+
+      // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb
+      // Spins ONLY on sub-screens; stays calm & static on Now Playing so it never competes with the main VinylDiscView
+      NavRailNowPlayingOrb(
+        currentMedia = currentMedia,
+        isPlaying = isPlaying,
+        isNowPlayingActive = isNowPlayingActive,
+        isControlsBarHidden = isControlsBarHidden,
+        isLiteMode = isLiteMode,
+        activeColor = themePrimary,
+        outerSize = orbOuterSize,
+        discSize = orbDiscSize,
+        tuckedProgressArc = tuckedProgressArc,
+        onClick = onOrbClick
       )
     }
-
-    // Middle Section: Minimalist 4-Item Primary Automotive Dock (Zero-Scroll on 1024x600)
-    Column(
-      modifier = Modifier
-        .weight(1f, fill = false)
-        .padding(vertical = 6.dp)
-        .verticalScroll(rememberScrollState()),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      // 1. Music Library (Albums, Artists, Favorites)
-      NavRailItem(
-        icon = Icons.Default.LibraryMusic,
-        label = "音乐库",
-        isActive = isMusicLibraryOpen,
-        activeColor = themePrimary,
-        onClick = onToggleMusicLibrary,
-        testTag = "nav_item_library"
-      )
-
-      // 2. Private Cloud (WebDAV)
-      NavRailItem(
-        icon = Icons.Default.Cloud,
-        label = "私有云",
-        isActive = isWebDavOpen,
-        activeColor = themePrimary,
-        onClick = onOpenWebDav,
-        testTag = "nav_item_webdav"
-      )
-
-      // 3. HUD Driving Mode (toggle on/off)
-      NavRailItem(
-        icon = Icons.Default.Speed,
-        label = "HUD驾驶",
-        isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
-        activeColor = themePrimary,
-        onClick = onToggleHudDriving,
-        testTag = "nav_item_hud"
-      )
-
-      // 4. Unified Settings Center (with live Reverse Mute / Sleep Timer status badge)
-      val settingsBadgeText = when {
-        isReverseMuted -> "R"
-        isSleepTimerActive -> "${sleepTimerMinutes}m"
-        else -> null
-      }
-      val settingsBadgeColor = if (isReverseMuted) CarRed else CarAmber
-      val settingsBadgeTag = when {
-        isReverseMuted -> "nav_settings_badge_reverse"
-        isSleepTimerActive -> "nav_settings_badge_sleep"
-        else -> null
-      }
-
-      NavRailItem(
-        icon = Icons.Default.Tune,
-        label = "设置",
-        isActive = isSettingsOpen,
-        activeColor = themePrimary,
-        badgeText = settingsBadgeText,
-        badgeColor = settingsBadgeColor,
-        badgeTestTag = settingsBadgeTag,
-        onClick = onToggleSettings,
-        testTag = "nav_item_settings"
-      )
-    }
-
-    // Bottom Section: Persistent Driver-Side Circular Now-Playing Orb
-    // Spins ONLY on sub-screens; stays calm & static on Now Playing so it never competes with the main VinylDiscView
-    NavRailNowPlayingOrb(
-      currentMedia = currentMedia,
-      isPlaying = isPlaying,
-      isNowPlayingActive = isNowPlayingActive,
-      isControlsBarHidden = isControlsBarHidden,
-      isLiteMode = isLiteMode,
-      activeColor = themePrimary,
-      tuckedProgressArc = tuckedProgressArc,
-      onClick = onOrbClick
-    )
   }
 }
 
@@ -303,6 +377,8 @@ private fun NavRailNowPlayingOrb(
   isControlsBarHidden: Boolean,
   isLiteMode: Boolean,
   activeColor: Color,
+  outerSize: Dp = 54.dp,
+  discSize: Dp = 48.dp,
   tuckedProgressArc: (@Composable () -> Unit)? = null,
   onClick: () -> Unit
 ) {
@@ -359,7 +435,7 @@ private fun NavRailNowPlayingOrb(
 
   Box(
     modifier = Modifier
-      .size(54.dp)
+      .size(outerSize)
       .clip(CircleShape)
       .clickable(onClick = onClick)
       .testTag("nav_now_playing_orb"),
@@ -373,7 +449,7 @@ private fun NavRailNowPlayingOrb(
     // Outer vinyl disc cover orb (static & subtly dimmed on Now Playing; spinning on sub-screens)
     Box(
       modifier = Modifier
-        .size(48.dp)
+        .size(discSize)
         .alpha(orbVisualAlpha)
         .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
         .clip(CircleShape)
@@ -472,6 +548,9 @@ private fun NavRailItem(
   label: String,
   isActive: Boolean,
   activeColor: Color,
+  itemHeight: Dp = 54.dp,
+  iconSize: Dp = 22.dp,
+  compact: Boolean = false,
   onClick: () -> Unit,
   testTag: String,
   badgeText: String? = null,
@@ -504,11 +583,11 @@ private fun NavRailItem(
     label = "nav_label_tint_anim"
   )
 
-  val pillShape = RoundedCornerShape(15.dp)
+  val pillShape = RoundedCornerShape(if (compact) 12.dp else 15.dp)
 
   Box(
     modifier = Modifier
-      .size(width = 62.dp, height = 54.dp)
+      .size(width = 62.dp, height = itemHeight)
       .clip(pillShape)
       .background(
         Brush.verticalGradient(
@@ -526,7 +605,7 @@ private fun NavRailItem(
         modifier = Modifier
           .align(Alignment.CenterStart)
           .padding(start = 3.dp)
-          .size(width = 3.dp, height = 24.dp)
+          .size(width = 3.dp, height = if (compact) 20.dp else 24.dp)
           .clip(RoundedCornerShape(1.5.dp))
           .background(activeColor)
       )
@@ -537,7 +616,7 @@ private fun NavRailItem(
       Box(
         modifier = Modifier
           .align(Alignment.TopEnd)
-          .padding(top = 4.dp, end = 4.dp)
+          .padding(top = if (compact) 2.dp else 4.dp, end = 4.dp)
           .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier)
           .clip(RoundedCornerShape(6.dp))
           .background(badgeColor)
@@ -566,13 +645,13 @@ private fun NavRailItem(
         imageVector = icon,
         contentDescription = label,
         tint = iconTint,
-        modifier = Modifier.size(22.dp)
+        modifier = Modifier.size(iconSize)
       )
-      Spacer(modifier = Modifier.height(3.dp))
+      Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
       Text(
         text = label,
-        fontSize = 10.sp,
-        lineHeight = 11.5.sp,
+        fontSize = if (compact) 9.5.sp else 10.sp,
+        lineHeight = if (compact) 10.5.sp else 11.5.sp,
         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
         color = labelTint,
         maxLines = 1,
