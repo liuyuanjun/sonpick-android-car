@@ -4,11 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,12 +46,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +63,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -185,43 +191,145 @@ fun VinylDiscView(
     ) {
       // Stage Area: Big Immersive Vinyl Disc / Square Poster + Top-Right Floating Source Pill
       val stageShape = if (displayMode == DiscDisplayMode.VINYL) CircleShape else RoundedCornerShape(20.dp)
+      val swipeScope = rememberCoroutineScope()
+      val dragOffsetX = remember { Animatable(0f) }
+      val maxDragPx = with(density) { (stageSize * 0.48f).toPx().coerceAtLeast(88f) }
+      val flyOutPx = with(density) { (stageSize * 0.56f).toPx().coerceAtLeast(110f) }
+      var dragDirectionCue by remember { mutableStateOf<String?>(null) }
+
       Box(
         modifier = Modifier.size(stageSize),
         contentAlignment = Alignment.Center
       ) {
         // Entire record/poster area supports single tap (toggle Vinyl/Poster),
-        // double tap (blind-operation Play/Pause), and horizontal swipe (Previous/Next track)
+        // double tap (blind-operation Play/Pause), and tactile follow-finger horizontal swipe (Previous/Next track)
         Box(
           modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+              val offset = dragOffsetX.value
+              val dragRatio = (kotlin.math.abs(offset) / maxDragPx).coerceIn(0f, 1f)
+              translationX = offset
+              rotationZ = if (isLiteMode) 0f else (offset / 28f).coerceIn(-10f, 10f)
+              val scaleFactor = if (isLiteMode) 1f else (1f - dragRatio * 0.045f)
+              scaleX = scaleFactor
+              scaleY = scaleFactor
+              alpha = (1f - dragRatio * 0.28f).coerceIn(0.65f, 1f)
+            }
             .clip(stageShape)
-            .pointerInput(swipeThresholdPx) {
+            .pointerInput(swipeThresholdPx, isLiteMode, maxDragPx, flyOutPx) {
               var accumulatedDragX = 0f
-              var triggeredInGesture = false
+              var triggeredInLiteMode = false
               detectHorizontalDragGestures(
                 onDragStart = {
                   accumulatedDragX = 0f
-                  triggeredInGesture = false
+                  triggeredInLiteMode = false
+                  dragDirectionCue = null
+                  swipeScope.launch { dragOffsetX.stop() }
                 },
                 onDragCancel = {
                   accumulatedDragX = 0f
-                  triggeredInGesture = false
+                  triggeredInLiteMode = false
+                  dragDirectionCue = null
+                  swipeScope.launch {
+                    if (isLiteMode) {
+                      dragOffsetX.snapTo(0f)
+                    } else {
+                      dragOffsetX.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                          dampingRatio = Spring.DampingRatioMediumBouncy,
+                          stiffness = Spring.StiffnessMedium
+                        )
+                      )
+                    }
+                  }
                 },
                 onDragEnd = {
+                  val finalOffset = accumulatedDragX
                   accumulatedDragX = 0f
-                  triggeredInGesture = false
+                  dragDirectionCue = null
+                  if (isLiteMode) {
+                    swipeScope.launch { dragOffsetX.snapTo(0f) }
+                    return@detectHorizontalDragGestures
+                  }
+                  when {
+                    finalOffset <= -swipeThresholdPx -> {
+                      swipeScope.launch {
+                        dragOffsetX.animateTo(
+                          targetValue = -flyOutPx,
+                          animationSpec = tween(durationMillis = 120)
+                        )
+                        latestOnSwipeNext()
+                        gestureFeedback = "下一首"
+                        dragOffsetX.snapTo(flyOutPx * 0.62f)
+                        dragOffsetX.animateTo(
+                          targetValue = 0f,
+                          animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                          )
+                        )
+                      }
+                    }
+
+                    finalOffset >= swipeThresholdPx -> {
+                      swipeScope.launch {
+                        dragOffsetX.animateTo(
+                          targetValue = flyOutPx,
+                          animationSpec = tween(durationMillis = 120)
+                        )
+                        latestOnSwipePrevious()
+                        gestureFeedback = "上一首"
+                        dragOffsetX.snapTo(-flyOutPx * 0.62f)
+                        dragOffsetX.animateTo(
+                          targetValue = 0f,
+                          animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                          )
+                        )
+                      }
+                    }
+
+                    else -> {
+                      swipeScope.launch {
+                        dragOffsetX.animateTo(
+                          targetValue = 0f,
+                          animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                          )
+                        )
+                      }
+                    }
+                  }
                 },
                 onHorizontalDrag = { _, dragAmount ->
                   accumulatedDragX += dragAmount
-                  if (!triggeredInGesture) {
-                    if (accumulatedDragX <= -swipeThresholdPx) {
-                      triggeredInGesture = true
-                      latestOnSwipeNext()
-                      gestureFeedback = "下一首"
-                    } else if (accumulatedDragX >= swipeThresholdPx) {
-                      triggeredInGesture = true
-                      latestOnSwipePrevious()
-                      gestureFeedback = "上一首"
+                  if (isLiteMode) {
+                    val clamped = (accumulatedDragX * 0.55f).coerceIn(-maxDragPx * 0.5f, maxDragPx * 0.5f)
+                    swipeScope.launch { dragOffsetX.snapTo(clamped) }
+                    if (!triggeredInLiteMode) {
+                      if (accumulatedDragX <= -swipeThresholdPx) {
+                        triggeredInLiteMode = true
+                        latestOnSwipeNext()
+                        gestureFeedback = "下一首"
+                      } else if (accumulatedDragX >= swipeThresholdPx) {
+                        triggeredInLiteMode = true
+                        latestOnSwipePrevious()
+                        gestureFeedback = "上一首"
+                      }
+                    }
+                  } else {
+                    val dampedOffset = accumulatedDragX.coerceIn(-maxDragPx, maxDragPx)
+                    swipeScope.launch { dragOffsetX.snapTo(dampedOffset) }
+                    dragDirectionCue = when {
+                      accumulatedDragX <= -swipeThresholdPx -> "松手下一首"
+                      accumulatedDragX >= swipeThresholdPx -> "松手上一首"
+                      accumulatedDragX <= -swipeThresholdPx * 0.35f -> "继续左滑下一首"
+                      accumulatedDragX >= swipeThresholdPx * 0.35f -> "继续右滑上一首"
+                      else -> null
                     }
                   }
                 }
@@ -637,19 +745,28 @@ fun VinylDiscView(
         }
         }
 
-        // Transient Blind-Operation Gesture Feedback Pill (Swipe Next/Prev or Double-Tap Play/Pause)
+        // Transient Blind-Operation & Follow-Finger Swipe Feedback Pill
+        val activeOverlayCue = dragDirectionCue ?: gestureFeedback
+        val isSwipeCommitReady = dragDirectionCue?.startsWith("松手") == true
         androidx.compose.animation.AnimatedVisibility(
-          visible = gestureFeedback != null,
-          enter = fadeIn(tween(120)),
-          exit = fadeOut(tween(240)),
+          visible = activeOverlayCue != null,
+          enter = fadeIn(tween(90)),
+          exit = fadeOut(tween(220)),
           modifier = Modifier.align(Alignment.Center)
         ) {
-          val label = gestureFeedback.orEmpty()
+          val label = activeOverlayCue.orEmpty()
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(14.dp))
-              .background(Color.Black.copy(alpha = 0.78f))
-              .border(1.dp, themePrimary.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+              .background(
+                if (isSwipeCommitReady) themePrimary.copy(alpha = 0.90f)
+                else Color.Black.copy(alpha = 0.78f)
+              )
+              .border(
+                width = if (isSwipeCommitReady) 1.4.dp else 1.dp,
+                color = if (isSwipeCommitReady) Color.White.copy(alpha = 0.8f) else themePrimary.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(14.dp)
+              )
               .padding(horizontal = 16.dp, vertical = 8.dp)
               .testTag("vinyl_gesture_feedback")
           ) {
@@ -657,7 +774,7 @@ fun VinylDiscView(
               text = label,
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
-              color = Color.White
+              color = if (isSwipeCommitReady) Color(0xFF06101C) else Color.White
             )
           }
         }

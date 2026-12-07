@@ -15,6 +15,7 @@ import com.example.data.db.CustomPlaylistEntity
 import com.example.data.db.CustomPlaylistTrackEntity
 import com.example.data.db.FavoriteTrackEntity
 import com.example.data.db.PlayHistoryEntity
+import com.example.engine.CarDrivingTelemetry
 import com.example.engine.CarGaplessPreloadEngine
 import com.example.engine.CarMediaPlayerEngine
 import com.example.engine.CarSpeedProvider
@@ -162,6 +163,15 @@ class CarPlayerViewModel(
   private val _cloudScanProgress = MutableStateFlow(CloudScanProgress())
   val cloudScanProgress: StateFlow<CloudScanProgress> = _cloudScanProgress.asStateFlow()
 
+  private val _announcedCloudSyncEventId = MutableStateFlow(0L)
+  val announcedCloudSyncEventId: StateFlow<Long> = _announcedCloudSyncEventId.asStateFlow()
+
+  fun markCloudSyncToastConsumed(eventId: Long) {
+    if (eventId > 0L && _announcedCloudSyncEventId.value != eventId) {
+      _announcedCloudSyncEventId.value = eventId
+    }
+  }
+
   private val _isScanningLocal = MutableStateFlow(false)
   val isScanningLocal: StateFlow<Boolean> = _isScanningLocal.asStateFlow()
 
@@ -302,6 +312,9 @@ class CarPlayerViewModel(
 
   private val _simulatedSpeedKmh = MutableStateFlow(0)
   val simulatedSpeedKmh: StateFlow<Int> = _simulatedSpeedKmh.asStateFlow()
+
+  private val _drivingTelemetry = MutableStateFlow(CarDrivingTelemetry())
+  val drivingTelemetry: StateFlow<CarDrivingTelemetry> = _drivingTelemetry.asStateFlow()
 
   // === P0: 车载驾驶自动化偏好 ===
   private val _isAutoResumeOnStartEnabled = MutableStateFlow(true)
@@ -795,16 +808,26 @@ class CarPlayerViewModel(
       if (!resolvedCover.isNullOrBlank()) {
         cloudScanner?.updateTrackCoverUrl(trackId, resolvedCover)
       }
+      var updatedTrackForCoverRetry: MediaItem? = null
       _mediaList.value = _mediaList.value.map { item ->
         if (item.id == trackId) {
-          item.copy(
+          val updated = item.copy(
             localCachedPath = localPath,
             cachedFileSizeBytes = sizeBytes,
             coverUrl = resolvedCover ?: item.coverUrl
           )
+          if (resolvedCover.isNullOrBlank() && !metadataResolver.hasValidLocalCover(updated.coverUrl)) {
+            updatedTrackForCoverRetry = updated
+          }
+          updated
         } else {
           item
         }
+      }
+      if (!resolvedCover.isNullOrBlank()) {
+        applyResolvedTrackCover(trackId, resolvedCover, propagateToSameAlbum = true)
+      } else {
+        updatedTrackForCoverRetry?.let { requestTrackCoverIfMissing(it) }
       }
       if (_currentMedia.value.id == trackId) {
         _currentMedia.value = _currentMedia.value.copy(
@@ -1104,15 +1127,25 @@ class CarPlayerViewModel(
     persistPlaybackProgress(itemWithCache.id, initialSeekSec)
   }
 
+  /**
+   * Public on-demand cover loader called by visible Music Library / Private Cloud items
+   * so fnOS / WebDAV tracks & albums automatically load covers as the user browses.
+   */
+  fun requestTrackCoverIfMissing(item: MediaItem) {
+    if (item.source != MediaSource.WEBDAV || item.isVideo) return
+    metadataResolver.enqueueVisibleTrackCover(
+      item = item,
+      isLiteMode = isLitePerformanceMode.value,
+      configResolver = { track -> resolveConfigForMedia(track) },
+      onCoverResolved = { trackId, localCoverPath ->
+        applyResolvedTrackCover(trackId, localCoverPath, propagateToSameAlbum = true)
+      }
+    )
+  }
+
   private fun fetchTrackCover(item: MediaItem, config: WebDavConfig?) {
     metadataResolver.fetchAndCacheTrackCoverArt(item, config) { trackId, localCoverPath ->
-      _mediaList.value = _mediaList.value.map {
-        if (it.id == trackId) it.copy(coverUrl = localCoverPath) else it
-      }
-      if (_currentMedia.value.id == trackId) {
-        _currentMedia.value = _currentMedia.value.copy(coverUrl = localCoverPath)
-        syncMediaSessionState()
-      }
+      applyResolvedTrackCover(trackId, localCoverPath, propagateToSameAlbum = true)
     }
   }
 
@@ -1122,14 +1155,62 @@ class CarPlayerViewModel(
       mediaListProvider = { _mediaList.value },
       configResolver = { track -> resolveConfigForMedia(track) },
       onCoverResolved = { trackId, resolvedCover ->
-        _mediaList.value = _mediaList.value.map {
-          if (it.id == trackId) it.copy(coverUrl = resolvedCover) else it
-        }
-        if (_currentMedia.value.id == trackId) {
-          _currentMedia.value = _currentMedia.value.copy(coverUrl = resolvedCover)
-        }
+        applyResolvedTrackCover(trackId, resolvedCover, propagateToSameAlbum = true)
       }
     )
+  }
+
+  private fun applyResolvedTrackCover(
+    trackId: String,
+    localCoverPath: String,
+    propagateToSameAlbum: Boolean
+  ) {
+    val currentList = _mediaList.value
+    val sourceTrack = currentList.firstOrNull { it.id == trackId }
+    val albumKey = if (propagateToSameAlbum && sourceTrack != null) {
+      TrackMetadataResolver.buildAlbumCoverGroupKey(sourceTrack)
+    } else {
+      null
+    }
+
+    val siblingIdsToPersist = mutableListOf<String>()
+    _mediaList.value = currentList.map { item ->
+      when {
+        item.id == trackId -> item.copy(coverUrl = localCoverPath)
+        albumKey != null &&
+          item.source == MediaSource.WEBDAV &&
+          !item.isVideo &&
+          !metadataResolver.hasValidLocalCover(item.coverUrl) &&
+          TrackMetadataResolver.buildAlbumCoverGroupKey(item) == albumKey -> {
+          siblingIdsToPersist.add(item.id)
+          item.copy(coverUrl = localCoverPath)
+        }
+        else -> item
+      }
+    }
+
+    if (_currentMedia.value.id == trackId) {
+      _currentMedia.value = _currentMedia.value.copy(coverUrl = localCoverPath)
+      syncMediaSessionState()
+    } else if (albumKey != null &&
+      _currentMedia.value.source == MediaSource.WEBDAV &&
+      !metadataResolver.hasValidLocalCover(_currentMedia.value.coverUrl) &&
+      TrackMetadataResolver.buildAlbumCoverGroupKey(_currentMedia.value) == albumKey
+    ) {
+      _currentMedia.value = _currentMedia.value.copy(coverUrl = localCoverPath)
+      syncMediaSessionState()
+    }
+
+    if (siblingIdsToPersist.isNotEmpty()) {
+      viewModelScope.launch(Dispatchers.IO) {
+        val scanner = cloudScanner ?: return@launch
+        siblingIdsToPersist.forEach { siblingId ->
+          try {
+            scanner.updateTrackCoverUrl(siblingId, localCoverPath)
+          } catch (_: Throwable) {}
+        }
+      }
+    }
   }
 
   private fun fetchTrackLyrics(item: MediaItem, config: WebDavConfig?) {
@@ -2588,10 +2669,13 @@ class CarPlayerViewModel(
           withContext(Dispatchers.Main) {
             CarSpeedProvider.startListening(ctx)
           }
-          CarSpeedProvider.speedKmh.collect { speed ->
-            _simulatedSpeedKmh.value = speed
-            applySpeedVolumeCompensation(speed)
+          CarSpeedProvider.telemetry.collect { liveTelemetry ->
+            _drivingTelemetry.value = liveTelemetry
+            _simulatedSpeedKmh.value = liveTelemetry.speedKmh
+            applySpeedVolumeCompensation(liveTelemetry.speedKmh)
           }
+        } else {
+          _drivingTelemetry.value = _drivingTelemetry.value.copy(hasLocationPermission = false)
         }
       } catch (_: Throwable) {}
     }

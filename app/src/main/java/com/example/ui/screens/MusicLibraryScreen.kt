@@ -29,13 +29,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -175,6 +178,7 @@ fun MusicLibraryScreen(
   onRemoveTrackFromPlaylist: (playlistId: String, trackId: String) -> Unit = { _, _ -> },
   onBatchOfflineDownload: (tracks: List<MediaItem>, label: String) -> Unit = { _, _ -> },
   onCancelBatchDownload: () -> Unit = {},
+  onRequestTrackCover: (MediaItem) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   var activeTab by rememberSaveable { mutableStateOf(LibraryTab.ALBUMS) }
@@ -182,6 +186,13 @@ fun MusicLibraryScreen(
   var detailTarget by remember { mutableStateOf<LibraryDetailTarget>(LibraryDetailTarget.Root) }
   var showCreatePlaylistDialog by remember { mutableStateOf(false) }
   var trackPendingAddToPlaylist by remember { mutableStateOf<MediaItem?>(null) }
+
+  // Hoisted scroll states survive Root <-> Detail transitions and tab switches
+  val songsListState = rememberLazyListState()
+  val favoritesListState = rememberLazyListState()
+  val albumGridState = rememberLazyGridState()
+  val artistGridState = rememberLazyGridState()
+  val folderGridState = rememberLazyGridState()
 
   val mediaById = remember(mediaList) { mediaList.associateBy { it.id } }
 
@@ -382,6 +393,8 @@ fun MusicLibraryScreen(
                       },
                       onToggleFavorite = onToggleFavorite,
                       onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
+                      onRequestTrackCover = onRequestTrackCover,
+                      listState = songsListState,
                       modifier = Modifier.weight(1f)
                     )
                   }
@@ -405,6 +418,8 @@ fun MusicLibraryScreen(
                       isPlaying = isPlaying,
                       onOpenAlbum = { album -> detailTarget = LibraryDetailTarget.Album(album.id) },
                       onQuickPlayAlbum = { album -> onPlayAlbum(album, null, false) },
+                      onRequestTrackCover = onRequestTrackCover,
+                      gridState = albumGridState,
                       modifier = Modifier.weight(1f)
                     )
                   }
@@ -428,6 +443,8 @@ fun MusicLibraryScreen(
                       isPlaying = isPlaying,
                       onOpenArtist = { artist -> detailTarget = LibraryDetailTarget.Artist(artist.id) },
                       onQuickPlayArtist = { artist -> onPlayArtist(artist, null, false) },
+                      onRequestTrackCover = onRequestTrackCover,
+                      gridState = artistGridState,
                       modifier = Modifier.weight(1f)
                     )
                   }
@@ -492,6 +509,8 @@ fun MusicLibraryScreen(
                       onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
                       uncachedCloudCount = uncachedFavCloud,
                       onBatchDownload = { onBatchOfflineDownload(favTracks, "我喜欢") },
+                      onRequestTrackCover = onRequestTrackCover,
+                      listState = favoritesListState,
                       modifier = Modifier.weight(1f)
                     )
                   }
@@ -542,6 +561,7 @@ fun MusicLibraryScreen(
                           false
                         )
                       },
+                      gridState = folderGridState,
                       modifier = Modifier.weight(1f)
                     )
                   }
@@ -595,7 +615,8 @@ fun MusicLibraryScreen(
                 onBatchDownload = { onBatchOfflineDownload(album.tracks, album.name) },
                 onSelectTrack = { track -> onPlayAlbum(album, track, false) },
                 onToggleFavorite = onToggleFavorite,
-                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track }
+                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
+                onRequestTrackCover = onRequestTrackCover
               )
             }
           }
@@ -617,7 +638,8 @@ fun MusicLibraryScreen(
                 onPlaySingleAlbum = { album -> onPlayAlbum(album, null, false) },
                 onSelectTrack = { track -> onPlayArtist(artist, track, false) },
                 onToggleFavorite = onToggleFavorite,
-                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track }
+                onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
+                onRequestTrackCover = onRequestTrackCover
               )
             }
           }
@@ -1103,9 +1125,10 @@ private fun AlbumGridContent(
   isPlaying: Boolean,
   onOpenAlbum: (AlbumGroup) -> Unit,
   onQuickPlayAlbum: (AlbumGroup) -> Unit,
+  onRequestTrackCover: (MediaItem) -> Unit = {},
+  gridState: LazyGridState = rememberLazyGridState(),
   modifier: Modifier = Modifier
 ) {
-  val gridState = rememberLazyGridState()
   val coroutineScope = rememberCoroutineScope()
   var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
 
@@ -1137,7 +1160,8 @@ private fun AlbumGridContent(
           isActive = isActive,
           isPlaying = isActive && isPlaying,
           onClick = { onOpenAlbum(album) },
-          onQuickPlay = { onQuickPlayAlbum(album) }
+          onQuickPlay = { onQuickPlayAlbum(album) },
+          onRequestTrackCover = onRequestTrackCover
         )
       }
     }
@@ -1172,8 +1196,19 @@ private fun AlbumGridCard(
   isActive: Boolean,
   isPlaying: Boolean,
   onClick: () -> Unit,
-  onQuickPlay: () -> Unit
+  onQuickPlay: () -> Unit,
+  onRequestTrackCover: (MediaItem) -> Unit = {}
 ) {
+  val leadCloudTrack = remember(album.id, album.tracks) {
+    album.tracks.firstOrNull { it.source == MediaSource.WEBDAV && !it.isVideo }
+  }
+  LaunchedEffect(leadCloudTrack?.id, album.coverUrl) {
+    if (leadCloudTrack != null &&
+      (album.coverUrl.isNullOrBlank() || album.coverUrl.startsWith("http", ignoreCase = true))
+    ) {
+      onRequestTrackCover(leadCloudTrack)
+    }
+  }
   val cardShape = RoundedCornerShape(14.dp)
   Column(
     modifier = Modifier
@@ -1282,137 +1317,156 @@ private fun AlbumDetailView(
   onBatchDownload: () -> Unit,
   onSelectTrack: (MediaItem) -> Unit,
   onToggleFavorite: (String) -> Unit,
-  onAddToPlaylist: (MediaItem) -> Unit
+  onAddToPlaylist: (MediaItem) -> Unit,
+  onRequestTrackCover: (MediaItem) -> Unit = {}
 ) {
+  val leadCloudTrack = remember(album.id, album.tracks) {
+    album.tracks.firstOrNull { it.source == MediaSource.WEBDAV && !it.isVideo }
+  }
+  LaunchedEffect(leadCloudTrack?.id, album.coverUrl) {
+    if (leadCloudTrack != null &&
+      (album.coverUrl.isNullOrBlank() || album.coverUrl.startsWith("http", ignoreCase = true))
+    ) {
+      onRequestTrackCover(leadCloudTrack)
+    }
+  }
+
+  val uncachedCloud = remember(album.tracks, isTrackPreloaded) {
+    album.tracks.count { it.source == MediaSource.WEBDAV && !it.isVideo && !isTrackPreloaded(it.id) }
+  }
+
   Column(
     modifier = Modifier
       .fillMaxSize()
       .testTag("album_detail_view")
   ) {
-    DetailTopBar(
-      backLabel = "返回专辑列表",
-      isActiveQueue = isActiveQueue,
-      onBack = onBack
-    )
+    // Compact Pinned Hero Header (inline Back Button + Cover + Metadata + Actions on one row)
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(CarUiTokens.ContainerShape)
+        .background(
+          Brush.horizontalGradient(
+            colors = listOf(
+              Color(album.gradientStart).copy(alpha = 0.48f),
+              CarSurface.copy(alpha = 0.94f)
+            )
+          )
+        )
+        .border(0.8.dp, Color.White.copy(alpha = 0.08f), CarUiTokens.ContainerShape)
+        .padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        DetailInlineBackButton(
+          contentDescription = "返回专辑列表",
+          onBack = onBack
+        )
 
-    Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+
+        AlbumArtThumbnail(
+          coverUrl = album.coverUrl,
+          gradientStart = album.gradientStart,
+          gradientEnd = album.gradientEnd,
+          contentDescription = "${album.name} 专辑封面",
+          modifier = Modifier
+            .size(72.dp)
+            .clip(CarUiTokens.CardShape)
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Text(
+              text = album.name,
+              fontSize = 17.sp,
+              fontWeight = FontWeight.Bold,
+              color = CarTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isActiveQueue) {
+              DetailActiveQueueBadge()
+            }
+          }
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = album.artist,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = if (onOpenArtist != null) CarCyan else CarTextSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = if (onOpenArtist != null) {
+                Modifier.clickable { onOpenArtist() }
+              } else {
+                Modifier
+              }
+            )
+            Text(
+              text = "· ${album.trackCount}首 · ${formatDurationLabel(album.totalDurationSec)} · ${album.highlightFormat}",
+              fontSize = 11.5.sp,
+              color = CarTextSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          PrimaryActionButton(
+            label = "播放全部",
+            icon = Icons.Default.PlayArrow,
+            onClick = onPlayAll,
+            testTag = "album_detail_play_all_btn"
+          )
+          SecondaryActionButton(
+            label = "随机",
+            icon = Icons.Default.Shuffle,
+            onClick = onShuffleAll,
+            testTag = "album_detail_shuffle_btn"
+          )
+          if (uncachedCloud > 0) {
+            SecondaryActionButton(
+              label = "离线($uncachedCloud)",
+              icon = Icons.Default.CloudDownload,
+              onClick = onBatchDownload,
+              testTag = "album_detail_batch_download_btn"
+            )
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
 
     LazyColumn(
       contentPadding = PaddingValues(bottom = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(7.dp),
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
     ) {
-      // Hero Header Card
-      item(key = "album_hero") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-              Brush.horizontalGradient(
-                colors = listOf(
-                  Color(album.gradientStart).copy(alpha = 0.45f),
-                  CarSurface.copy(alpha = 0.92f)
-                )
-              )
-            )
-            .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(14.dp)
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            AlbumArtThumbnail(
-              coverUrl = album.coverUrl,
-              gradientStart = album.gradientStart,
-              gradientEnd = album.gradientEnd,
-              contentDescription = "${album.name} 专辑封面",
-              modifier = Modifier
-                .size(116.dp)
-                .clip(RoundedCornerShape(14.dp))
-            )
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(
-              modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Text(
-                text = album.name,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = CarTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-              ) {
-                Text(
-                  text = album.artist,
-                  fontSize = 13.5.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = if (onOpenArtist != null) CarCyan else CarTextSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = if (onOpenArtist != null) {
-                    Modifier.clickable { onOpenArtist() }
-                  } else {
-                    Modifier
-                  }
-                )
-                Text(
-                  text = "· ${album.trackCount} 首 · ${formatDurationLabel(album.totalDurationSec)} · ${album.highlightFormat}",
-                  fontSize = 12.sp,
-                  color = CarTextSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-
-              Spacer(modifier = Modifier.height(4.dp))
-
-              Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                PrimaryActionButton(
-                  label = "播放全部",
-                  icon = Icons.Default.PlayArrow,
-                  onClick = onPlayAll,
-                  testTag = "album_detail_play_all_btn"
-                )
-                SecondaryActionButton(
-                  label = "随机播放",
-                  icon = Icons.Default.Shuffle,
-                  onClick = onShuffleAll,
-                  testTag = "album_detail_shuffle_btn"
-                )
-                val uncachedCloud = remember(album.tracks, isTrackPreloaded) {
-                  album.tracks.count { it.source == MediaSource.WEBDAV && !it.isVideo && !isTrackPreloaded(it.id) }
-                }
-                if (uncachedCloud > 0) {
-                  SecondaryActionButton(
-                    label = "一键离线 ($uncachedCloud)",
-                    icon = Icons.Default.CloudDownload,
-                    onClick = onBatchDownload,
-                    testTag = "album_detail_batch_download_btn"
-                  )
-                }
-              }
-            }
-          }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-      }
-
-      // Track Rows
       itemsIndexed(album.tracks, key = { _, item -> item.id }) { index, track ->
         val isCurrent = track.id == currentMedia.id
         LibraryTrackRow(
@@ -1446,116 +1500,148 @@ private fun ArtistDetailView(
   onPlaySingleAlbum: (AlbumGroup) -> Unit,
   onSelectTrack: (MediaItem) -> Unit,
   onToggleFavorite: (String) -> Unit,
-  onAddToPlaylist: (MediaItem) -> Unit
+  onAddToPlaylist: (MediaItem) -> Unit,
+  onRequestTrackCover: (MediaItem) -> Unit = {}
 ) {
+  val leadCloudTrack = remember(artist.id, artist.tracks) {
+    artist.tracks.firstOrNull { it.source == MediaSource.WEBDAV && !it.isVideo }
+  }
+  LaunchedEffect(leadCloudTrack?.id, artist.avatarCoverUrl) {
+    if (leadCloudTrack != null &&
+      (artist.avatarCoverUrl.isNullOrBlank() || artist.avatarCoverUrl.startsWith("http", ignoreCase = true))
+    ) {
+      onRequestTrackCover(leadCloudTrack)
+    }
+  }
+
   Column(
     modifier = Modifier
       .fillMaxSize()
       .testTag("artist_detail_view")
   ) {
-    DetailTopBar(
-      backLabel = "返回艺术家列表",
-      isActiveQueue = isActiveQueue,
-      onBack = onBack
-    )
+    // Compact Pinned Artist Hero Header (inline Back Button + Avatar + Metadata + Actions)
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(CarUiTokens.ContainerShape)
+        .background(
+          Brush.horizontalGradient(
+            colors = listOf(
+              CarCyanGlow.copy(alpha = 0.25f),
+              CarSurface.copy(alpha = 0.94f)
+            )
+          )
+        )
+        .border(0.8.dp, Color.White.copy(alpha = 0.08f), CarUiTokens.ContainerShape)
+        .padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        DetailInlineBackButton(
+          contentDescription = "返回艺术家列表",
+          onBack = onBack
+        )
 
-    Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+
+        ArtistAvatar(
+          name = artist.name,
+          coverUrl = artist.avatarCoverUrl,
+          gradientStart = artist.gradientStart,
+          gradientEnd = artist.gradientEnd,
+          size = 66.dp,
+          highlightBorder = true
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Text(
+              text = artist.name,
+              fontSize = 18.sp,
+              fontWeight = FontWeight.Bold,
+              color = CarTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isActiveQueue) {
+              DetailActiveQueueBadge()
+            }
+          }
+          Text(
+            text = "${artist.albumCount} 张专辑 · ${artist.trackCount} 首曲目",
+            fontSize = 12.sp,
+            color = CarTextSecondary,
+            maxLines = 1
+          )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          PrimaryActionButton(
+            label = "播放全部",
+            icon = Icons.Default.PlayArrow,
+            onClick = onPlayAll,
+            testTag = "artist_detail_play_all_btn"
+          )
+          SecondaryActionButton(
+            label = "随机",
+            icon = Icons.Default.Shuffle,
+            onClick = onShuffleAll,
+            testTag = "artist_detail_shuffle_btn"
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
 
     LazyColumn(
       contentPadding = PaddingValues(bottom = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(7.dp),
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
     ) {
-      // Artist Hero Banner
-      item(key = "artist_hero") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-              Brush.horizontalGradient(
-                colors = listOf(
-                  CarCyanGlow.copy(alpha = 0.25f),
-                  CarSurface.copy(alpha = 0.92f)
-                )
-              )
-            )
-            .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(14.dp)
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            ArtistAvatar(
-              name = artist.name,
-              coverUrl = artist.avatarCoverUrl,
-              gradientStart = artist.gradientStart,
-              gradientEnd = artist.gradientEnd,
-              size = 96.dp,
-              highlightBorder = true
-            )
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(
-              modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Text(
-                text = artist.name,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = CarTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Text(
-                text = "${artist.albumCount} 张专辑 · ${artist.trackCount} 首曲目",
-                fontSize = 13.sp,
-                color = CarTextSecondary
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                PrimaryActionButton(
-                  label = "播放全部",
-                  icon = Icons.Default.PlayArrow,
-                  onClick = onPlayAll,
-                  testTag = "artist_detail_play_all_btn"
-                )
-                SecondaryActionButton(
-                  label = "随机播放",
-                  icon = Icons.Default.Shuffle,
-                  onClick = onShuffleAll,
-                  testTag = "artist_detail_shuffle_btn"
-                )
-              }
-            }
-          }
-        }
-      }
-
       // Horizontal Album Strip when Artist has multiple albums
       if (artist.albums.size > 1) {
         item(key = "artist_albums_strip") {
-          Spacer(modifier = Modifier.height(6.dp))
           Text(
             text = "专辑 (${artist.albums.size})",
-            fontSize = 14.sp,
+            fontSize = 13.5.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary,
-            modifier = Modifier.padding(vertical = 4.dp)
+            modifier = Modifier.padding(bottom = 6.dp)
           )
           LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
           ) {
             items(artist.albums, key = { "strip_${it.id}" }) { album ->
+              val stripCloudTrack = remember(album.id, album.tracks) {
+                album.tracks.firstOrNull { it.source == MediaSource.WEBDAV && !it.isVideo }
+              }
+              LaunchedEffect(stripCloudTrack?.id, album.coverUrl) {
+                if (stripCloudTrack != null &&
+                  (album.coverUrl.isNullOrBlank() || album.coverUrl.startsWith("http", ignoreCase = true))
+                ) {
+                  onRequestTrackCover(stripCloudTrack)
+                }
+              }
               Row(
                 modifier = Modifier
                   .width(210.dp)
@@ -1601,11 +1687,11 @@ private fun ArtistDetailView(
       // Grouped Track Sections by Album
       artist.albums.forEach { album ->
         item(key = "section_header_${album.id}") {
-          Spacer(modifier = Modifier.height(6.dp))
+          Spacer(modifier = Modifier.height(4.dp))
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(vertical = 4.dp),
+              .padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
           ) {
@@ -1669,64 +1755,60 @@ private fun ArtistDetailView(
 }
 
 @Composable
-internal fun DetailTopBar(
-  backLabel: String,
-  isActiveQueue: Boolean,
-  onBack: () -> Unit
+internal fun DetailInlineBackButton(
+  contentDescription: String,
+  onBack: () -> Unit,
+  modifier: Modifier = Modifier
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween
+  Box(
+    modifier = modifier
+      .size(48.dp)
+      .clip(CarUiTokens.CardShape)
+      .clickable { onBack() }
+      .testTag("library_detail_back_btn"),
+    contentAlignment = Alignment.Center
   ) {
-    Row(
+    Box(
       modifier = Modifier
-        .clip(RoundedCornerShape(10.dp))
-        .background(CarSurfaceVariant.copy(alpha = 0.8f))
-        .clickable { onBack() }
-        .padding(horizontal = 12.dp, vertical = 8.dp)
-        .testTag("library_detail_back_btn"),
-      verticalAlignment = Alignment.CenterVertically
+        .size(36.dp)
+        .clip(CarUiTokens.CardShape)
+        .background(CarSurfaceVariant.copy(alpha = 0.88f))
+        .border(0.8.dp, CarBorder.copy(alpha = 0.7f), CarUiTokens.CardShape),
+      contentAlignment = Alignment.Center
     ) {
       Icon(
         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-        contentDescription = backLabel,
+        contentDescription = contentDescription,
         tint = CarTextPrimary,
         modifier = Modifier.size(18.dp)
       )
-      Spacer(modifier = Modifier.width(6.dp))
-      Text(
-        text = backLabel,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = CarTextPrimary
-      )
     }
+  }
+}
 
-    if (isActiveQueue) {
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(10.dp))
-          .background(CarCyan.copy(alpha = 0.16f))
-          .border(0.8.dp, CarCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-          .padding(horizontal = 10.dp, vertical = 5.dp)
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Default.GraphicEq,
-            contentDescription = null,
-            tint = CarCyan,
-            modifier = Modifier.size(14.dp)
-          )
-          Spacer(modifier = Modifier.width(5.dp))
-          Text(
-            text = "当前专属播放队列",
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = CarCyan
-          )
-        }
-      }
+@Composable
+internal fun DetailActiveQueueBadge() {
+  Box(
+    modifier = Modifier
+      .clip(CarUiTokens.ChipShape)
+      .background(CarCyan.copy(alpha = 0.16f))
+      .border(0.8.dp, CarCyan.copy(alpha = 0.45f), CarUiTokens.ChipShape)
+      .padding(horizontal = 8.dp, vertical = 3.dp)
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(
+        imageVector = Icons.Default.GraphicEq,
+        contentDescription = null,
+        tint = CarCyan,
+        modifier = Modifier.size(12.dp)
+      )
+      Spacer(modifier = Modifier.width(4.dp))
+      Text(
+        text = "当前队列",
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Bold,
+        color = CarCyan
+      )
     }
   }
 }

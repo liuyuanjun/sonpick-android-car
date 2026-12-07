@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -395,10 +397,12 @@ internal fun FolderGridContent(
   isPlaying: Boolean,
   onOpenFolder: (FolderGroup) -> Unit,
   onQuickPlayFolder: (FolderGroup) -> Unit,
+  gridState: LazyGridState = rememberLazyGridState(),
   modifier: Modifier = Modifier
 ) {
   LazyVerticalGrid(
     columns = GridCells.Adaptive(minSize = 240.dp),
+    state = gridState,
     contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -526,87 +530,96 @@ internal fun FolderDetailView(
       .fillMaxSize()
       .testTag("folder_detail_view")
   ) {
-    DetailTopBar(
-      backLabel = "返回文件夹列表",
-      isActiveQueue = isActiveQueue,
-      onBack = onBack
-    )
-    Spacer(modifier = Modifier.height(10.dp))
+    // Compact Pinned Folder Hero Header with inline back button
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .background(
+          Brush.horizontalGradient(
+            colors = listOf(accent.copy(alpha = 0.22f), CarSurface.copy(alpha = 0.94f))
+          )
+        )
+        .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+        .padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        DetailInlineBackButton(
+          contentDescription = "返回文件夹列表",
+          onBack = onBack
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+          modifier = Modifier
+            .size(56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.18f)),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = if (folder.isUsb) Icons.Default.Usb else Icons.Default.Folder,
+            contentDescription = folder.name,
+            tint = accent,
+            modifier = Modifier.size(30.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Text(
+              text = folder.name,
+              fontSize = 17.sp,
+              fontWeight = FontWeight.Bold,
+              color = CarTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isActiveQueue) {
+              DetailActiveQueueBadge()
+            }
+          }
+          Text(
+            text = "${if (folder.isUsb) "车载U盘" else "本机目录"} · ${folder.trackCount} 首 · ${folder.path}",
+            fontSize = 11.5.sp,
+            color = CarTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          PrimaryActionButton(
+            label = "播放全部",
+            icon = Icons.Default.PlayArrow,
+            onClick = onPlayAll,
+            testTag = "folder_detail_play_all_btn"
+          )
+          SecondaryActionButton(
+            label = "随机",
+            icon = Icons.Default.Shuffle,
+            onClick = onShuffleAll,
+            testTag = "folder_detail_shuffle_btn"
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
     LazyColumn(
-      contentPadding = PaddingValues(bottom = 84.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      contentPadding = PaddingValues(bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(7.dp),
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
     ) {
-      item(key = "folder_hero") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-              Brush.horizontalGradient(
-                colors = listOf(accent.copy(alpha = 0.22f), CarSurface.copy(alpha = 0.92f))
-              )
-            )
-            .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(14.dp)
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Box(
-              modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(accent.copy(alpha = 0.18f)),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                imageVector = if (folder.isUsb) Icons.Default.Usb else Icons.Default.Folder,
-                contentDescription = folder.name,
-                tint = accent,
-                modifier = Modifier.size(36.dp)
-              )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text(
-                text = folder.name,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = CarTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Text(
-                text = "${if (folder.isUsb) "车载U盘目录" else "本机目录"} · ${folder.trackCount} 首 · ${folder.path}",
-                fontSize = 12.sp,
-                color = CarTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryActionButton(
-                  label = "播放全部",
-                  icon = Icons.Default.PlayArrow,
-                  onClick = onPlayAll,
-                  testTag = "folder_detail_play_all_btn"
-                )
-                SecondaryActionButton(
-                  label = "随机播放",
-                  icon = Icons.Default.Shuffle,
-                  onClick = onShuffleAll,
-                  testTag = "folder_detail_shuffle_btn"
-                )
-              }
-            }
-          }
-        }
-      }
-
       itemsIndexed(folder.tracks, key = { _, item -> "ft_${item.id}" }) { index, track ->
         val isCurrent = track.id == currentMedia.id
         LibraryTrackRow(
@@ -819,86 +832,96 @@ internal fun CustomPlaylistDetailView(
       .fillMaxSize()
       .testTag("custom_playlist_detail_view")
   ) {
-    DetailTopBar(
-      backLabel = "返回歌单列表",
-      isActiveQueue = isActiveQueue,
-      onBack = onBack
-    )
-    Spacer(modifier = Modifier.height(10.dp))
+    // Compact Pinned Custom Playlist Hero Header with inline back button
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .background(
+          Brush.horizontalGradient(
+            colors = listOf(CarCyan.copy(alpha = 0.22f), CarSurface.copy(alpha = 0.94f))
+          )
+        )
+        .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+        .padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        DetailInlineBackButton(
+          contentDescription = "返回歌单列表",
+          onBack = onBack
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        AlbumArtThumbnail(
+          coverUrl = lead?.coverUrl,
+          gradientStart = lead?.gradientStart ?: 0xFF142C44,
+          gradientEnd = lead?.gradientEnd ?: 0xFF0288D1,
+          contentDescription = "${playlist.name} 歌单封面",
+          modifier = Modifier
+            .size(66.dp)
+            .clip(RoundedCornerShape(10.dp))
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Text(
+              text = playlist.name,
+              fontSize = 17.sp,
+              fontWeight = FontWeight.Bold,
+              color = CarTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isActiveQueue) {
+              DetailActiveQueueBadge()
+            }
+          }
+          Text(
+            text = "${tracks.size} 首曲目",
+            fontSize = 12.sp,
+            color = CarTextSecondary
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (tracks.isNotEmpty()) {
+            PrimaryActionButton(
+              label = "播放全部",
+              icon = Icons.Default.PlayArrow,
+              onClick = onPlayAll,
+              testTag = "playlist_detail_play_all_btn"
+            )
+            SecondaryActionButton(
+              label = "随机",
+              icon = Icons.Default.Shuffle,
+              onClick = onShuffleAll,
+              testTag = "playlist_detail_shuffle_btn"
+            )
+          }
+          if (uncachedCloudCount > 0) {
+            SecondaryActionButton(
+              label = "离线($uncachedCloudCount)",
+              icon = Icons.Default.CloudDownload,
+              onClick = onBatchDownload,
+              testTag = "playlist_detail_batch_cache_btn"
+            )
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
     LazyColumn(
-      contentPadding = PaddingValues(bottom = 84.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      contentPadding = PaddingValues(bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(7.dp),
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
     ) {
-      item(key = "playlist_hero") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-              Brush.horizontalGradient(
-                colors = listOf(CarCyan.copy(alpha = 0.22f), CarSurface.copy(alpha = 0.92f))
-              )
-            )
-            .border(0.8.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(14.dp)
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            AlbumArtThumbnail(
-              coverUrl = lead?.coverUrl,
-              gradientStart = lead?.gradientStart ?: 0xFF142C44,
-              gradientEnd = lead?.gradientEnd ?: 0xFF0288D1,
-              contentDescription = "${playlist.name} 歌单封面",
-              modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(12.dp))
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Text(
-                text = playlist.name,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = CarTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Text(
-                text = "${tracks.size} 首曲目",
-                fontSize = 12.5.sp,
-                color = CarTextSecondary
-              )
-              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (tracks.isNotEmpty()) {
-                  PrimaryActionButton(
-                    label = "播放全部",
-                    icon = Icons.Default.PlayArrow,
-                    onClick = onPlayAll,
-                    testTag = "playlist_detail_play_all_btn"
-                  )
-                  SecondaryActionButton(
-                    label = "随机播放",
-                    icon = Icons.Default.Shuffle,
-                    onClick = onShuffleAll,
-                    testTag = "playlist_detail_shuffle_btn"
-                  )
-                }
-                if (uncachedCloudCount > 0) {
-                  SecondaryActionButton(
-                    label = "一键离线 ($uncachedCloudCount)",
-                    icon = Icons.Default.CloudDownload,
-                    onClick = onBatchDownload,
-                    testTag = "playlist_detail_batch_cache_btn"
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
       if (tracks.isEmpty()) {
         item(key = "playlist_empty") {
           Box(

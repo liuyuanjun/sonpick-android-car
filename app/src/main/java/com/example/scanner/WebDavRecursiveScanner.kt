@@ -45,7 +45,8 @@ data class CloudScanProgress(
   val updatedCount: Int = 0,
   val deletedCount: Int = 0,
   val unchangedCount: Int = 0,
-  val isTruncated: Boolean = false
+  val isTruncated: Boolean = false,
+  val completionEventId: Long = 0L
 )
 
 /**
@@ -86,6 +87,7 @@ class WebDavRecursiveScanner(
     const val DEFAULT_SCAN_CONCURRENCY = 6
     private const val MAX_SCAN_DEPTH = 12
     private const val MAX_FOLDERS_LIMIT = 5000
+    private val completionEventCounter = java.util.concurrent.atomic.AtomicLong(0L)
 
     @Volatile
     private var instance: WebDavRecursiveScanner? = null
@@ -329,7 +331,8 @@ class WebDavRecursiveScanner(
         updatedCount = diffResult.updatedCount,
         deletedCount = diffResult.deletedCount,
         unchangedCount = diffResult.unchangedCount,
-        isTruncated = truncated
+        isTruncated = truncated,
+        completionEventId = completionEventCounter.incrementAndGet()
       )
     )
 
@@ -371,7 +374,7 @@ class WebDavRecursiveScanner(
     val trackId = com.example.webdav.WebDavEngine.buildTrackId(fullUrl)
     // Resolve local cached cover first, then fallback to sibling cover art URL
     val coverUrl = com.example.engine.AudioCoverExtractor.getExistingCachedCoverPath(context.cacheDir, trackId)
-      ?: resolveSiblingCoverUrl(serverUrl, baseName, siblingImages)
+      ?: resolveSiblingCoverUrl(serverUrl, baseName, pathAlbum, siblingImages)
 
     // Resolve Sibling Lyric (exact match, stripped track number match, or Artist-Title / Title match)
     val lrcResource = com.example.lyric.LrcParser.findMatchingSiblingLrc(resource.name, siblingLyrics) { it.name }
@@ -402,29 +405,48 @@ class WebDavRecursiveScanner(
   private fun resolveSiblingCoverUrl(
     serverUrl: String,
     trackBaseName: String,
+    albumFolderName: String,
     siblingImages: List<WebDavResource>
   ): String? {
     if (siblingImages.isEmpty()) return null
-    val imageExtensions = listOf("jpg", "jpeg", "png", "webp")
+    val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
+    val validImages = siblingImages.filter { img ->
+      val imgExt = img.name.substringAfterLast('.', "").lowercase()
+      imageExtensions.contains(imgExt)
+    }
+    if (validImages.isEmpty()) return null
 
     // Priority 1: Same track name image (<SongName>.jpg)
-    val sameName = siblingImages.find { img ->
-      val imgBase = img.name.substringBeforeLast('.')
-      val imgExt = img.name.substringAfterLast('.', "").lowercase()
-      imgBase.equals(trackBaseName, ignoreCase = true) && imageExtensions.contains(imgExt)
+    val sameName = validImages.find { img ->
+      img.name.substringBeforeLast('.').equals(trackBaseName, ignoreCase = true)
     }
     if (sameName != null) {
       return buildResourceUrl(serverUrl, sameName.path)
     }
 
-    // Priority 2: Common folder-wide album cover
-    val commonNames = listOf("cover", "folder", "album", "front")
-    val common = siblingImages.find { img ->
-      val imgBase = img.name.substringBeforeLast('.').lowercase()
-      commonNames.contains(imgBase)
+    // Priority 2: Common folder-wide album cover (cover/folder/album/front/artwork)
+    val commonNames = setOf("cover", "folder", "album", "front", "artwork", "albumart", "albumartsmall")
+    val common = validImages.find { img ->
+      commonNames.contains(img.name.substringBeforeLast('.').trim().lowercase())
     }
     if (common != null) {
       return buildResourceUrl(serverUrl, common.path)
+    }
+
+    // Priority 3: Folder/album-named cover (<AlbumName>.jpg)
+    val cleanFolder = albumFolderName.trim()
+    if (cleanFolder.isNotEmpty() && cleanFolder != "私有云专辑") {
+      val folderNamed = validImages.find { img ->
+        img.name.substringBeforeLast('.').trim().equals(cleanFolder, ignoreCase = true)
+      }
+      if (folderNamed != null) {
+        return buildResourceUrl(serverUrl, folderNamed.path)
+      }
+    }
+
+    // Priority 4: Single lone image in the album directory (common on NAS / fnOS rips)
+    if (validImages.size == 1) {
+      return buildResourceUrl(serverUrl, validImages.first().path)
     }
 
     return null

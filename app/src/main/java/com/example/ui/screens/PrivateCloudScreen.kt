@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.model.MediaItem
+import com.example.model.MediaSource
 import com.example.model.WebDavConfig
 import com.example.model.WebDavServer
 import com.example.scanner.CloudScanProgress
@@ -142,6 +143,8 @@ fun PrivateCloudScreen(
   filter: RemoteMediaFilter = RemoteMediaFilter.ALL,
   cloudMediaList: List<MediaItem> = emptyList(),
   cloudScanProgress: CloudScanProgress = CloudScanProgress(),
+  announcedCloudSyncEventId: Long = 0L,
+  onCloudSyncToastConsumed: (Long) -> Unit = {},
   cachedTrackIds: Set<String> = emptySet(),
   downloadingTrackId: String? = null,
   downloadProgressPercent: Int = 0,
@@ -160,6 +163,7 @@ fun PrivateCloudScreen(
   onSelectFilter: (RemoteMediaFilter) -> Unit = {},
   onAddAllToPlaylist: (List<WebDavResource>) -> Unit = {},
   onOpenConfigScreen: () -> Unit = {},
+  onRequestTrackCover: (MediaItem) -> Unit = {},
   onClose: () -> Unit,
   embeddedInStage: Boolean = false,
   modifier: Modifier = Modifier
@@ -179,15 +183,19 @@ fun PrivateCloudScreen(
   var cloudSearchQuery by remember { mutableStateOf("") }
   var searchQuery by remember { mutableStateOf("") }
   var toastMessage by remember { mutableStateOf<String?>(null) }
-  var lastAnnouncedSyncMsg by remember { mutableStateOf<String?>(null) }
 
   val themePrimary = LocalCarTheme.current.primary
 
-  // Show sync completion as a transient 3-second floating toast instead of a permanent banner
-  LaunchedEffect(cloudScanProgress.isScanning, cloudScanProgress.message) {
+  // Show sync completion ONCE per genuine scan event (persisted via ViewModel event ID so re-entering never replays old toasts)
+  LaunchedEffect(cloudScanProgress.isScanning, cloudScanProgress.completionEventId, announcedCloudSyncEventId) {
+    val eventId = cloudScanProgress.completionEventId
     val msg = cloudScanProgress.message
-    if (!cloudScanProgress.isScanning && msg.isNotBlank() && msg != lastAnnouncedSyncMsg) {
-      lastAnnouncedSyncMsg = msg
+    if (!cloudScanProgress.isScanning &&
+      eventId > 0L &&
+      eventId != announcedCloudSyncEventId &&
+      msg.isNotBlank()
+    ) {
+      onCloudSyncToastConsumed(eventId)
       toastMessage = msg
     }
   }
@@ -647,6 +655,7 @@ fun PrivateCloudScreen(
                             toastMessage = "正在缓存《${item.title}》到本地离线空间..."
                           }
                         },
+                        onRequestCover = { onRequestTrackCover(item) },
                         onClick = {
                           onPlayRemoteMedia(item)
                           onClose()
@@ -1779,8 +1788,16 @@ private fun CloudTrackCard(
   isDownloading: Boolean = false,
   downloadProgressPercent: Int = 0,
   onDownloadClick: () -> Unit = {},
+  onRequestCover: () -> Unit = {},
   onClick: () -> Unit
 ) {
+  LaunchedEffect(item.id, item.coverUrl) {
+    if (item.source == MediaSource.WEBDAV && !item.isVideo &&
+      (item.coverUrl.isNullOrBlank() || item.coverUrl.startsWith("http", ignoreCase = true))
+    ) {
+      onRequestCover()
+    }
+  }
   Row(
     modifier = Modifier
       .fillMaxWidth()

@@ -47,6 +47,9 @@ internal class TrackMetadataResolver(
   private var libraryCoverPrefetchJob: Job? = null
   private var activeCoverFetchTrackId: String? = null
   private val attemptedCoverTrackIds = Collections.synchronizedSet(mutableSetOf<String>())
+  private val inFlightCoverTrackIds = Collections.synchronizedSet(mutableSetOf<String>())
+  private val standardVisibleCoverSemaphore = kotlinx.coroutines.sync.Semaphore(permits = 3)
+  private val liteVisibleCoverSemaphore = kotlinx.coroutines.sync.Semaphore(permits = 1)
 
   fun clearAttemptedCovers() {
     attemptedCoverTrackIds.clear()
@@ -111,29 +114,84 @@ internal class TrackMetadataResolver(
     }
   }
 
+  /**
+   * Bounded on-demand cover loader triggered when a WebDAV track/album/artist card scrolls
+   * into view without a local cached cover. Runs with strict concurrency caps (1 in Lite mode,
+   * 3 in Standard mode) and deduplication so scrolling remains fluid on fnOS / WebDAV NAS.
+   */
+  fun enqueueVisibleTrackCover(
+    item: MediaItem,
+    isLiteMode: Boolean,
+    configResolver: (MediaItem) -> WebDavConfig?,
+    onCoverResolved: (trackId: String, localCoverPath: String) -> Unit
+  ) {
+    if (item.id.isBlank() || item.isVideo || item.source != MediaSource.WEBDAV) return
+    if (hasValidLocalCover(item.coverUrl)) return
+    if (attemptedCoverTrackIds.contains(item.id)) return
+    if (!inFlightCoverTrackIds.add(item.id)) return
+
+    val engine = preloadEngineProvider()
+    if (engine == null) {
+      inFlightCoverTrackIds.remove(item.id)
+      return
+    }
+
+    val gate = if (isLiteMode) liteVisibleCoverSemaphore else standardVisibleCoverSemaphore
+    scope.launch {
+      try {
+        gate.acquire()
+        try {
+          if (attemptedCoverTrackIds.contains(item.id) || hasValidLocalCover(item.coverUrl)) {
+            return@launch
+          }
+          val config = configResolver(item)
+          val resolvedCover = withContext(Dispatchers.IO) {
+            engine.resolveAndCacheTrackCover(
+              mediaItem = item,
+              serverUsername = config?.username,
+              serverPassword = config?.password
+            )
+          }
+          attemptedCoverTrackIds.add(item.id)
+          if (!resolvedCover.isNullOrBlank()) {
+            cloudScannerProvider()?.updateTrackCoverUrl(item.id, resolvedCover)
+            onCoverResolved(item.id, resolvedCover)
+          }
+          if (isLiteMode) delay(90)
+        } finally {
+          gate.release()
+        }
+      } catch (_: Throwable) {
+      } finally {
+        inFlightCoverTrackIds.remove(item.id)
+      }
+    }
+  }
+
   fun prefetchMissingCloudCovers(
     isLiteMode: Boolean,
     mediaListProvider: () -> List<MediaItem>,
     configResolver: (MediaItem) -> WebDavConfig?,
     onCoverResolved: (trackId: String, localCoverPath: String) -> Unit
   ) {
-    if (isLiteMode) return
     val engine = preloadEngineProvider() ?: return
     if (libraryCoverPrefetchJob?.isActive == true) return
 
+    val maxPrefetchBudget = if (isLiteMode) 18 else 60
+    val pacingDelayMs = if (isLiteMode) 260L else 100L
+
     libraryCoverPrefetchJob = scope.launch {
       var prefetchedCount = 0
-      while (isActive && prefetchedCount < 12) {
+      val attemptedAlbumKeys = mutableSetOf<String>()
+      while (isActive && prefetchedCount < maxPrefetchBudget) {
         try {
           val snapshot = mediaListProvider()
           val nextCandidate = withContext(Dispatchers.IO) {
-            snapshot.firstOrNull {
-              it.source == MediaSource.WEBDAV &&
-                !it.isVideo &&
-                !attemptedCoverTrackIds.contains(it.id) &&
-                !hasValidLocalCover(it.coverUrl)
-            }
+            selectNextAlbumFirstCoverCandidate(snapshot, attemptedAlbumKeys)
           } ?: break
+
+          val albumKey = buildAlbumCoverGroupKey(nextCandidate)
+          if (albumKey != null) attemptedAlbumKeys.add(albumKey)
 
           val config = configResolver(nextCandidate)
           attemptedCoverTrackIds.add(nextCandidate.id)
@@ -149,13 +207,46 @@ internal class TrackMetadataResolver(
             cloudScannerProvider()?.updateTrackCoverUrl(nextCandidate.id, resolvedCover)
             onCoverResolved(nextCandidate.id, resolvedCover)
           }
-          delay(120)
+          delay(pacingDelayMs)
         } catch (_: Throwable) {
           break
         }
       }
     }
   }
+
+  private fun selectNextAlbumFirstCoverCandidate(
+    snapshot: List<MediaItem>,
+    attemptedAlbumKeys: Set<String>
+  ): MediaItem? {
+    val albumsWithLocalCover = HashSet<String>()
+    for (item in snapshot) {
+      if (item.source == MediaSource.WEBDAV && !item.isVideo && hasValidLocalCover(item.coverUrl)) {
+        buildAlbumCoverGroupKey(item)?.let { albumsWithLocalCover.add(it) }
+      }
+    }
+
+    // Pass 1: One representative per album that currently has NO local cover at all
+    val albumRep = snapshot.firstOrNull { item ->
+      if (item.source != MediaSource.WEBDAV || item.isVideo) return@firstOrNull false
+      if (attemptedCoverTrackIds.contains(item.id) || inFlightCoverTrackIds.contains(item.id)) return@firstOrNull false
+      if (hasValidLocalCover(item.coverUrl)) return@firstOrNull false
+      val albumKey = buildAlbumCoverGroupKey(item) ?: return@firstOrNull false
+      !albumsWithLocalCover.contains(albumKey) && !attemptedAlbumKeys.contains(albumKey)
+    }
+    if (albumRep != null) return albumRep
+
+    // Pass 2: Remaining individual WebDAV tracks without local covers
+    return snapshot.firstOrNull { item ->
+      item.source == MediaSource.WEBDAV &&
+        !item.isVideo &&
+        !attemptedCoverTrackIds.contains(item.id) &&
+        !inFlightCoverTrackIds.contains(item.id) &&
+        !hasValidLocalCover(item.coverUrl)
+    }
+  }
+
+
 
   fun fetchLyrics(
     item: MediaItem,
@@ -279,6 +370,20 @@ internal class TrackMetadataResolver(
   }
 
   companion object {
+    internal fun buildAlbumCoverGroupKey(item: MediaItem): String? {
+      val album = item.album.trim()
+      if (album.isBlank() ||
+        album.equals("未知专辑", ignoreCase = true) ||
+        album.equals("单曲", ignoreCase = true) ||
+        album.equals("私有云专辑", ignoreCase = true) ||
+        album.equals("Unknown Album", ignoreCase = true)
+      ) {
+        return null
+      }
+      val artist = item.artist.trim().lowercase()
+      return "$artist||${album.lowercase()}"
+    }
+
     /**
      * Resolves the best matching WebDAV config for `targetUrl` from `savedConfigs`
      * (longest base URL prefix match -> same host match -> active config fallback).

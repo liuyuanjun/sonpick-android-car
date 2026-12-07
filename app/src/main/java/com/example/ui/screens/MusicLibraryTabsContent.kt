@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -47,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +75,7 @@ import coil.request.ImageRequest
 import com.example.model.ArtistGroup
 import com.example.model.IndexedSong
 import com.example.model.MediaItem
+import com.example.model.MediaSource
 import com.example.model.PlaybackQueueContext
 import com.example.ui.components.AlphabetIndexBar
 import com.example.ui.components.AlphabetScrubBubble
@@ -120,9 +124,10 @@ internal fun SongsListContent(
   onAddToPlaylist: ((MediaItem) -> Unit)? = null,
   uncachedCloudCount: Int = 0,
   onBatchDownload: (() -> Unit)? = null,
+  onRequestTrackCover: (MediaItem) -> Unit = {},
+  listState: LazyListState = rememberLazyListState(),
   modifier: Modifier = Modifier
 ) {
-  val listState = rememberLazyListState()
   val coroutineScope = rememberCoroutineScope()
   var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
 
@@ -251,7 +256,8 @@ internal fun SongsListContent(
                 isPreloaded = isTrackPreloaded(track.id),
                 onClick = { onPlayTrack(track) },
                 onToggleFavorite = { onToggleFavorite(track.id) },
-                onAddToPlaylist = onAddToPlaylist?.let { callback -> { callback(track) } }
+                onAddToPlaylist = onAddToPlaylist?.let { callback -> { callback(track) } },
+                onRequestTrackCover = onRequestTrackCover
               )
             }
           }
@@ -292,8 +298,16 @@ private fun LibrarySongRowCard(
   isPreloaded: Boolean,
   onClick: () -> Unit,
   onToggleFavorite: () -> Unit,
-  onAddToPlaylist: (() -> Unit)? = null
+  onAddToPlaylist: (() -> Unit)? = null,
+  onRequestTrackCover: (MediaItem) -> Unit = {}
 ) {
+  LaunchedEffect(track.id, track.coverUrl) {
+    if (track.source == MediaSource.WEBDAV && !track.isVideo &&
+      (track.coverUrl.isNullOrBlank() || track.coverUrl.startsWith("http", ignoreCase = true))
+    ) {
+      onRequestTrackCover(track)
+    }
+  }
   val rowShape = RoundedCornerShape(12.dp)
   val audioBadge = remember(track.format, track.audioSpecs) {
     formatCompactAudioBadge(track)
@@ -468,9 +482,10 @@ internal fun ArtistCircleGridContent(
   isPlaying: Boolean,
   onOpenArtist: (ArtistGroup) -> Unit,
   onQuickPlayArtist: (ArtistGroup) -> Unit,
+  onRequestTrackCover: (MediaItem) -> Unit = {},
+  gridState: LazyGridState = rememberLazyGridState(),
   modifier: Modifier = Modifier
 ) {
-  val gridState = rememberLazyGridState()
   val coroutineScope = rememberCoroutineScope()
   var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
 
@@ -502,7 +517,8 @@ internal fun ArtistCircleGridContent(
           isActive = isActive,
           isPlaying = isActive && isPlaying,
           onClick = { onOpenArtist(artist) },
-          onQuickPlay = { onQuickPlayArtist(artist) }
+          onQuickPlay = { onQuickPlayArtist(artist) },
+          onRequestTrackCover = onRequestTrackCover
         )
       }
     }
@@ -537,8 +553,19 @@ private fun ArtistCircleGridCard(
   isActive: Boolean,
   isPlaying: Boolean,
   onClick: () -> Unit,
-  onQuickPlay: () -> Unit
+  onQuickPlay: () -> Unit,
+  onRequestTrackCover: (MediaItem) -> Unit = {}
 ) {
+  val leadCloudTrack = remember(artist.id, artist.tracks) {
+    artist.tracks.firstOrNull { it.source == MediaSource.WEBDAV && !it.isVideo }
+  }
+  LaunchedEffect(leadCloudTrack?.id, artist.avatarCoverUrl) {
+    if (leadCloudTrack != null &&
+      (artist.avatarCoverUrl.isNullOrBlank() || artist.avatarCoverUrl.startsWith("http", ignoreCase = true))
+    ) {
+      onRequestTrackCover(leadCloudTrack)
+    }
+  }
   val cardShape = RoundedCornerShape(16.dp)
   Column(
     modifier = Modifier

@@ -555,7 +555,8 @@ fun CarPlayerMainScreen(
               onBatchOfflineDownload = { tracks, label ->
                 viewModel.downloadTracksBatchForOffline(tracks, label)
               },
-              onCancelBatchDownload = { viewModel.cancelBatchDownload() }
+              onCancelBatchDownload = { viewModel.cancelBatchDownload() },
+              onRequestTrackCover = { viewModel.requestTrackCoverIfMissing(it) }
             )
           }
 
@@ -593,6 +594,8 @@ fun CarPlayerMainScreen(
               filter = remoteFilter,
               cloudMediaList = cloudMediaList,
               cloudScanProgress = cloudScanProgress,
+              announcedCloudSyncEventId = viewModel.announcedCloudSyncEventId.collectAsStateWithLifecycle().value,
+              onCloudSyncToastConsumed = { eventId -> viewModel.markCloudSyncToastConsumed(eventId) },
               onSyncCloudLibrary = { full -> viewModel.syncCloudMusicLibrary(full) },
               onNavigateToFolder = { viewModel.navigateToRemoteFolder(it) },
               onNavigateUp = { viewModel.navigateUpRemoteFolder() },
@@ -613,6 +616,7 @@ fun CarPlayerMainScreen(
               onOpenConfigScreen = {
                 viewModel.toggleWebDavConfigScreen(true)
               },
+              onRequestTrackCover = { viewModel.requestTrackCoverIfMissing(it) },
               onClose = { viewModel.toggleWebDavSheet(false) },
               embeddedInStage = true
             )
@@ -973,10 +977,13 @@ private fun MainPlaybackStage(
 
     ViewMode.HUD_DRIVING -> {
       val speedKmh by viewModel.simulatedSpeedKmh.collectAsStateWithLifecycle()
+      val drivingTelemetry by viewModel.drivingTelemetry.collectAsStateWithLifecycle()
       HudDrivingView(
         mediaItem = currentMedia,
         isPlaying = isPlaying,
         simulatedSpeedKmh = speedKmh,
+        telemetry = drivingTelemetry,
+        isLiteMode = isLitePerformanceMode,
         onPlayPauseToggle = { viewModel.togglePlayPause() },
         onPrevious = { viewModel.playPrevious() },
         onNext = { viewModel.playNext() }

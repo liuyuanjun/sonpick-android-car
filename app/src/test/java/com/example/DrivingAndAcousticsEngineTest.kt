@@ -3,6 +3,7 @@ package com.example
 import com.example.data.CarAppBackupPayload
 import com.example.data.CarBackupManager
 import com.example.data.CustomPlaylistBackup
+import com.example.engine.CarSpeedProvider
 import com.example.engine.GalaSensitivity
 import com.example.engine.ReplayGainParser
 import com.example.engine.SpeedVolumeCompensator
@@ -14,8 +15,10 @@ import com.example.model.MediaSource
 import com.example.model.WebDavConfig
 import com.example.scanner.CueSheetParser
 import com.example.scanner.FilenameMetadataParser
+import com.example.ui.components.computeLetterIndexForY
 import com.example.viewmodel.CarPlayerViewModel
 import com.example.viewmodel.CarThemeController
+import com.example.viewmodel.TrackMetadataResolver
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -475,6 +478,99 @@ class DrivingAndAcousticsEngineTest {
     assertFalse(vm.showWebDavSheet.value)
     assertFalse(vm.showSettingsCenter.value)
     assertFalse(vm.showWebDavConfigScreen.value)
+  }
+
+  @Test
+  fun hudSpeedProviderMapsBearingsToChineseAndEnglishCardinals() {
+    assertEquals(0f, CarSpeedProvider.normalizeBearing(360f), 0.001f)
+    assertEquals(315f, CarSpeedProvider.normalizeBearing(-45f), 0.001f)
+    assertEquals(45f, CarSpeedProvider.normalizeBearing(405f), 0.001f)
+
+    assertEquals("正北", CarSpeedProvider.bearingToCardinalZh(0f))
+    assertEquals("东北", CarSpeedProvider.bearingToCardinalZh(45f))
+    assertEquals("正东", CarSpeedProvider.bearingToCardinalZh(90f))
+    assertEquals("东南", CarSpeedProvider.bearingToCardinalZh(135f))
+    assertEquals("正南", CarSpeedProvider.bearingToCardinalZh(180f))
+    assertEquals("西南", CarSpeedProvider.bearingToCardinalZh(225f))
+    assertEquals("正西", CarSpeedProvider.bearingToCardinalZh(270f))
+    assertEquals("西北", CarSpeedProvider.bearingToCardinalZh(315f))
+    assertEquals("正北", CarSpeedProvider.bearingToCardinalZh(355f))
+
+    assertEquals("N", CarSpeedProvider.bearingToShortEn(0f))
+    assertEquals("NE", CarSpeedProvider.bearingToShortEn(45f))
+    assertEquals("SE", CarSpeedProvider.bearingToShortEn(135f))
+    assertEquals("SW", CarSpeedProvider.bearingToShortEn(225f))
+    assertEquals("NW", CarSpeedProvider.bearingToShortEn(315f))
+  }
+
+  @Test
+  fun cloudSyncToastConsumptionTracksEventIdWithoutReplaying() {
+    val vm = CarPlayerViewModel()
+    assertEquals(0L, vm.announcedCloudSyncEventId.value)
+    vm.markCloudSyncToastConsumed(0L)
+    assertEquals(0L, vm.announcedCloudSyncEventId.value)
+    vm.markCloudSyncToastConsumed(1L)
+    assertEquals(1L, vm.announcedCloudSyncEventId.value)
+    vm.markCloudSyncToastConsumed(2L)
+    assertEquals(2L, vm.announcedCloudSyncEventId.value)
+  }
+
+  @Test
+  fun hudCompassShortestAngleDeltaWrapsAcrossNorthCleanly() {
+    assertEquals(10f, CarSpeedProvider.shortestAngleDelta(355f, 5f), 0.001f)
+    assertEquals(-10f, CarSpeedProvider.shortestAngleDelta(5f, 355f), 0.001f)
+    assertEquals(90f, CarSpeedProvider.shortestAngleDelta(0f, 90f), 0.001f)
+    assertEquals(-90f, CarSpeedProvider.shortestAngleDelta(90f, 0f), 0.001f)
+    assertEquals(0f, CarSpeedProvider.shortestAngleDelta(180f, 180f), 0.001f)
+  }
+
+  @Test
+  fun alphabetIndexBarMapsTouchYAccuratelyOnShortCarHeadUnitHeights() {
+    val letters = com.example.model.ChinesePinyinIndex.ALPHABET_INDEX_LETTERS
+    assertEquals(27, letters.size)
+
+    // Simulate a short 1024x600 car head-unit viewport where the index rail is only 225px tall
+    val totalHeightPx = 225f
+    val verticalPaddingPx = 4f
+    val contentHeight = totalHeightPx - verticalPaddingPx * 2f
+    val slotHeight = contentHeight / letters.size
+
+    // Every single slot center (including K at index 10 and S at index 18) must map 1:1
+    for (expectedIdx in letters.indices) {
+      val slotCenterY = verticalPaddingPx + (expectedIdx + 0.5f) * slotHeight
+      val mappedIdx = computeLetterIndexForY(
+        offsetY = slotCenterY,
+        totalHeightPx = totalHeightPx,
+        verticalPaddingPx = verticalPaddingPx,
+        letterCount = letters.size
+      )
+      assertEquals("Mismatch at letter ${letters[expectedIdx]}", expectedIdx, mappedIdx)
+    }
+
+    // Out-of-bounds clamping at top and bottom padding edges
+    assertEquals(0, computeLetterIndexForY(0f, totalHeightPx, verticalPaddingPx, letters.size))
+    assertEquals(26, computeLetterIndexForY(totalHeightPx + 10f, totalHeightPx, verticalPaddingPx, letters.size))
+  }
+
+  @Test
+  fun trackMetadataResolverAlbumKeyExcludesGenericPlaceholders() {
+    val base = MediaItem(
+      id = "t1",
+      title = "怎样",
+      artist = "戴佩妮",
+      album = "怎样",
+      durationSec = 240,
+      format = "MP3",
+      audioSpecs = "320k",
+      source = MediaSource.WEBDAV,
+      mediaUrl = "https://nas.local/penny/zenyang.mp3",
+      gradientStart = 0xFF1E293BL,
+      gradientEnd = 0xFF0F172AL
+    )
+    assertEquals("戴佩妮||怎样", TrackMetadataResolver.buildAlbumCoverGroupKey(base))
+    assertNull(TrackMetadataResolver.buildAlbumCoverGroupKey(base.copy(album = "未知专辑")))
+    assertNull(TrackMetadataResolver.buildAlbumCoverGroupKey(base.copy(album = "私有云专辑")))
+    assertNull(TrackMetadataResolver.buildAlbumCoverGroupKey(base.copy(album = "   ")))
   }
 
   private fun ByteArrayOutputStream.writeLe32(value: Int) {
