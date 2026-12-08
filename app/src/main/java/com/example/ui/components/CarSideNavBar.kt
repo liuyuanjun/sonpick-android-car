@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -185,9 +187,9 @@ fun CarSideNavBar(
       else -> 54.dp
     }
     val orbDiscSize = when {
-      isUltraCompact -> 40.dp
-      isCompact -> 42.dp
-      else -> 48.dp
+      isUltraCompact -> 38.dp
+      isCompact -> 40.dp
+      else -> 46.dp
     }
 
     Column(
@@ -433,22 +435,29 @@ private fun NavRailNowPlayingOrb(
     else -> "返回播放界面"
   }
 
+  val interactionSource = remember { MutableInteractionSource() }
+  val isCompactOrb = outerSize < 52.dp
+  val showOrbProgressArc =
+    (isBarTucked || (!isNowPlayingActive && currentMedia.id.isNotBlank())) && tuckedProgressArc != null
+
   Box(
     modifier = Modifier
       .size(outerSize)
-      .clip(CircleShape)
-      .clickable(onClick = onClick)
+      .clickable(
+        interactionSource = interactionSource,
+        indication = ripple(bounded = false, radius = outerSize / 2),
+        onClick = onClick
+      )
       .testTag("nav_now_playing_orb"),
     contentAlignment = Alignment.Center
   ) {
-    // Circular playback progress arc whenever the bottom controls bar is not visible
+    // Single clean outer playback progress ring whenever the bottom controls bar is hidden
     // (tucked into the orb on Now Playing, or while browsing sub-screens with an active track)
-    val showOrbProgressArc = isBarTucked || (!isNowPlayingActive && currentMedia.id.isNotBlank())
-    if (showOrbProgressArc && tuckedProgressArc != null) {
-      tuckedProgressArc()
+    if (showOrbProgressArc) {
+      tuckedProgressArc?.invoke()
     }
 
-    // Outer vinyl disc cover orb (static & subtly dimmed on Now Playing; spinning on sub-screens)
+    // Inner vinyl disc cover orb: no duplicate border when the outer progress ring is active
     Box(
       modifier = Modifier
         .size(discSize)
@@ -463,10 +472,16 @@ private fun NavRailNowPlayingOrb(
             )
           )
         )
-        .border(
-          width = if (!isNowPlayingActive || isBarTucked) 1.8.dp else 1.dp,
-          color = ringColor,
-          shape = CircleShape
+        .then(
+          if (!showOrbProgressArc) {
+            Modifier.border(
+              width = if (!isNowPlayingActive || isBarTucked) 1.5.dp else 1.dp,
+              color = ringColor,
+              shape = CircleShape
+            )
+          } else {
+            Modifier
+          }
         ),
       contentAlignment = Alignment.Center
     ) {
@@ -474,7 +489,7 @@ private fun NavRailNowPlayingOrb(
         imageVector = Icons.Default.MusicNote,
         contentDescription = orbDescription,
         tint = activeColor.copy(alpha = 0.85f),
-        modifier = Modifier.size(18.dp)
+        modifier = Modifier.size(if (isCompactOrb) 16.dp else 18.dp)
       )
 
       if (coverModel != null) {
@@ -496,14 +511,18 @@ private fun NavRailNowPlayingOrb(
       // Vinyl center spindle dot
       Box(
         modifier = Modifier
-          .size(10.dp)
+          .size(if (isCompactOrb) 8.dp else 10.dp)
           .clip(CircleShape)
           .background(CarBg.copy(alpha = 0.92f))
-          .border(1.dp, ringColor.copy(alpha = 0.8f), CircleShape)
+          .border(
+            width = 1.dp,
+            color = if (showOrbProgressArc) CarBorder.copy(alpha = 0.7f) else ringColor.copy(alpha = 0.8f),
+            shape = CircleShape
+          )
       )
     }
 
-    // Bottom-right micro badge: shows expand chevron when controls bar is tucked into orb, otherwise play/pause state
+    // Bottom-right micro badge: unclipped by outer circle, sits cleanly on the rim with a dark cutout border
     val badgeBgColor = when {
       isBarTucked -> activeColor
       !isNowPlayingActive && isPlaying -> activeColor
@@ -514,15 +533,15 @@ private fun NavRailNowPlayingOrb(
       !isNowPlayingActive && isPlaying -> MaterialTheme.colorScheme.onPrimary
       else -> CarTextSecondary
     }
+    val badgeSize = if (isCompactOrb) 16.dp else 18.dp
     Box(
       modifier = Modifier
         .align(Alignment.BottomEnd)
-        .padding(end = 2.dp, bottom = 2.dp)
-        .size(18.dp)
+        .size(badgeSize)
         .alpha(if (isQuietNowPlaying) 0.72f else 1f)
         .clip(CircleShape)
         .background(badgeBgColor)
-        .border(1.2.dp, CarBg, CircleShape)
+        .border(1.5.dp, CarBg, CircleShape)
         .then(if (isBarTucked) Modifier.testTag("nav_orb_expand_indicator") else Modifier),
       contentAlignment = Alignment.Center
     ) {
@@ -534,7 +553,12 @@ private fun NavRailNowPlayingOrb(
         },
         contentDescription = null,
         tint = badgeIconTint,
-        modifier = Modifier.size(if (isBarTucked) 12.dp else 10.dp)
+        modifier = Modifier.size(
+          when {
+            isBarTucked -> if (isCompactOrb) 11.dp else 12.dp
+            else -> if (isCompactOrb) 9.dp else 10.dp
+          }
+        )
       )
     }
   }

@@ -1137,7 +1137,7 @@ private fun NavOrbProgressRingHost(
   Canvas(
     modifier = Modifier
       .fillMaxSize()
-      .padding(1.5.dp)
+      .padding(1.25.dp)
       .testTag("nav_orb_progress_ring")
   ) {
     val strokePx = 2.2.dp.toPx()
