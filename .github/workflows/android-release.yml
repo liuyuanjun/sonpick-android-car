@@ -96,7 +96,7 @@ jobs:
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Run core JVM & Android 5.1.1 compatibility unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.LibraryGroupingAndQueueTest" --tests "com.example.ExampleUnitTest" --tests "com.example.CoverThemeExtractorTest" --tests "com.example.Android5LegacyCompatibilityTest"
+        run: ./gradlew :app:testDebugUnitTest --tests "com.liuyuanjun.sonpick.LibraryGroupingAndQueueTest" --tests "com.liuyuanjun.sonpick.ExampleUnitTest" --tests "com.liuyuanjun.sonpick.CoverThemeExtractorTest" --tests "com.liuyuanjun.sonpick.Android5LegacyCompatibilityTest"
 
       - name: Run Android Lint
         run: ./gradlew :app:lintDebug

@@ -41,7 +41,7 @@
 ## 技术架构
 
 ```text
-app/src/main/java/com/example/
+app/src/main/java/com/liuyuanjun/sonpick/
 ├── CarApplication.kt                # 应用入口、TLS 1.2 兼容与 Coil 带鉴权图片加载器
 ├── MainActivity.kt                  # 单 Activity 宿主与沉浸式全屏/权限协调
 ├── data/

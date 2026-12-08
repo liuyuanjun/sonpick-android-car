@@ -1,8 +1,8 @@
 # ===== CarPlayer (拾音 Sonpick) ProGuard / R8 精简规则 =====
 
 # 保留 Room 数据库实体和 DAO（用于持久化与数据库迁移）
--keep class com.example.data.db.** { *; }
--keep class com.example.model.** { *; }
+-keep class com.liuyuanjun.sonpick.data.db.** { *; }
+-keep class com.liuyuanjun.sonpick.model.** { *; }
 
 # OkHttp / Okio 自带 consumer proguard rules，仅补充忽略可选依赖警告
 -dontwarn okhttp3.**
@@ -17,5 +17,5 @@
 -keep class org.w3c.dom.** { *; }
 
 # 保留 AndroidKeyStore 加密助手与低版本反射 API 兼容
--keep class com.example.data.CredentialCipher { *; }
+-keep class com.liuyuanjun.sonpick.data.CredentialCipher { *; }
 -dontwarn android.os.storage.StorageVolume

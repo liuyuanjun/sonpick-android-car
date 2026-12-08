@@ -1,0 +1,298 @@
+package com.liuyuanjun.sonpick
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import com.liuyuanjun.sonpick.data.EqualizerPresetRepository
+import com.liuyuanjun.sonpick.model.CarSystemHealth
+import com.liuyuanjun.sonpick.ui.CarPlayerMainScreen
+import com.liuyuanjun.sonpick.ui.dialogs.CarHealthDialog
+import com.liuyuanjun.sonpick.ui.dialogs.CarThemeDialog
+import com.liuyuanjun.sonpick.ui.dialogs.EqualizerSheet
+import com.liuyuanjun.sonpick.ui.theme.CarThemePresets
+import com.liuyuanjun.sonpick.ui.theme.MyApplicationTheme
+import com.liuyuanjun.sonpick.viewmodel.CarPlayerViewModel
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h780dp-xhdpi", sdk = [30])
+class Android11DialogAndCloudUiTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  @Test
+  fun privateCloudOpensAsFullPageAndNavigatesToConfigOnAndroid11Phone() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Click "私有云" on side rail -> full-screen PrivateCloudScreen appears
+    composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
+    composeTestRule.onNodeWithTag("private_cloud_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("private_cloud_close_btn").assertIsDisplayed()
+    org.junit.Assert.assertTrue(
+      composeTestRule.onAllNodesWithText("私有云").fetchSemanticsNodes().size >= 2
+    )
+    composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").assertIsDisplayed()
+
+    // Jump from PrivateCloudScreen to full-screen WebDavConfigScreen
+    composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").performClick()
+    composeTestRule.onNodeWithTag("webdav_config_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithText("私有云盘配置与测速").assertIsDisplayed()
+
+    // Back returns cleanly
+    composeTestRule.onNodeWithTag("webdav_config_back_btn").performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun equalizerDialogRendersVisibleTextOnAndroid11Phone() {
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        EqualizerSheet(
+          activePreset = EqualizerPresetRepository.presets[0],
+          onSelectPreset = {},
+          onDismiss = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("车载声学均衡器", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_eq_btn").assertIsDisplayed()
+  }
+
+  @Test
+  fun healthDialogRendersVisibleTextOnAndroid11Phone() {
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarHealthDialog(
+          health = CarSystemHealth(usedRamMb = 148, hwDecoder = "MediaCodec AAC/FLAC"),
+          onDismiss = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("车机系统调优与行车接力看板").assertIsDisplayed()
+    composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dismiss_health_btn").assertIsDisplayed()
+  }
+
+  @Test
+  fun themeDialogRendersVisibleTextOnAndroid11Phone() {
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarThemeDialog(
+          currentTheme = CarThemePresets.defaultPreset,
+          onSelectPreset = {},
+          onToggleStealthNightMode = {},
+          onSetCustomAccent = {},
+          onResetDefault = {},
+          onDismiss = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("car_theme_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithText("座舱氛围与主题配色").assertIsDisplayed()
+    composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_theme_btn").assertIsDisplayed()
+  }
+
+  @Test
+  fun playlistDrawerSourceFiltersActuallyFilterTracks() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+    val repo = com.liuyuanjun.sonpick.data.WebDavConfigRepository(context)
+    repo.saveConfig(
+      com.liuyuanjun.sonpick.model.WebDavConfig(
+        id = "filter_test_srv",
+        name = "私有云",
+        url = "https://192.168.1.9:8443",
+        username = "u",
+        password = "p",
+        isDefault = true
+      )
+    )
+    val viewModel = CarPlayerViewModel(repo)
+    val cloudRes = com.liuyuanjun.sonpick.webdav.WebDavResource(
+      name = "周杰伦 - 晴天.flac",
+      path = "/周杰伦 - 晴天.flac",
+      isDirectory = false,
+      isAudio = true
+    )
+    viewModel.playRemoteResource(cloudRes)
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Open PlaylistDrawer
+    composeTestRule.onNodeWithTag("playlist_drawer_btn").performClick()
+    composeTestRule.onNodeWithTag("playlist_drawer").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("filter_webdav").performClick()
+    composeTestRule.onNodeWithText("(1首)").assertIsDisplayed()
+    org.junit.Assert.assertTrue(composeTestRule.onAllNodesWithText("晴天", substring = true).fetchSemanticsNodes().size >= 2)
+
+    // Switch to 车载U盘 -> drawer list becomes empty
+    composeTestRule.onNodeWithTag("filter_udisk").performClick()
+    composeTestRule.onNodeWithTag("playlist_empty_state").assertIsDisplayed()
+    composeTestRule.onNodeWithText("(0首)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("暂未检测到车载U盘曲目").assertIsDisplayed()
+
+    // Switch to 本地 -> should show empty local state
+    composeTestRule.onNodeWithTag("filter_local").performClick()
+    composeTestRule.onNodeWithText("(0首)").assertIsDisplayed()
+    composeTestRule.onNodeWithText("暂未发现本地曲目").assertIsDisplayed()
+
+    // Switch back to 全部 -> cloud track reappears in drawer
+    composeTestRule.onNodeWithTag("filter_all").performClick()
+    composeTestRule.onNodeWithText("(1首)").assertIsDisplayed()
+    org.junit.Assert.assertTrue(composeTestRule.onAllNodesWithText("晴天", substring = true).fetchSemanticsNodes().size >= 2)
+
+    // Close drawer and verify inline source badge + bottom audio spec pill, then toggle Vinyl -> Poster
+    composeTestRule.onNodeWithTag("close_playlist_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("vinyl_source_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("controls_audio_spec_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("vinyl_disc_clickable_area").performClick()
+    composeTestRule.mainClock.advanceTimeBy(500)
+    composeTestRule.waitForIdle()
+    val posterNode = composeTestRule.onNodeWithTag("poster_album_card", useUnmergedTree = true).fetchSemanticsNode()
+    val bounds = posterNode.boundsInRoot
+    org.junit.Assert.assertTrue("Expected positive square bounds but got $bounds", bounds.width > 10f && bounds.height > 10f)
+    org.junit.Assert.assertEquals(bounds.width, bounds.height, 1.5f)
+    composeTestRule.onNodeWithTag("poster_album_card", useUnmergedTree = true).assertIsDisplayed()
+
+    repo.clearAllConfigs()
+  }
+
+  @Test
+  fun editingWebDavConfigUpdatesInPlaceAndDeleteRequiresConfirmation() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+    val repo = com.liuyuanjun.sonpick.data.WebDavConfigRepository(context)
+    repo.clearAllConfigs()
+    repo.saveConfig(
+      com.liuyuanjun.sonpick.model.WebDavConfig(
+        id = "srv_1",
+        name = "旧名称",
+        url = "https://192.168.1.9:8443",
+        username = "music-ro",
+        password = "p1",
+        isDefault = true
+      )
+    )
+    val viewModel = CarPlayerViewModel(repo)
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Navigate to PrivateCloudScreen -> WebDavConfigScreen
+    composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
+    composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").performClick()
+    composeTestRule.onNodeWithTag("webdav_config_screen").assertIsDisplayed()
+
+    // Modify name directly on the pre-loaded active config and save
+    composeTestRule.onNodeWithTag("webdav_config_name_input").performTextReplacement("新名称V1")
+    composeTestRule.onNodeWithTag("webdav_save_config_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    // Verify it updated srv_1 in-place and did NOT create a second config
+    org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
+    org.junit.Assert.assertEquals("srv_1", repo.getAllConfigs()[0].id)
+    org.junit.Assert.assertEquals("新名称V1", repo.getAllConfigs()[0].name)
+
+    // Modify name a second time without clicking the card again -> should STILL update srv_1 in-place
+    composeTestRule.onNodeWithTag("webdav_config_name_input").performTextReplacement("新名称V2")
+    composeTestRule.onNodeWithTag("webdav_save_config_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
+    org.junit.Assert.assertEquals("srv_1", repo.getAllConfigs()[0].id)
+    org.junit.Assert.assertEquals("新名称V2", repo.getAllConfigs()[0].name)
+
+    // Scroll LazyColumn to saved server card and click delete -> should show secondary confirmation dialog and NOT delete yet
+    composeTestRule.onNodeWithTag("webdav_config_scroll_list")
+      .performScrollToNode(hasTestTag("delete_saved_server_srv_1"))
+    composeTestRule.onNodeWithTag("delete_saved_server_srv_1").performClick()
+    composeTestRule.onNodeWithTag("confirm_delete_config_dialog").assertIsDisplayed()
+    org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
+
+    // Cancel deletion -> still 1 config
+    composeTestRule.onNodeWithTag("cancel_delete_config_btn").performClick()
+    composeTestRule.waitForIdle()
+    org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
+
+    // Click delete again and confirm -> config is deleted
+    composeTestRule.onNodeWithTag("webdav_config_scroll_list")
+      .performScrollToNode(hasTestTag("delete_saved_server_srv_1"))
+    composeTestRule.onNodeWithTag("delete_saved_server_srv_1").performClick()
+    composeTestRule.onNodeWithTag("confirm_delete_config_btn").performClick()
+    composeTestRule.waitForIdle()
+    org.junit.Assert.assertEquals(0, repo.getAllConfigs().size)
+
+    repo.clearAllConfigs()
+  }
+
+  @Test
+  fun offlineCacheConfigAndFilterUiWorksOnAndroid11Phone() {
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+    val repo = com.liuyuanjun.sonpick.data.WebDavConfigRepository(context)
+    repo.clearAllConfigs()
+    val viewModel = CarPlayerViewModel(repo)
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Open PrivateCloudScreen
+    composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
+    composeTestRule.onNodeWithTag("private_cloud_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("filter_offline_cached_chip").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_cloud_cache_config_btn").assertIsDisplayed()
+
+    // Open cache quota configuration dialog in PrivateCloudScreen
+    composeTestRule.onNodeWithTag("open_cloud_cache_config_btn").performClick()
+    composeTestRule.onNodeWithTag("cloud_cache_config_dialog").assertIsDisplayed()
+
+    // Select 2GB (2048MB) cache quota
+    composeTestRule.onNodeWithTag("cloud_cache_size_option_2048").performClick()
+    composeTestRule.waitForIdle()
+    org.junit.Assert.assertEquals(2048, viewModel.maxCacheSizeMb.value)
+
+    // Click clear cache -> must show secondary confirmation buttons instead of closing immediately
+    composeTestRule.onNodeWithTag("cloud_clear_cache_btn").performClick()
+    composeTestRule.onNodeWithTag("cancel_cloud_clear_cache_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_cloud_clear_cache_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cancel_cloud_clear_cache_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    // Close dialog
+    composeTestRule.onNodeWithTag("close_cloud_cache_config_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    // Reset back to 512MB default
+    viewModel.setMaxCacheSizeMb(512)
+    org.junit.Assert.assertEquals(512, viewModel.maxCacheSizeMb.value)
+  }
+}

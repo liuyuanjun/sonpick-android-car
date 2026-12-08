@@ -1,0 +1,943 @@
+package com.liuyuanjun.sonpick.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.liuyuanjun.sonpick.model.MediaItem
+import com.liuyuanjun.sonpick.model.MediaSource
+import com.liuyuanjun.sonpick.ui.theme.CarAmber
+import com.liuyuanjun.sonpick.ui.theme.CarBorder
+import com.liuyuanjun.sonpick.ui.theme.CarSurface
+import com.liuyuanjun.sonpick.ui.theme.CarSurfaceVariant
+import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
+import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
+import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import java.util.Locale
+
+/**
+ * Display modes inspired by mature automotive music systems (NIO, Tesla, Li Auto, NetEase Car Edition).
+ */
+enum class DiscDisplayMode(val label: String) {
+  VINYL("黑胶模式"),
+  POSTER("画框大封面")
+}
+
+/**
+ * Authentic Automotive Vinyl Player Visualizer.
+ *
+ * True Physical Vinyl Optical Model:
+ * 1. Pure Obsidian PVC Base: Authentic uniform dark charcoal acrylic, eliminating any chalky/white-ring artifacts ("water scale").
+ * 2. Subtle Micro-Grooves: Delicate tonal variations in deep slate and shadow valleys that reflect light naturally.
+ * 3. Dynamic Anisotropic Sheen: Two realistic fan-shaped specular reflections that sweep over the disc as it spins.
+ * 4. 0.618 Golden Ratio Album Label: Expansive center cover art framed by CNC aluminum spindle clamp.
+ */
+@Composable
+fun VinylDiscView(
+  mediaItem: MediaItem,
+  isPlaying: Boolean,
+  isLiteMode: Boolean = false,
+  onSwipeNext: () -> Unit = {},
+  onSwipePrevious: () -> Unit = {},
+  onDoubleTapPlayPause: () -> Unit = {},
+  modifier: Modifier = Modifier
+) {
+  val carTheme = LocalCarTheme.current
+  val themePrimary = carTheme.primary
+  val density = LocalDensity.current
+  val swipeThresholdPx = with(density) { 56.dp.toPx() }
+  val latestOnSwipeNext by rememberUpdatedState(onSwipeNext)
+  val latestOnSwipePrevious by rememberUpdatedState(onSwipePrevious)
+  val latestOnDoubleTapPlayPause by rememberUpdatedState(onDoubleTapPlayPause)
+  val latestIsPlaying by rememberUpdatedState(isPlaying)
+
+  // Display mode state (persists across recompositions)
+  var displayMode by rememberSaveable { mutableStateOf(DiscDisplayMode.VINYL) }
+  var pendingSingleTapJob by remember { mutableStateOf<Job?>(null) }
+  var gestureFeedback by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(gestureFeedback) {
+    if (gestureFeedback != null) {
+      delay(900L)
+      gestureFeedback = null
+    }
+  }
+
+  // Smooth continuous rotation via InfiniteTransition (test-clock friendly) + non-snapshot holder to freeze on pause
+  val spinState = remember { VinylSpinState() }
+  val shouldSpin = !isLiteMode && isPlaying && displayMode == DiscDisplayMode.VINYL
+
+  if (spinState.wasSpinning && !shouldSpin) {
+    spinState.baseAngle = (spinState.baseAngle + spinState.lastDelta) % 360f
+    spinState.lastDelta = 0f
+  }
+  spinState.wasSpinning = shouldSpin
+
+  val spinDelta = if (shouldSpin) {
+    val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin_infinite")
+    val animatedDelta by infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 360f,
+      animationSpec = infiniteRepeatable(
+        animation = tween(durationMillis = 14000, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart
+      ),
+      label = "spin_angle_degrees"
+    )
+    spinState.lastDelta = animatedDelta
+    animatedDelta
+  } else {
+    0f
+  }
+  val spinAngle = if (!isLiteMode && displayMode == DiscDisplayMode.VINYL) {
+    (spinState.baseAngle + spinDelta) % 360f
+  } else {
+    0f
+  }
+
+  BoxWithConstraints(
+    modifier = modifier
+      .fillMaxSize()
+      .padding(horizontal = 8.dp, vertical = 2.dp)
+      .testTag("vinyl_disc_view"),
+    contentAlignment = Alignment.Center
+  ) {
+    val stageSize = minOf(maxWidth - 4.dp, maxHeight - 62.dp).coerceIn(148.dp, 344.dp)
+    val scale = stageSize / 290.dp
+    val vinylBodySize = stageSize * (VINYL_BODY_RATIO)
+    val vinylArtSize = stageSize * (VINYL_ART_RATIO)
+    val spindleSize = stageSize * (26f / 290f)
+    val spindleHoleSize = stageSize * (10f / 290f)
+    val posterGlowSize = stageSize * (282f / 290f)
+    val posterCardSize = stageSize * (268f / 290f)
+
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center
+    ) {
+      // Stage Area: Big Immersive Vinyl Disc / Square Poster + Top-Right Floating Source Pill
+      val stageShape = if (displayMode == DiscDisplayMode.VINYL) CircleShape else RoundedCornerShape(20.dp)
+      val swipeScope = rememberCoroutineScope()
+      val dragOffsetX = remember { Animatable(0f) }
+      val maxDragPx = with(density) { (stageSize * 0.48f).toPx().coerceAtLeast(88f) }
+      val flyOutPx = with(density) { (stageSize * 0.56f).toPx().coerceAtLeast(110f) }
+      var dragDirectionCue by remember { mutableStateOf<String?>(null) }
+
+      Box(
+        modifier = Modifier.size(stageSize),
+        contentAlignment = Alignment.Center
+      ) {
+        // Entire record/poster area supports single tap (toggle Vinyl/Poster),
+        // double tap (blind-operation Play/Pause), and tactile follow-finger horizontal swipe (Previous/Next track)
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+              val offset = dragOffsetX.value
+              val dragRatio = (kotlin.math.abs(offset) / maxDragPx).coerceIn(0f, 1f)
+              translationX = offset
+              rotationZ = if (isLiteMode) 0f else (offset / 28f).coerceIn(-10f, 10f)
+              val scaleFactor = if (isLiteMode) 1f else (1f - dragRatio * 0.045f)
+              scaleX = scaleFactor
+              scaleY = scaleFactor
+              alpha = (1f - dragRatio * 0.28f).coerceIn(0.65f, 1f)
+            }
+            .clip(stageShape)
+            .pointerInput(swipeThresholdPx, isLiteMode, maxDragPx, flyOutPx) {
+              var accumulatedDragX = 0f
+              var triggeredInLiteMode = false
+              detectHorizontalDragGestures(
+                onDragStart = {
+                  pendingSingleTapJob?.cancel()
+                  pendingSingleTapJob = null
+                  accumulatedDragX = 0f
+                  triggeredInLiteMode = false
+                  dragDirectionCue = null
+                  swipeScope.launch { dragOffsetX.stop() }
+                },
+                onDragCancel = {
+                  accumulatedDragX = 0f
+                  triggeredInLiteMode = false
+                  dragDirectionCue = null
+                  swipeScope.launch {
+                    if (isLiteMode) {
+                      dragOffsetX.snapTo(0f)
+                    } else {
+                      dragOffsetX.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                          dampingRatio = Spring.DampingRatioMediumBouncy,
+                          stiffness = Spring.StiffnessMedium
+                        )
+                      )
+                    }
+                  }
+                },
+                onDragEnd = {
+                  val finalOffset = accumulatedDragX
+                  accumulatedDragX = 0f
+                  dragDirectionCue = null
+                  if (isLiteMode) {
+                    swipeScope.launch { dragOffsetX.snapTo(0f) }
+                    return@detectHorizontalDragGestures
+                  }
+                  when {
+                    finalOffset <= -swipeThresholdPx -> {
+                      swipeScope.launch {
+                        dragOffsetX.animateTo(
+                          targetValue = -flyOutPx,
+                          animationSpec = tween(durationMillis = 120)
+                        )
+                        latestOnSwipeNext()
+                        gestureFeedback = "下一首"
+                        dragOffsetX.snapTo(flyOutPx * 0.62f)
+                        dragOffsetX.animateTo(
+                          targetValue = 0f,
+                          animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                          )
+                        )
+                      }
+                    }
+
+                    finalOffset >= swipeThresholdPx -> {
+                      swipeScope.launch {
+                        dragOffsetX.animateTo(
+                          targetValue = flyOutPx,
+                          animationSpec = tween(durationMillis = 120)
+                        )
+                        latestOnSwipePrevious()
+                        gestureFeedback = "上一首"
+                        dragOffsetX.snapTo(-flyOutPx * 0.62f)
+                        dragOffsetX.animateTo(
+                          targetValue = 0f,
+                          animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                          )
+                        )
+                      }
+                    }
+
+                    else -> {
+                      swipeScope.launch {
+                        dragOffsetX.animateTo(
+                          targetValue = 0f,
+                          animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                          )
+                        )
+                      }
+                    }
+                  }
+                },
+                onHorizontalDrag = { _, dragAmount ->
+                  accumulatedDragX += dragAmount
+                  if (isLiteMode) {
+                    val clamped = (accumulatedDragX * 0.55f).coerceIn(-maxDragPx * 0.5f, maxDragPx * 0.5f)
+                    swipeScope.launch { dragOffsetX.snapTo(clamped) }
+                    if (!triggeredInLiteMode) {
+                      if (accumulatedDragX <= -swipeThresholdPx) {
+                        triggeredInLiteMode = true
+                        latestOnSwipeNext()
+                        gestureFeedback = "下一首"
+                      } else if (accumulatedDragX >= swipeThresholdPx) {
+                        triggeredInLiteMode = true
+                        latestOnSwipePrevious()
+                        gestureFeedback = "上一首"
+                      }
+                    }
+                  } else {
+                    val dampedOffset = accumulatedDragX.coerceIn(-maxDragPx, maxDragPx)
+                    swipeScope.launch { dragOffsetX.snapTo(dampedOffset) }
+                    dragDirectionCue = when {
+                      accumulatedDragX <= -swipeThresholdPx -> "松手下一首"
+                      accumulatedDragX >= swipeThresholdPx -> "松手上一首"
+                      accumulatedDragX <= -swipeThresholdPx * 0.35f -> "继续左滑下一首"
+                      accumulatedDragX >= swipeThresholdPx * 0.35f -> "继续右滑上一首"
+                      else -> null
+                    }
+                  }
+                }
+              )
+            }
+            .clickable(
+              onClick = {
+                if (pendingSingleTapJob?.isActive == true) {
+                  // Confirmed double-tap: cancel pending single-tap flip and only toggle Play/Pause
+                  pendingSingleTapJob?.cancel()
+                  pendingSingleTapJob = null
+                  val nextFeedback = if (latestIsPlaying) "已暂停" else "继续播放"
+                  latestOnDoubleTapPlayPause()
+                  gestureFeedback = nextFeedback
+                } else {
+                  // Wait briefly to confirm it is not a double-tap before toggling Vinyl/Poster
+                  pendingSingleTapJob = swipeScope.launch {
+                    delay(DOUBLE_TAP_CONFIRM_WINDOW_MS)
+                    displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+                    pendingSingleTapJob = null
+                  }
+                }
+              }
+            )
+            .testTag("vinyl_disc_clickable_area"),
+          contentAlignment = Alignment.Center
+        ) {
+        Crossfade(
+          targetState = displayMode,
+          animationSpec = tween(durationMillis = 350),
+          label = "cover_mode_crossfade"
+        ) { mode ->
+          when (mode) {
+            DiscDisplayMode.VINYL -> {
+              // ==================== MODE 1: PURE AUTHENTIC OBSIDIAN VINYL ====================
+              Box(
+                modifier = Modifier.size(stageSize),
+                contentAlignment = Alignment.Center
+              ) {
+                // 1. Soft Ambient Cabin Halo (Subtle backlight separating disc from background)
+                Box(
+                  modifier = Modifier
+                    .size(stageSize * (288f / 290f))
+                    .clip(CircleShape)
+                    .background(
+                      Brush.radialGradient(
+                        colors = listOf(
+                          themePrimary.copy(alpha = 0.22f),
+                          themePrimary.copy(alpha = 0.05f),
+                          Color.Transparent
+                        ),
+                        radius = 360f * scale
+                      )
+                    )
+                )
+
+                // 2. Main Vinyl Disc Body (Pure Obsidian PVC Acrylic)
+                Box(
+                  modifier = Modifier
+                    .size(vinylBodySize)
+                    .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
+                    .then(if (!isLiteMode) Modifier.shadow(elevation = 20.dp, shape = CircleShape) else Modifier)
+                    .clip(CircleShape)
+                    .background(
+                      Brush.radialGradient(
+                        colors = listOf(
+                          Color(0xFF131720),
+                          Color(0xFF19202C),
+                          Color(0xFF0F121A)
+                        ),
+                        radius = 350f * scale
+                      )
+                    )
+                    .border(1.6.dp, Color(0xFF2E394A), CircleShape)
+                    .border(0.6.dp, themePrimary.copy(alpha = 0.35f), CircleShape),
+                  contentAlignment = Alignment.Center
+                ) {
+                  // 3. Physical Vinyl Grooves & Directional Anisotropic Glare
+                  Canvas(modifier = Modifier.fillMaxSize()) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val baseRadius = size.width / 2f
+
+                    drawCircle(
+                      color = Color(0xFF38465C).copy(alpha = 0.55f),
+                      radius = baseRadius * 0.965f,
+                      center = center,
+                      style = Stroke(width = 1.0f)
+                    )
+                    drawCircle(
+                      color = Color(0xFF080B10),
+                      radius = baseRadius * 0.952f,
+                      center = center,
+                      style = Stroke(width = 1.1f)
+                    )
+
+                    OUTER_BAND_GROOVES.forEach { ratio ->
+                      drawCircle(
+                        color = Color.White.copy(alpha = 0.055f),
+                        radius = baseRadius * ratio,
+                        center = center,
+                        style = Stroke(width = 0.9f)
+                      )
+                      drawCircle(
+                        color = Color(0xFF090C12),
+                        radius = baseRadius * (ratio - 0.010f),
+                        center = center,
+                        style = Stroke(width = 0.9f)
+                      )
+                    }
+
+                    drawCircle(
+                      color = Color(0xFF080B11),
+                      radius = baseRadius * 0.878f,
+                      center = center,
+                      style = Stroke(width = 1.8f)
+                    )
+
+                    INNER_BAND_GROOVES.forEach { ratio ->
+                      drawCircle(
+                        color = Color.White.copy(alpha = 0.055f),
+                        radius = baseRadius * ratio,
+                        center = center,
+                        style = Stroke(width = 0.85f)
+                      )
+                      drawCircle(
+                        color = Color(0xFF090C12),
+                        radius = baseRadius * (ratio - 0.008f),
+                        center = center,
+                        style = Stroke(width = 0.85f)
+                      )
+                    }
+
+                    drawCircle(
+                      color = Color(0xFF38455A).copy(alpha = 0.55f),
+                      radius = baseRadius * 0.816f,
+                      center = center,
+                      style = Stroke(width = 1.2f)
+                    )
+
+                    drawCircle(
+                      brush = Brush.sweepGradient(
+                        0.00f to Color.Transparent,
+                        0.08f to Color(0xFFCBD5E1).copy(alpha = 0.05f),
+                        0.13f to Color.White.copy(alpha = 0.24f),
+                        0.17f to themePrimary.copy(alpha = 0.16f),
+                        0.21f to Color(0xFFCBD5E1).copy(alpha = 0.05f),
+                        0.27f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        0.58f to Color(0xFFCBD5E1).copy(alpha = 0.05f),
+                        0.63f to Color.White.copy(alpha = 0.24f),
+                        0.67f to themePrimary.copy(alpha = 0.16f),
+                        0.71f to Color(0xFFCBD5E1).copy(alpha = 0.05f),
+                        0.77f to Color.Transparent,
+                        1.00f to Color.Transparent
+                      ),
+                      radius = baseRadius * 0.98f,
+                      center = center
+                    )
+                  }
+
+                  // 5. Center Vinyl Album Artwork & Label
+                  Box(
+                    modifier = Modifier
+                      .size(vinylArtSize)
+                      .clip(CircleShape)
+                      .background(
+                        Brush.linearGradient(
+                          colors = listOf(
+                            Color(mediaItem.gradientStart),
+                            Color(mediaItem.gradientEnd)
+                          )
+                        )
+                      )
+                      .border(0.6.dp, Color(0xFF263242).copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    val coverModel = remember(mediaItem.coverUrl) {
+                      resolveCoilCoverModel(mediaItem.coverUrl)
+                    }
+                    var coverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
+
+                    if (!coverLoaded) {
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                          .fillMaxSize()
+                          .padding(horizontal = 8.dp)
+                      ) {
+                        if (scale >= 0.72f) {
+                          Text(
+                            text = "★ HI-RES MASTER ★",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CarAmber,
+                            letterSpacing = 1.sp
+                          )
+                          Spacer(modifier = Modifier.height(4.dp))
+                        }
+
+                        Icon(
+                          imageVector = Icons.Default.MusicNote,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size((28 * scale).dp.coerceAtLeast(18.dp))
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                          text = mediaItem.title.take(12),
+                          fontSize = (13f * scale.coerceAtLeast(0.8f)).sp,
+                          fontWeight = FontWeight.Bold,
+                          color = Color.White,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Text(
+                          text = mediaItem.artist.take(14),
+                          fontSize = (11f * scale.coerceAtLeast(0.8f)).sp,
+                          color = Color.White.copy(alpha = 0.85f),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                      }
+                    }
+
+                    if (coverModel != null) {
+                      AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                          .data(coverModel)
+                          .crossfade(!isLiteMode)
+                          .build(),
+                        contentDescription = "${mediaItem.title} 封面",
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { coverLoaded = true },
+                        onError = { coverLoaded = false },
+                        modifier = Modifier
+                          .fillMaxSize()
+                          .clip(CircleShape)
+                      )
+                    }
+
+                    // Center CNC-Machined Aluminum Spindle Clamp
+                    Box(
+                      modifier = Modifier
+                        .size(spindleSize)
+                        .clip(CircleShape)
+                        .background(
+                          Brush.radialGradient(
+                            colors = listOf(
+                              Color(0xFFE2E8F0),
+                              Color(0xFF64748B),
+                              Color(0xFF334155)
+                            )
+                          )
+                        )
+                        .border(1.5.dp, Color(0xFF94A3B8), CircleShape),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(spindleHoleSize)
+                          .clip(CircleShape)
+                          .background(Color(0xFF0F172A))
+                          .border(1.dp, Color(0xFFCBD5E1), CircleShape)
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
+            DiscDisplayMode.POSTER -> {
+              // ==================== MODE 2: MODERN SQUARE HI-RES ALBUM POSTER CARD ====================
+              Box(
+                modifier = Modifier.size(stageSize),
+                contentAlignment = Alignment.Center
+              ) {
+                // Ambient Backlight Glow
+                Box(
+                  modifier = Modifier
+                    .size(posterGlowSize)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                      Brush.radialGradient(
+                        colors = listOf(
+                          Color(mediaItem.gradientStart).copy(alpha = 0.45f),
+                          themePrimary.copy(alpha = 0.20f),
+                          Color.Transparent
+                        ),
+                        radius = 340f * scale
+                      )
+                    )
+                )
+
+                // Main Square Poster Card (Rounded Square, NO Circle Clip)
+                Box(
+                  modifier = Modifier
+                    .size(posterCardSize)
+                    .then(if (!isLiteMode) Modifier.shadow(elevation = 20.dp, shape = RoundedCornerShape(16.dp)) else Modifier)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                      Brush.linearGradient(
+                        colors = listOf(
+                          Color(mediaItem.gradientStart),
+                          Color(mediaItem.gradientEnd)
+                        )
+                      )
+                    )
+                    .border(1.2.dp, CarBorder, RoundedCornerShape(16.dp))
+                    .border(0.8.dp, themePrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .testTag("poster_album_card"),
+                  contentAlignment = Alignment.Center
+                ) {
+                  val posterCoverModel = remember(mediaItem.coverUrl) {
+                    resolveCoilCoverModel(mediaItem.coverUrl)
+                  }
+                  var posterCoverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
+
+                  if (!posterCoverLoaded) {
+                    Column(
+                      modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp),
+                      verticalArrangement = Arrangement.SpaceBetween,
+                      horizontalAlignment = Alignment.Start
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                          Text(
+                            text = "LOSSLESS",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CarAmber,
+                            letterSpacing = 1.sp
+                          )
+                        }
+
+                        Icon(
+                          imageVector = Icons.Default.GraphicEq,
+                          contentDescription = null,
+                          tint = Color.White.copy(alpha = 0.85f),
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+
+                      Column {
+                        Icon(
+                          imageVector = Icons.Default.MusicNote,
+                          contentDescription = null,
+                          tint = Color.White,
+                          modifier = Modifier.size((36 * scale).dp.coerceAtLeast(24.dp))
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                          text = mediaItem.title,
+                          fontSize = 15.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = Color.White,
+                          maxLines = 2,
+                          overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                          text = mediaItem.artist,
+                          fontSize = 12.sp,
+                          color = Color.White.copy(alpha = 0.85f),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                      }
+
+                      Text(
+                        text = mediaItem.album,
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                  }
+
+                  if (posterCoverModel != null) {
+                    AsyncImage(
+                      model = ImageRequest.Builder(LocalContext.current)
+                        .data(posterCoverModel)
+                        .crossfade(!isLiteMode)
+                        .build(),
+                      contentDescription = "${mediaItem.title} 封面",
+                      contentScale = ContentScale.Crop,
+                      onSuccess = { posterCoverLoaded = true },
+                      onError = { posterCoverLoaded = false },
+                      modifier = Modifier.fillMaxSize()
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+        }
+
+        // Transient Blind-Operation & Follow-Finger Swipe Feedback Pill
+        // Retain last non-null cue & styling so text and pill dissolve together cleanly on exit
+        val activeOverlayCue = dragDirectionCue ?: gestureFeedback
+        val isSwipeCommitReady = dragDirectionCue?.startsWith("松手") == true
+        var retainedOverlayCue by remember { mutableStateOf("") }
+        var retainedCommitReady by remember { mutableStateOf(false) }
+        if (activeOverlayCue != null) {
+          retainedOverlayCue = activeOverlayCue
+          retainedCommitReady = isSwipeCommitReady
+        }
+        androidx.compose.animation.AnimatedVisibility(
+          visible = activeOverlayCue != null,
+          enter = if (isLiteMode) {
+            fadeIn(tween(90))
+          } else {
+            fadeIn(tween(110, easing = FastOutSlowInEasing)) +
+              scaleIn(initialScale = 0.88f, animationSpec = tween(150, easing = FastOutSlowInEasing))
+          },
+          exit = if (isLiteMode) {
+            fadeOut(tween(160))
+          } else {
+            fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+              scaleOut(targetScale = 0.94f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+          },
+          modifier = Modifier.align(Alignment.Center)
+        ) {
+          val label = retainedOverlayCue
+          val commitStyle = retainedCommitReady
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                if (commitStyle) themePrimary.copy(alpha = 0.90f)
+                else Color.Black.copy(alpha = 0.78f)
+              )
+              .border(
+                width = if (commitStyle) 1.4.dp else 1.dp,
+                color = if (commitStyle) Color.White.copy(alpha = 0.8f) else themePrimary.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(14.dp)
+              )
+              .padding(horizontal = 16.dp, vertical = 8.dp)
+              .testTag("vinyl_gesture_feedback")
+          ) {
+            Text(
+              text = label,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (commitStyle) Color(0xFF06101C) else Color.White,
+              maxLines = 1,
+              softWrap = false
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Track Title (High-contrast, Large Automotive Typography)
+      Text(
+        text = mediaItem.title,
+        fontSize = if (scale < 0.78f) 16.sp else 20.sp,
+        fontWeight = FontWeight.Bold,
+        color = CarTextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+          .fillMaxWidth(0.94f)
+          .testTag("track_title_text")
+      )
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      // Artist • Album + Inline Source Tag (leaves vinyl/poster artwork 100% unobstructed)
+      Row(
+        modifier = Modifier.fillMaxWidth(0.94f),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "${mediaItem.artist} • ${mediaItem.album}",
+          fontSize = 13.sp,
+          color = CarTextSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .testTag("track_artist_album_text")
+        )
+
+        if (mediaItem.id.isNotBlank()) {
+          val sourceTint = when (mediaItem.source) {
+            MediaSource.WEBDAV -> themePrimary
+            MediaSource.U_DISK -> CarAmber
+            MediaSource.LOCAL -> CarTextSecondary
+          }
+          val sourceShortLabel = when (mediaItem.source) {
+            MediaSource.WEBDAV -> "私有云"
+            MediaSource.U_DISK -> "U盘"
+            MediaSource.LOCAL -> "本地"
+          }
+          Spacer(modifier = Modifier.width(6.dp))
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(5.dp))
+              .background(sourceTint.copy(alpha = 0.14f))
+              .border(0.7.dp, sourceTint.copy(alpha = 0.40f), RoundedCornerShape(5.dp))
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+              .testTag("vinyl_source_badge")
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = when (mediaItem.source) {
+                  MediaSource.WEBDAV -> Icons.Default.Cloud
+                  MediaSource.U_DISK -> Icons.Default.Usb
+                  MediaSource.LOCAL -> Icons.Default.Folder
+                },
+                contentDescription = mediaItem.source.label,
+                tint = sourceTint,
+                modifier = Modifier.size(10.5.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = sourceShortLabel,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = sourceTint,
+                maxLines = 1,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+internal fun formatCompactAudioBadge(mediaItem: MediaItem): String? {
+  if (mediaItem.id.isBlank()) return null
+  val rawFormat = mediaItem.format.trim().uppercase(Locale.US)
+  if (rawFormat.isBlank() || rawFormat == "待机") return null
+
+  val sizeBytes = when {
+    mediaItem.cachedFileSizeBytes > 0L -> mediaItem.cachedFileSizeBytes
+    mediaItem.contentLength > 0L -> mediaItem.contentLength
+    else -> 0L
+  }
+  if (sizeBytes > 0L && mediaItem.durationSec > 0) {
+    val kbps = ((sizeBytes * 8L) / mediaItem.durationSec / 1000L).toInt()
+    if (kbps in 32..9999) {
+      return "$rawFormat · ${kbps}k"
+    }
+  }
+  return rawFormat
+}
+
+internal fun isLosslessAudioFormat(format: String): Boolean {
+  return when (format.trim().uppercase(Locale.US)) {
+    "FLAC", "WAV", "DSD", "DSF", "DFF", "APE", "ALAC", "AIFF", "PCM" -> true
+    else -> false
+  }
+}
+
+private class VinylSpinState(
+  var baseAngle: Float = 0f,
+  var lastDelta: Float = 0f,
+  var wasSpinning: Boolean = false
+)
+
+internal const val VINYL_BODY_RATIO = 280f / 290f
+internal const val VINYL_ART_RATIO = 226f / 290f
+private const val DOUBLE_TAP_CONFIRM_WINDOW_MS = 250L
+
+private val OUTER_BAND_GROOVES = floatArrayOf(0.942f, 0.920f, 0.898f)
+private val INNER_BAND_GROOVES = floatArrayOf(0.858f, 0.838f)
+
+fun resolveCoilCoverModel(coverUrl: String?): Any? {
+  val trimmed = coverUrl?.trim()
+  if (trimmed.isNullOrBlank()) return null
+  return when {
+    trimmed.startsWith("/") -> java.io.File(trimmed)
+    trimmed.startsWith("file://", ignoreCase = true) -> java.io.File(trimmed.removePrefix("file://"))
+    else -> trimmed
+  }
+}

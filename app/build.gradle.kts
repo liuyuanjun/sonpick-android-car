@@ -10,15 +10,15 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.liuyuanjun.sonpick"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.carplayer.fvqk"
+    applicationId = "com.liuyuanjun.sonpick"
     minSdk = 21
     targetSdk = 36
-    versionCode = 11
-    versionName = "2.0"
+    versionCode = 1
+    versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
