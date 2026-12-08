@@ -9,10 +9,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -320,23 +322,31 @@ fun CarPlayerMainScreen(
     !showWebDavSheet &&
     !showWebDavConfigScreen
 
-  // Immersive Auto-Hide Controls Bar state (toggleable in Settings, 12s idle while playing)
+  // Immersive Auto-Hide & Manual Orb Tuck state:
+  // - Clicking the bottom-left orb manually tucks/expands the bottom controls bar anytime on Now Playing
+  // - 12s automatic idle tuck activates when "沉浸播放自动隐藏底栏" is enabled while playing
   var isControlsBarHidden by remember { mutableStateOf(false) }
   var controlsInteractionToken by remember { mutableIntStateOf(0) }
-  val canAutoHideControlsBar = isAutoHideControlsBarEnabled &&
-    shouldHostControlsBar &&
-    isPlaying &&
+  val canManuallyTuckControlsBar = shouldHostControlsBar &&
     !isReverseMuted &&
     !showPlaylistDrawer &&
     !showEqualizerSheet &&
     !showHealthDialog &&
     !showThemeDialog &&
     !showSleepTimerDialog
+  val canAutoHideControlsBar = isAutoHideControlsBarEnabled &&
+    canManuallyTuckControlsBar &&
+    isPlaying
 
-  LaunchedEffect(canAutoHideControlsBar, controlsInteractionToken, isControlsBarHidden) {
-    if (!canAutoHideControlsBar) {
+  LaunchedEffect(
+    canManuallyTuckControlsBar,
+    canAutoHideControlsBar,
+    controlsInteractionToken,
+    isControlsBarHidden
+  ) {
+    if (!canManuallyTuckControlsBar) {
       if (isControlsBarHidden) isControlsBarHidden = false
-    } else if (!isControlsBarHidden) {
+    } else if (canAutoHideControlsBar && !isControlsBarHidden) {
       delay(12_000L)
       isControlsBarHidden = true
     }
@@ -384,7 +394,7 @@ fun CarPlayerMainScreen(
         currentMedia = currentMedia,
         isPlaying = isPlaying,
         isLiteMode = isLitePerformanceMode,
-        isControlsBarHidden = isAutoHideControlsBarEnabled && shouldHostControlsBar && isControlsBarHidden,
+        isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
         tuckedProgressArc = {
           NavOrbProgressRingHost(viewModel = viewModel)
         },
@@ -401,7 +411,7 @@ fun CarPlayerMainScreen(
           } else if (isControlsBarHidden) {
             isControlsBarHidden = false
             controlsInteractionToken++
-          } else if (canAutoHideControlsBar) {
+          } else if (canManuallyTuckControlsBar) {
             isControlsBarHidden = true
           }
         },
@@ -428,7 +438,9 @@ fun CarPlayerMainScreen(
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .padding(bottom = if (isAutoHideControlsBarEnabled && shouldHostControlsBar) 18.dp else 0.dp)
+              .padding(
+                bottom = if (shouldHostControlsBar && (isAutoHideControlsBarEnabled || isControlsBarHidden)) 18.dp else 0.dp
+              )
           ) {
             MainPlaybackStage(
               viewModel = viewModel,
@@ -470,7 +482,9 @@ fun CarPlayerMainScreen(
                 )
               }
             }
+          }
 
+          if (shouldHostControlsBar) {
             androidx.compose.animation.AnimatedVisibility(
               visible = isControlsBarHidden,
               enter = fadeIn(tween(200)),
@@ -755,13 +769,20 @@ fun CarPlayerMainScreen(
           }
         }
 
-        // Classic Persistent Bottom Controls Bar (shown ONLY on Now-Playing stage when Auto-Hide is OFF)
+        // Classic Persistent Bottom Controls Bar (stays shown by default when Auto-Hide is OFF,
+        // while still supporting smooth manual tuck-left into the bottom-left Now-Playing orb)
         if (!isAutoHideControlsBarEnabled && shouldHostControlsBar) {
-          BottomControlsHost(
-            viewModel = viewModel,
-            isNowPlayingStageActive = isNowPlayingStageActive,
-            isLitePerformanceMode = isLitePerformanceMode
-          )
+          androidx.compose.animation.AnimatedVisibility(
+            visible = !isControlsBarHidden,
+            enter = slideInHorizontally(tween(260)) { -it } + expandVertically(tween(240)) + fadeIn(tween(180)),
+            exit = slideOutHorizontally(tween(260)) { -it } + shrinkVertically(tween(240)) + fadeOut(tween(180))
+          ) {
+            BottomControlsHost(
+              viewModel = viewModel,
+              isNowPlayingStageActive = isNowPlayingStageActive,
+              isLitePerformanceMode = isLitePerformanceMode
+            )
+          }
         }
       }
     }
@@ -1109,17 +1130,17 @@ private fun NavOrbProgressRingHost(
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
   val themePrimary = LocalCarTheme.current.primary
-  val trackColor = CarBorder.copy(alpha = 0.45f)
+  val trackColor = CarBorder.copy(alpha = 0.55f)
   val duration = currentMedia.durationSec.coerceAtLeast(1).toFloat()
   val fraction = (currentPos / duration).coerceIn(0f, 1f)
 
   Canvas(
     modifier = Modifier
-      .size(54.dp)
+      .fillMaxSize()
       .padding(1.5.dp)
       .testTag("nav_orb_progress_ring")
   ) {
-    val strokePx = 2.dp.toPx()
+    val strokePx = 2.2.dp.toPx()
     drawArc(
       color = trackColor,
       startAngle = -90f,
@@ -1131,7 +1152,7 @@ private fun NavOrbProgressRingHost(
       drawArc(
         color = themePrimary,
         startAngle = -90f,
-        sweepAngle = 360f * fraction,
+        sweepAngle = (360f * fraction).coerceAtLeast(3f),
         useCenter = false,
         style = Stroke(width = strokePx, cap = StrokeCap.Round)
       )

@@ -441,8 +441,10 @@ private fun NavRailNowPlayingOrb(
       .testTag("nav_now_playing_orb"),
     contentAlignment = Alignment.Center
   ) {
-    // Optional circular progress arc when the bottom controls bar is tucked into the orb
-    if (isBarTucked && tuckedProgressArc != null) {
+    // Circular playback progress arc whenever the bottom controls bar is not visible
+    // (tucked into the orb on Now Playing, or while browsing sub-screens with an active track)
+    val showOrbProgressArc = isBarTucked || (!isNowPlayingActive && currentMedia.id.isNotBlank())
+    if (showOrbProgressArc && tuckedProgressArc != null) {
       tuckedProgressArc()
     }
 
