@@ -4,7 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -43,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -126,7 +129,7 @@ fun VinylDiscView(
 
   // Display mode state (persists across recompositions)
   var displayMode by rememberSaveable { mutableStateOf(DiscDisplayMode.VINYL) }
-  var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+  var pendingSingleTapJob by remember { mutableStateOf<Job?>(null) }
   var gestureFeedback by remember { mutableStateOf<String?>(null) }
 
   LaunchedEffect(gestureFeedback) {
@@ -222,6 +225,8 @@ fun VinylDiscView(
               var triggeredInLiteMode = false
               detectHorizontalDragGestures(
                 onDragStart = {
+                  pendingSingleTapJob?.cancel()
+                  pendingSingleTapJob = null
                   accumulatedDragX = 0f
                   triggeredInLiteMode = false
                   dragDirectionCue = null
@@ -337,17 +342,20 @@ fun VinylDiscView(
             }
             .clickable(
               onClick = {
-                val now = System.currentTimeMillis()
-                if (now - lastTapTimeMs in 1L..320L) {
-                  lastTapTimeMs = 0L
-                  // Revert the mode flip from the first tap and trigger blind Play/Pause
-                  displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+                if (pendingSingleTapJob?.isActive == true) {
+                  // Confirmed double-tap: cancel pending single-tap flip and only toggle Play/Pause
+                  pendingSingleTapJob?.cancel()
+                  pendingSingleTapJob = null
                   val nextFeedback = if (latestIsPlaying) "已暂停" else "继续播放"
                   latestOnDoubleTapPlayPause()
                   gestureFeedback = nextFeedback
                 } else {
-                  lastTapTimeMs = now
-                  displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+                  // Wait briefly to confirm it is not a double-tap before toggling Vinyl/Poster
+                  pendingSingleTapJob = swipeScope.launch {
+                    delay(DOUBLE_TAP_CONFIRM_WINDOW_MS)
+                    displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+                    pendingSingleTapJob = null
+                  }
                 }
               }
             )
@@ -746,25 +754,43 @@ fun VinylDiscView(
         }
 
         // Transient Blind-Operation & Follow-Finger Swipe Feedback Pill
+        // Retain last non-null cue & styling so text and pill dissolve together cleanly on exit
         val activeOverlayCue = dragDirectionCue ?: gestureFeedback
         val isSwipeCommitReady = dragDirectionCue?.startsWith("松手") == true
+        var retainedOverlayCue by remember { mutableStateOf("") }
+        var retainedCommitReady by remember { mutableStateOf(false) }
+        if (activeOverlayCue != null) {
+          retainedOverlayCue = activeOverlayCue
+          retainedCommitReady = isSwipeCommitReady
+        }
         androidx.compose.animation.AnimatedVisibility(
           visible = activeOverlayCue != null,
-          enter = fadeIn(tween(90)),
-          exit = fadeOut(tween(220)),
+          enter = if (isLiteMode) {
+            fadeIn(tween(90))
+          } else {
+            fadeIn(tween(110, easing = FastOutSlowInEasing)) +
+              scaleIn(initialScale = 0.88f, animationSpec = tween(150, easing = FastOutSlowInEasing))
+          },
+          exit = if (isLiteMode) {
+            fadeOut(tween(160))
+          } else {
+            fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+              scaleOut(targetScale = 0.94f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+          },
           modifier = Modifier.align(Alignment.Center)
         ) {
-          val label = activeOverlayCue.orEmpty()
+          val label = retainedOverlayCue
+          val commitStyle = retainedCommitReady
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(14.dp))
               .background(
-                if (isSwipeCommitReady) themePrimary.copy(alpha = 0.90f)
+                if (commitStyle) themePrimary.copy(alpha = 0.90f)
                 else Color.Black.copy(alpha = 0.78f)
               )
               .border(
-                width = if (isSwipeCommitReady) 1.4.dp else 1.dp,
-                color = if (isSwipeCommitReady) Color.White.copy(alpha = 0.8f) else themePrimary.copy(alpha = 0.65f),
+                width = if (commitStyle) 1.4.dp else 1.dp,
+                color = if (commitStyle) Color.White.copy(alpha = 0.8f) else themePrimary.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(14.dp)
               )
               .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -774,7 +800,9 @@ fun VinylDiscView(
               text = label,
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
-              color = if (isSwipeCommitReady) Color(0xFF06101C) else Color.White
+              color = if (commitStyle) Color(0xFF06101C) else Color.White,
+              maxLines = 1,
+              softWrap = false
             )
           }
         }
@@ -899,6 +927,7 @@ private class VinylSpinState(
 
 internal const val VINYL_BODY_RATIO = 280f / 290f
 internal const val VINYL_ART_RATIO = 226f / 290f
+private const val DOUBLE_TAP_CONFIRM_WINDOW_MS = 250L
 
 private val OUTER_BAND_GROOVES = floatArrayOf(0.942f, 0.920f, 0.898f)
 private val INNER_BAND_GROOVES = floatArrayOf(0.858f, 0.838f)

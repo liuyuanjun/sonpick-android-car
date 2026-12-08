@@ -1,8 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -27,6 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -255,13 +263,23 @@ fun CarAutoDismissToast(
     }
   }
 
+  var retainedMessage by remember { mutableStateOf("") }
+  if (!message.isNullOrBlank()) {
+    retainedMessage = message
+  }
+
   AnimatedVisibility(
     visible = !message.isNullOrBlank(),
-    enter = slideInVertically { -it } + fadeIn(),
-    exit = slideOutVertically { -it } + fadeOut(),
+    enter = slideInVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { -it / 2 } +
+      fadeIn(tween(140, easing = FastOutSlowInEasing)) +
+      scaleIn(initialScale = 0.96f, animationSpec = tween(180, easing = FastOutSlowInEasing)),
+    exit = slideOutVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { -it / 2 } +
+      fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+      scaleOut(targetScale = 0.96f, animationSpec = tween(180, easing = FastOutSlowInEasing)),
     modifier = modifier
   ) {
-    val text = message ?: return@AnimatedVisibility
+    val text = retainedMessage
+    if (text.isBlank()) return@AnimatedVisibility
     Row(
       modifier = Modifier
         .clip(CarUiTokens.CardShape)

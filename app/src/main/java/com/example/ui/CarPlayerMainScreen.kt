@@ -7,9 +7,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -822,10 +825,26 @@ fun CarPlayerMainScreen(
 
     // Top Floating Automotive Status Banner (USB hot-plug / DSD / Backup / Scan notifications)
     val statusBannerText = usbStatusBanner ?: scanMessage
+    var retainedStatusBannerText by remember { mutableStateOf("") }
+    if (!statusBannerText.isNullOrBlank()) {
+      retainedStatusBannerText = statusBannerText
+    }
     AnimatedVisibility(
       visible = !statusBannerText.isNullOrBlank(),
-      enter = fadeIn(),
-      exit = fadeOut(),
+      enter = if (isLitePerformanceMode) {
+        fadeIn(tween(110))
+      } else {
+        fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+          slideInVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { -it / 3 } +
+          scaleIn(initialScale = 0.95f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+      },
+      exit = if (isLitePerformanceMode) {
+        fadeOut(tween(150))
+      } else {
+        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+          slideOutVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { -it / 3 } +
+          scaleOut(targetScale = 0.96f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+      },
       modifier = Modifier
         .align(Alignment.TopCenter)
         .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -849,7 +868,7 @@ fun CarPlayerMainScreen(
           modifier = Modifier.size(16.dp)
         )
         Text(
-          text = statusBannerText.orEmpty(),
+          text = retainedStatusBannerText,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium,
           color = CarTextPrimary,
