@@ -34,7 +34,8 @@ data class CarAppBackupPayload(
   val isReplayGainEnabled: Boolean = true,
   val stereoBalance: Float = 0f,
   val galaSensitivityName: String = "OFF",
-  val lyricFontSizeName: String = "MEDIUM"
+  val lyricFontSizeName: String = "MEDIUM",
+  val appLanguageName: String = "SYSTEM"
 ) {
   companion object {
     const val CURRENT_SCHEMA_VERSION = 1
@@ -127,6 +128,7 @@ object CarBackupManager {
       put("stereoBalance", payload.stereoBalance.toDouble())
       put("galaSensitivityName", payload.galaSensitivityName)
       put("lyricFontSizeName", payload.lyricFontSizeName)
+      put("appLanguageName", payload.appLanguageName)
     }
     root.put("preferences", prefsObj)
 
@@ -261,7 +263,8 @@ object CarBackupManager {
         isReplayGainEnabled = prefsObj?.optBoolean("isReplayGainEnabled", true) ?: true,
         stereoBalance = prefsObj?.optDouble("stereoBalance", 0.0)?.toFloat()?.coerceIn(-1f, 1f) ?: 0f,
         galaSensitivityName = prefsObj?.optString("galaSensitivityName", "OFF") ?: "OFF",
-        lyricFontSizeName = prefsObj?.optString("lyricFontSizeName", "MEDIUM") ?: "MEDIUM"
+        lyricFontSizeName = prefsObj?.optString("lyricFontSizeName", "MEDIUM") ?: "MEDIUM",
+        appLanguageName = prefsObj?.optString("appLanguageName", "SYSTEM") ?: "SYSTEM"
       )
     }
   }

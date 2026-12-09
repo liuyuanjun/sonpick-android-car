@@ -30,6 +30,12 @@ class CarApplication : Application(), ImageLoaderFactory {
     instance = this
     fallbackContext = applicationContext
     try {
+      com.liuyuanjun.sonpick.util.CarStrings.setLanguage(
+        com.liuyuanjun.sonpick.util.AppLocaleManager.loadLanguage(this)
+      )
+    } catch (_: Throwable) {
+    }
+    try {
       // Initialize TLS 1.2 compatibility layer for legacy Android head units
       WebDavEngine.enableLegacyTls12()
     } catch (_: Throwable) {

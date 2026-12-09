@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
@@ -85,6 +87,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.util.AppLanguage
 import com.liuyuanjun.sonpick.viewmodel.SettingsTab
 
 /**
@@ -1221,4 +1224,99 @@ private fun tabBadgeColor(
   SettingsTab.DRIVING_TIMER -> if (isReverseMuted) CarRed else if (isSleepTimerActive) CarAmber else themePrimary
   SettingsTab.PERFORMANCE -> CarAmber
   else -> themePrimary
+}
+
+/**
+ * In-app Language Selector Card (Follow System / Simplified Chinese / English).
+ * Hosted at the top of Settings -> System so users can switch UI language live
+ * without restarting playback or impacting Android 5.x legacy head units.
+ */
+@Composable
+fun CarLanguageSettingsCard(
+  selectedLanguage: AppLanguage,
+  onSelectLanguage: (AppLanguage) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val themePrimary = LocalCarTheme.current.primary
+
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(CarUiTokens.CardShape)
+      .background(CarSurfaceVariant)
+      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+      .padding(CarUiTokens.CardInnerPadding)
+      .testTag("settings_language_card"),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Icon(
+        imageVector = Icons.Default.Language,
+        contentDescription = null,
+        tint = themePrimary,
+        modifier = Modifier.size(20.dp)
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.settings_language_title),
+          fontSize = 13.5.sp,
+          fontWeight = FontWeight.Bold,
+          color = CarTextPrimary
+        )
+        Spacer(modifier = Modifier.height(1.dp))
+        Text(
+          text = stringResource(R.string.settings_language_desc),
+          fontSize = 10.5.sp,
+          color = CarTextSecondary,
+          lineHeight = 14.sp
+        )
+      }
+    }
+
+    val options = listOf(
+      Triple(AppLanguage.SYSTEM, R.string.settings_language_system, "settings_language_system"),
+      Triple(AppLanguage.CHINESE, R.string.settings_language_zh, "settings_language_zh"),
+      Triple(AppLanguage.ENGLISH, R.string.settings_language_en, "settings_language_en")
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      options.forEach { (language, labelRes, tag) ->
+        val isSelected = selectedLanguage == language
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .heightIn(min = CarUiTokens.MinTouchTarget)
+            .clip(CarUiTokens.ChipShape)
+            .background(
+              if (isSelected) themePrimary.copy(alpha = 0.16f) else CarBg.copy(alpha = 0.45f)
+            )
+            .border(
+              width = if (isSelected) 1.2.dp else 0.8.dp,
+              color = if (isSelected) themePrimary else CarBorder,
+              shape = CarUiTokens.ChipShape
+            )
+            .clickable { onSelectLanguage(language) }
+            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .testTag(tag),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = stringResource(labelRes),
+            fontSize = 12.5.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) themePrimary else CarTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    }
+  }
 }

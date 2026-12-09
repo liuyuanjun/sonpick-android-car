@@ -418,8 +418,20 @@ class CarPlaybackService : Service() {
     try {
       val builder = MediaMetadata.Builder()
         .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, state.mediaId)
-        .putString(MediaMetadata.METADATA_KEY_TITLE, state.title.ifBlank { getString(R.string.app_name) })
-        .putString(MediaMetadata.METADATA_KEY_ARTIST, state.artist.ifBlank { getString(R.string.service_notif_default_subtitle) })
+        .putString(
+          MediaMetadata.METADATA_KEY_TITLE,
+          state.title.ifBlank { com.liuyuanjun.sonpick.util.CarStrings.get(R.string.app_name, "Sonpick", context = this) }
+        )
+        .putString(
+          MediaMetadata.METADATA_KEY_ARTIST,
+          state.artist.ifBlank {
+            com.liuyuanjun.sonpick.util.CarStrings.get(
+              R.string.service_notif_default_subtitle,
+              "Hi-Fi Car Audio Player",
+              context = this
+            )
+          }
+        )
         .putString(MediaMetadata.METADATA_KEY_ALBUM, state.album)
         .putLong(MediaMetadata.METADATA_KEY_DURATION, state.durationMs.coerceAtLeast(0L))
       if (albumArt != null) {
@@ -442,19 +454,23 @@ class CarPlaybackService : Service() {
 
     val prevAction = Notification.Action.Builder(
       android.R.drawable.ic_media_previous,
-      getString(R.string.service_action_prev),
+      com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_action_prev, "Previous", context = this),
       createServiceActionIntent(ACTION_PREVIOUS, 101)
     ).build()
 
     val playPauseAction = Notification.Action.Builder(
       if (state.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-      if (state.isPlaying) getString(R.string.service_action_pause) else getString(R.string.service_action_play),
+      if (state.isPlaying) {
+        com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_action_pause, "Pause", context = this)
+      } else {
+        com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_action_play, "Play", context = this)
+      },
       createServiceActionIntent(ACTION_PLAY_PAUSE, 102)
     ).build()
 
     val nextAction = Notification.Action.Builder(
       android.R.drawable.ic_media_next,
-      getString(R.string.service_action_next),
+      com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_action_next, "Next", context = this),
       createServiceActionIntent(ACTION_NEXT, 103)
     ).build()
 
@@ -474,8 +490,20 @@ class CarPlaybackService : Service() {
     val subText = listOf(state.artist, state.album).filter { it.isNotBlank() }.joinToString(" · ")
     builder
       .setSmallIcon(R.drawable.ic_notification_music)
-      .setContentTitle(state.title.ifBlank { getString(R.string.app_name) })
-      .setContentText(subText.ifBlank { getString(R.string.service_notif_default_subtitle) })
+      .setContentTitle(
+        state.title.ifBlank {
+          com.liuyuanjun.sonpick.util.CarStrings.get(R.string.app_name, "Sonpick", context = this)
+        }
+      )
+      .setContentText(
+        subText.ifBlank {
+          com.liuyuanjun.sonpick.util.CarStrings.get(
+            R.string.service_notif_default_subtitle,
+            "Hi-Fi Car Audio Player",
+            context = this
+          )
+        }
+      )
       .setContentIntent(contentIntent)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setOngoing(state.isPlaying)
@@ -526,10 +554,14 @@ class CarPlaybackService : Service() {
       try {
         val channel = NotificationChannel(
           NOTIFICATION_CHANNEL_ID,
-          getString(R.string.service_channel_name),
+          com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_channel_name, "Hi-Fi Car Playback", context = this),
           NotificationManager.IMPORTANCE_LOW
         ).apply {
-          description = getString(R.string.service_channel_desc)
+          description = com.liuyuanjun.sonpick.util.CarStrings.get(
+            R.string.service_channel_desc,
+            "Keeps lossless music playback running in the background with lockscreen and steering-wheel controls",
+            context = this@CarPlaybackService
+          )
           setShowBadge(false)
           lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }

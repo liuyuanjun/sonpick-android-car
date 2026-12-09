@@ -96,8 +96,9 @@ class NavigationAndSettingsRedesignTest {
       // Switch to Performance & Cache tab
       composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
       assertEquals(SettingsTab.PERFORMANCE, viewModel.activeSettingsTab.value)
+      composeTestRule.onNodeWithTag("settings_language_card").assertIsDisplayed()
       composeTestRule.onNodeWithText(context.getString(R.string.health_gapless_title)).assertIsDisplayed()
-      composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lite_performance_mode_card").performScrollTo().assertIsDisplayed()
 
       // Switch to Driving & Timer tab -> verify Auto-Resume, Keep Screen On, Auto-Hide Bar, Sleep Timer & Reverse Gear Mute
       composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()

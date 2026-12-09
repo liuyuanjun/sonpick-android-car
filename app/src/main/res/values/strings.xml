@@ -879,4 +879,11 @@
     <string name="webdav_card_test">Test</string>
     <string name="webdav_card_browse">Browse</string>
     <string name="webdav_card_delete_cd">Delete config</string>
+
+    <!-- In-App Language Settings -->
+    <string name="settings_language_title">Language</string>
+    <string name="settings_language_desc">Switch interface language instantly without interrupting playback</string>
+    <string name="settings_language_system">Follow System</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_language_en">English</string>
 </resources>

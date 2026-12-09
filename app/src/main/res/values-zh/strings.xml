@@ -879,4 +879,11 @@
     <string name="webdav_card_test">测速</string>
     <string name="webdav_card_browse">浏览</string>
     <string name="webdav_card_delete_cd">删除配置</string>
+
+    <!-- 应用内语言设置 -->
+    <string name="settings_language_title">语言设置</string>
+    <string name="settings_language_desc">即时切换界面语言，不中断当前无损播放</string>
+    <string name="settings_language_system">跟随系统</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_language_en">English</string>
 </resources>

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.liuyuanjun.sonpick.CarApplication
 import com.liuyuanjun.sonpick.R
+import com.liuyuanjun.sonpick.util.AppLanguage
+import com.liuyuanjun.sonpick.util.AppLocaleManager
 import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.data.CarAppBackupPayload
 import com.liuyuanjun.sonpick.data.CarBackupManager
@@ -371,9 +373,14 @@ class CarPlayerViewModel(
   private val _batchDownloadProgress = MutableStateFlow<BatchDownloadProgress?>(null)
   val batchDownloadProgress: StateFlow<BatchDownloadProgress?> = _batchDownloadProgress.asStateFlow()
 
-  // === P3: 歌词字号调节 ===
+  // === P3: 歌词字号调节与界面语言设置 ===
   private val _lyricFontSize = MutableStateFlow(LyricFontSize.MEDIUM)
   val lyricFontSize: StateFlow<LyricFontSize> = _lyricFontSize.asStateFlow()
+
+  private val _appLanguage = MutableStateFlow(
+    AppLocaleManager.loadLanguage(CarApplication.safeContext).also { CarStrings.setLanguage(it) }
+  )
+  val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
 
   // === 数据库懒初始化 ===
   private val database: CarMusicDatabase? by lazy {
@@ -1500,6 +1507,21 @@ class CarPlayerViewModel(
     setLyricFontSize(_lyricFontSize.value.next())
   }
 
+  fun setAppLanguage(language: AppLanguage) {
+    AppLocaleManager.saveLanguage(CarApplication.safeContext, language)
+    CarStrings.setLanguage(language)
+    _appLanguage.value = language
+    if (_currentMedia.value.id.isBlank()) {
+      _currentMedia.value = STANDBY_EMPTY_MEDIA
+    }
+    _carHealth.value = _carHealth.value.copy(
+      hwDecoder = CarStrings.get(R.string.health_hw_decoder_passthrough, "VPU Hardware Passthrough Active")
+    )
+    if (_isPlaying.value || _currentMedia.value.id.isNotBlank()) {
+      syncMediaSessionState()
+    }
+  }
+
   fun setSourceFilter(source: MediaSource?) {
     _sourceFilter.value = source
   }
@@ -2535,7 +2557,8 @@ class CarPlayerViewModel(
       isReplayGainEnabled = _isReplayGainEnabled.value,
       stereoBalance = _stereoBalance.value,
       galaSensitivityName = _galaSensitivity.value.name,
-      lyricFontSizeName = _lyricFontSize.value.name
+      lyricFontSizeName = _lyricFontSize.value.name,
+      appLanguageName = _appLanguage.value.name
     )
     return CarBackupManager.encodeToJson(payload)
   }
@@ -2644,6 +2667,7 @@ class CarPlayerViewModel(
     LyricFontSize.entries.firstOrNull { it.name == payload.lyricFontSizeName }?.let {
       setLyricFontSize(it)
     }
+    setAppLanguage(AppLanguage.fromStorageKey(payload.appLanguageName))
 
     val summary = CarStrings.format(
       R.string.vm_backup_import_success,

@@ -2,6 +2,7 @@ package com.liuyuanjun.sonpick.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +92,7 @@ import com.liuyuanjun.sonpick.ui.dialogs.CarPerformanceSettingsContent
 import com.liuyuanjun.sonpick.ui.dialogs.CarThemeDialog
 import com.liuyuanjun.sonpick.ui.dialogs.EqualizerSheet
 import com.liuyuanjun.sonpick.ui.dialogs.SleepTimerDialog
+import com.liuyuanjun.sonpick.ui.screens.CarLanguageSettingsCard
 import com.liuyuanjun.sonpick.ui.screens.CarSettingsScreen
 import com.liuyuanjun.sonpick.ui.screens.MusicLibraryScreen
 import com.liuyuanjun.sonpick.ui.screens.PrivateCloudScreen
@@ -98,6 +102,8 @@ import com.liuyuanjun.sonpick.ui.theme.CarSurface
 import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.util.AppLanguage
+import com.liuyuanjun.sonpick.util.AppLocaleManager
 import com.liuyuanjun.sonpick.viewmodel.CarPlayerViewModel
 import com.liuyuanjun.sonpick.viewmodel.ViewMode
 import kotlinx.coroutines.delay
@@ -114,6 +120,44 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun CarPlayerMainScreen(
+  viewModel: CarPlayerViewModel,
+  modifier: Modifier = Modifier
+) {
+  val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+  ProvideAppLanguage(language = appLanguage) {
+    CarPlayerMainScreenContent(
+      viewModel = viewModel,
+      modifier = modifier
+    )
+  }
+}
+
+@Composable
+private fun ProvideAppLanguage(
+  language: AppLanguage,
+  content: @Composable () -> Unit
+) {
+  val baseContext = LocalContext.current
+  val baseConfig = LocalConfiguration.current
+  val localizedContext = remember(baseContext, baseConfig, language) {
+    AppLocaleManager.createLocalizedContext(baseContext, language)
+  }
+  val localizedConfig = remember(localizedContext, baseConfig, language) {
+    if (language == AppLanguage.SYSTEM) {
+      baseConfig
+    } else {
+      Configuration(localizedContext.resources.configuration)
+    }
+  }
+  CompositionLocalProvider(
+    LocalContext provides localizedContext,
+    LocalConfiguration provides localizedConfig,
+    content = content
+  )
+}
+
+@Composable
+private fun CarPlayerMainScreenContent(
   viewModel: CarPlayerViewModel,
   modifier: Modifier = Modifier
 ) {
@@ -1180,6 +1224,7 @@ private fun NavOrbProgressRingHost(
 private fun CarPerformanceSettingsTabHost(
   viewModel: CarPlayerViewModel
 ) {
+  val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
   val carHealth by viewModel.carHealth.collectAsStateWithLifecycle()
   val isGaplessEnabled by viewModel.isGaplessPreloadEnabled.collectAsStateWithLifecycle()
   val preloadStatus by viewModel.preloadStatus.collectAsStateWithLifecycle()
@@ -1191,27 +1236,37 @@ private fun CarPerformanceSettingsTabHost(
   val totalZeroGapHandoffs by viewModel.totalZeroGapHandoffs.collectAsStateWithLifecycle()
   val totalLatencySavedMs by viewModel.totalLatencySavedMs.collectAsStateWithLifecycle()
 
-  CarPerformanceSettingsContent(
-    health = carHealth,
-    isGaplessEnabled = isGaplessEnabled,
-    preloadStatus = preloadStatus,
-    cacheSizeMb = currentCacheSizeMb,
-    maxCacheSizeMb = maxCacheSizeMb,
-    cachedTracksCount = cachedTrackIds.size,
-    autoCacheWhilePlaying = autoCacheWhilePlaying,
-    isLitePerformanceMode = isLitePerformanceMode,
-    isLegacyHardwareDetected = viewModel.isLegacyHardwareDetected,
-    totalZeroGapHandoffs = totalZeroGapHandoffs,
-    totalLatencySavedMs = totalLatencySavedMs,
-    onToggleGapless = { viewModel.toggleGaplessPreload() },
-    onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
-    onToggleLitePerformanceMode = { viewModel.toggleLitePerformanceMode() },
-    onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
-    onClearCache = { viewModel.clearAudioPreloadCache() },
+  Column(
     modifier = Modifier
       .fillMaxSize()
-      .verticalScroll(rememberScrollState())
-  )
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    CarLanguageSettingsCard(
+      selectedLanguage = appLanguage,
+      onSelectLanguage = { viewModel.setAppLanguage(it) }
+    )
+
+    CarPerformanceSettingsContent(
+      health = carHealth,
+      isGaplessEnabled = isGaplessEnabled,
+      preloadStatus = preloadStatus,
+      cacheSizeMb = currentCacheSizeMb,
+      maxCacheSizeMb = maxCacheSizeMb,
+      cachedTracksCount = cachedTrackIds.size,
+      autoCacheWhilePlaying = autoCacheWhilePlaying,
+      isLitePerformanceMode = isLitePerformanceMode,
+      isLegacyHardwareDetected = viewModel.isLegacyHardwareDetected,
+      totalZeroGapHandoffs = totalZeroGapHandoffs,
+      totalLatencySavedMs = totalLatencySavedMs,
+      onToggleGapless = { viewModel.toggleGaplessPreload() },
+      onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
+      onToggleLitePerformanceMode = { viewModel.toggleLitePerformanceMode() },
+      onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
+      onClearCache = { viewModel.clearAudioPreloadCache() },
+      modifier = Modifier.fillMaxWidth()
+    )
+  }
 }
 
 @Composable
