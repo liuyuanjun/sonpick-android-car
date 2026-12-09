@@ -2,11 +2,13 @@ package com.liuyuanjun.sonpick.scanner
 
 import android.content.Context
 import android.util.Log
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.data.db.CloudMusicRepository
 import com.liuyuanjun.sonpick.data.db.CloudSyncDiffResult
 import com.liuyuanjun.sonpick.data.db.IncrementalTrackDiffType
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
+import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.webdav.WebDavDirectoryResult
 import com.liuyuanjun.sonpick.webdav.WebDavDirectoryService
 import com.liuyuanjun.sonpick.webdav.WebDavResource
@@ -143,7 +145,12 @@ class WebDavRecursiveScanner(
         scannedFolders = 0,
         totalSongsFound = 0,
         currentFolder = cleanStart,
-        message = "已启动 $workerCount 线程增量扫描 (SQLite 基线 ${baselineSnapshot.size} 首)..."
+        message = CarStrings.format(
+          R.string.scanner_webdav_started_threads,
+          "Started %d-thread incremental scan (SQLite baseline: %d tracks)…",
+          workerCount,
+          baselineSnapshot.size
+        )
       )
     )
 
@@ -173,7 +180,9 @@ class WebDavRecursiveScanner(
                     return@withPermit
                   }
                   val currentActive = activeWorkers.incrementAndGet()
-                  val folderDisplayName = normalizedPath.trim('/').substringAfterLast('/').ifBlank { "根目录" }
+                  val folderDisplayName = normalizedPath.trim('/').substringAfterLast('/').ifBlank {
+                    CarStrings.get(R.string.webdav_root_folder, "Root")
+                  }
 
                   try {
                     val dirResult = directoryLister(
@@ -263,7 +272,17 @@ class WebDavRecursiveScanner(
                             addedCount = addedNow,
                             updatedCount = updatedNow,
                             unchangedCount = skippedNow,
-                            message = "[$workerCount 线程并发] 检索 $folderDisplayName • 已扫 $currentFolderNum 目录 / $totalNow 首 (新增 +$addedNow, 更新 ~$updatedNow, 跳过 $skippedNow)"
+                            message = CarStrings.format(
+                              R.string.scanner_webdav_progress_threads,
+                              "[%d threads] Scanning %s • %d folders / %d tracks (+%d new, ~%d upd, %d skip)",
+                              workerCount,
+                              folderDisplayName,
+                              currentFolderNum,
+                              totalNow,
+                              addedNow,
+                              updatedNow,
+                              skippedNow
+                            )
                           )
                         )
                       }
@@ -308,13 +327,26 @@ class WebDavRecursiveScanner(
       baselineSnapshot = baselineSnapshot
     )
 
-    val diffDetails = buildString {
-      if (truncated) {
-        append("SQLite 增量同步完成（已达扫描上限，已保护未扫描目录曲目与缓存）：共 ${diffResult.totalCount} 首 ")
-      } else {
-        append("SQLite 实时同步完成：共 ${diffResult.totalCount} 首 ")
-      }
-      append("(新增 +${diffResult.addedCount} / 更新 ~${diffResult.updatedCount} / 移除失效 -${diffResult.deletedCount} / 未变更 =${diffResult.unchangedCount})")
+    val diffDetails = if (truncated) {
+      CarStrings.format(
+        R.string.scanner_webdav_done_truncated,
+        "SQLite incremental sync complete: %d tracks (+%d / ~%d / -%d / =%d)",
+        diffResult.totalCount,
+        diffResult.addedCount,
+        diffResult.updatedCount,
+        diffResult.deletedCount,
+        diffResult.unchangedCount
+      )
+    } else {
+      CarStrings.format(
+        R.string.scanner_webdav_done_full,
+        "SQLite live sync complete: %d tracks (+%d / ~%d / -%d / =%d)",
+        diffResult.totalCount,
+        diffResult.addedCount,
+        diffResult.updatedCount,
+        diffResult.deletedCount,
+        diffResult.unchangedCount
+      )
     }
 
     onProgress(
@@ -352,8 +384,8 @@ class WebDavRecursiveScanner(
 
     // Path deduction for NAS structures (/Artist/Album/Song.ext)
     val pathSegments = folderPath.trim('/').split('/').filter { it.isNotBlank() }
-    val pathAlbum = if (pathSegments.isNotEmpty()) pathSegments.last() else "私有云专辑"
-    val pathArtist = if (pathSegments.size >= 2) pathSegments[pathSegments.size - 2] else "私有云歌手"
+    val pathAlbum = if (pathSegments.isNotEmpty()) pathSegments.last() else CarStrings.get(R.string.private_cloud_album, "Private Cloud Album")
+    val pathArtist = if (pathSegments.size >= 2) pathSegments[pathSegments.size - 2] else CarStrings.get(R.string.cloud_default_artist, "Private Cloud Artist")
 
     // Filename deduction (e.g. "周杰伦 - 晴天.flac" or "01.晴天.flac")
     val title: String
@@ -387,7 +419,11 @@ class WebDavRecursiveScanner(
       album = album,
       durationSec = 0, // populated accurately by hardware MediaPlayer upon prepare and persisted to SQLite
       format = ext,
-      audioSpecs = if (ext == "FLAC" || ext == "DSD" || ext == "WAV" || ext == "APE") "云端无损母带" else "云端高保真",
+      audioSpecs = if (ext == "FLAC" || ext == "DSD" || ext == "WAV" || ext == "APE") {
+        CarStrings.get(R.string.spec_cloud_lossless, "Cloud Lossless Master")
+      } else {
+        CarStrings.get(R.string.spec_cloud_hifi, "Cloud Hi-Fi")
+      },
       source = MediaSource.WEBDAV,
       mediaUrl = fullUrl,
       isVideo = resource.isVideo,
@@ -435,7 +471,10 @@ class WebDavRecursiveScanner(
 
     // Priority 3: Folder/album-named cover (<AlbumName>.jpg)
     val cleanFolder = albumFolderName.trim()
-    if (cleanFolder.isNotEmpty() && cleanFolder != "私有云专辑") {
+    if (cleanFolder.isNotEmpty() &&
+      cleanFolder != "私有云专辑" &&
+      !cleanFolder.equals("Private Cloud Album", ignoreCase = true)
+    ) {
       val folderNamed = validImages.find { img ->
         img.name.substringBeforeLast('.').trim().equals(cleanFolder, ignoreCase = true)
       }
@@ -664,7 +703,7 @@ class WebDavRecursiveScanner(
             album = obj.getString("album"),
             durationSec = obj.optInt("durationSec", 0),
             format = obj.optString("format", "FLAC"),
-            audioSpecs = obj.optString("audioSpecs", "云端无损母带"),
+            audioSpecs = obj.optString("audioSpecs", CarStrings.get(R.string.spec_cloud_lossless, "Cloud Lossless Master")),
             source = MediaSource.WEBDAV,
             mediaUrl = obj.getString("mediaUrl"),
             isVideo = obj.optBoolean("isVideo", false),

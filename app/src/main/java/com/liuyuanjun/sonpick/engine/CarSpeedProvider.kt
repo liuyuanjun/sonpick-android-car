@@ -9,7 +9,9 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import com.liuyuanjun.sonpick.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -171,6 +173,25 @@ object CarSpeedProvider {
       5 -> "SW"
       6 -> "W"
       else -> "NW"
+    }
+  }
+
+  /**
+   * Returns localized compass direction string resource for 0–360° bearing.
+   */
+  @StringRes
+  fun bearingToCardinalRes(degrees: Float): Int {
+    val normalized = normalizeBearing(degrees)
+    val index = ((normalized + 22.5f) / 45f).toInt() % 8
+    return when (index) {
+      0 -> R.string.hud_compass_n
+      1 -> R.string.hud_compass_ne
+      2 -> R.string.hud_compass_e
+      3 -> R.string.hud_compass_se
+      4 -> R.string.hud_compass_s
+      5 -> R.string.hud_compass_sw
+      6 -> R.string.hud_compass_w
+      else -> R.string.hud_compass_nw
     }
   }
 

@@ -1,1 +1,1 @@
-{"name":"拾音 Sonpick","description":"专为车载中控大屏打造的高品质音乐播放器，融合黑胶美学与极简交互，支持私有云音乐库畅听与无损母带流式播放。","requestFramePermissions":[],"majorCapabilities":["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]}
+{"name":"Sonpick","description":"Hi-Fi automotive landscape & mobile music player featuring vinyl aesthetics, local/USB playback, and lossless WebDAV private cloud streaming.","requestFramePermissions":[],"majorCapabilities":["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]}

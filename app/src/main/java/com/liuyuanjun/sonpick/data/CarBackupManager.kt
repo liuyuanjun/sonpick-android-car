@@ -1,7 +1,9 @@
 package com.liuyuanjun.sonpick.data
 
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.EqualizerPreset
 import com.liuyuanjun.sonpick.model.WebDavConfig
+import com.liuyuanjun.sonpick.util.CarStrings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -134,7 +136,9 @@ object CarBackupManager {
   fun decodeFromJson(rawJson: String): Result<CarAppBackupPayload> {
     return runCatching {
       val trimmed = rawJson.trim()
-      require(trimmed.startsWith("{")) { "备份文件格式无效" }
+      require(trimmed.startsWith("{")) {
+        CarStrings.get(R.string.vm_backup_invalid_format, "Invalid backup file format")
+      }
       val root = JSONObject(trimmed)
 
       val servers = mutableListOf<WebDavConfig>()
@@ -147,7 +151,9 @@ object CarBackupManager {
           servers.add(
             WebDavConfig(
               id = obj.optString("id").ifBlank { "server_restored_$i" },
-              name = obj.optString("name").ifBlank { "私有云" },
+              name = obj.optString("name").ifBlank {
+                CarStrings.get(R.string.private_cloud_default_name, "Private Cloud")
+              },
               url = url,
               username = obj.optString("username"),
               password = obj.optString("password"),
@@ -214,8 +220,13 @@ object CarBackupManager {
           customEqs.add(
             EqualizerPreset(
               id = id,
-              name = obj.optString("name").ifBlank { "自定义调音" },
-              description = obj.optString("description", "用户自定义均衡器"),
+              name = obj.optString("name").ifBlank {
+                CarStrings.get(R.string.eq_custom_default_name, "Custom EQ")
+              },
+              description = obj.optString(
+                "description",
+                CarStrings.get(R.string.eq_custom_default_desc, "User custom preset")
+              ),
               bassBoost = obj.optDouble("bassBoost", 0.0).toFloat().coerceIn(0f, 1f),
               vocalClarity = obj.optDouble("vocalClarity", 0.5).toFloat().coerceIn(0f, 1f),
               surroundStage = obj.optDouble("surroundStage", 0.5).toFloat().coerceIn(0f, 1f),

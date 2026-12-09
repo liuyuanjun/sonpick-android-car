@@ -1,0 +1,83 @@
+package com.liuyuanjun.sonpick.util
+
+import android.content.Context
+import androidx.annotation.StringRes
+import com.liuyuanjun.sonpick.CarApplication
+import java.util.Locale
+
+/**
+ * Lightweight, minSdk 21-safe localization helper for non-Composable code
+ * (ViewModels, Services, Engines, Scanners, Models, and Repositories).
+ *
+ * Resolves Android string resources dynamically from the active system locale
+ * via [CarApplication.safeContext] (or an explicitly supplied [Context]),
+ * and falls back gracefully to [fallback] during pure JVM unit tests where
+ * no Android Context is attached.
+ */
+object CarStrings {
+
+  fun get(
+    @StringRes resId: Int,
+    fallback: String = "",
+    context: Context? = null
+  ): String {
+    val ctx = context ?: CarApplication.safeContext
+    if (ctx != null) {
+      return try {
+        ctx.getString(resId)
+      } catch (_: Throwable) {
+        fallback
+      }
+    }
+    return fallback
+  }
+
+  fun format(
+    @StringRes resId: Int,
+    fallback: String,
+    vararg args: Any,
+    context: Context? = null
+  ): String {
+    val ctx = context ?: CarApplication.safeContext
+    if (ctx != null) {
+      return try {
+        ctx.getString(resId, *args)
+      } catch (_: Throwable) {
+        formatFallback(fallback, *args)
+      }
+    }
+    return formatFallback(fallback, *args)
+  }
+
+  fun isChineseLocale(context: Context? = null): Boolean {
+    val ctx = context ?: CarApplication.safeContext
+    val locale = try {
+      val config = ctx?.resources?.configuration
+      if (config != null) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+          config.locales[0] ?: Locale.getDefault()
+        } else {
+          @Suppress("DEPRECATION")
+          config.locale ?: Locale.getDefault()
+        }
+      } else {
+        Locale.getDefault()
+      }
+    } catch (_: Throwable) {
+      Locale.getDefault()
+    }
+    return locale.language.equals("zh", ignoreCase = true)
+  }
+
+  private fun formatFallback(fallback: String, vararg args: Any): String {
+    return if (args.isEmpty()) {
+      fallback
+    } else {
+      try {
+        String.format(Locale.US, fallback, *args)
+      } catch (_: Throwable) {
+        fallback
+      }
+    }
+  }
+}

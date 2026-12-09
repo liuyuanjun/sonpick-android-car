@@ -41,10 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarGreen
 import com.liuyuanjun.sonpick.ui.theme.CarSurface
@@ -75,7 +77,7 @@ fun CarSubScreenHeader(
   showCloseButton: Boolean = !showBackArrow,
   onClose: (() -> Unit)? = null,
   closeButtonTestTag: String? = null,
-  closeContentDescription: String = "关闭",
+  closeContentDescription: String? = null,
   leadingAccessory: (@Composable RowScope.() -> Unit)? = null,
   centerContent: (@Composable RowScope.() -> Unit)? = null,
   actions: (@Composable RowScope.() -> Unit)? = null,
@@ -111,7 +113,7 @@ fun CarSubScreenHeader(
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "返回上一级",
+              contentDescription = stringResource(R.string.common_back_previous),
               tint = iconTint,
               modifier = Modifier.size(18.dp)
             )
@@ -167,7 +169,7 @@ fun CarSubScreenHeader(
             ) {
               Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = closeContentDescription,
+                contentDescription = closeContentDescription ?: stringResource(R.string.common_close),
                 tint = CarTextSecondary,
                 modifier = Modifier.size(17.dp)
               )
@@ -314,7 +316,7 @@ fun CarAutoDismissToast(
       ) {
         Icon(
           imageVector = Icons.Default.Close,
-          contentDescription = "关闭提示",
+          contentDescription = stringResource(R.string.common_dismiss_notice),
           tint = CarTextSecondary,
           modifier = Modifier.size(14.dp)
         )

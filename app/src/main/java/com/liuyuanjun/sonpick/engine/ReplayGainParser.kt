@@ -1,5 +1,8 @@
 package com.liuyuanjun.sonpick.engine
 
+import androidx.annotation.StringRes
+import com.liuyuanjun.sonpick.R
+import com.liuyuanjun.sonpick.util.CarStrings
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.pow
@@ -7,11 +10,23 @@ import kotlin.math.pow
 /**
  * Sensitivity levels for GPS Speed-Compensated Volume (GALA / Speed-Dependent Volume Control).
  */
-enum class GalaSensitivity(val label: String, val maxBoostFraction: Float, val detail: String) {
-  OFF("关闭", 0.00f, "原声直出"),
-  MILD("温和", 0.14f, "低噪微补"),
-  STANDARD("标准", 0.24f, "高速均衡"),
-  STRONG("强劲", 0.36f, "强抗胎噪");
+enum class GalaSensitivity(
+  @StringRes val labelRes: Int,
+  private val fallbackLabel: String,
+  val maxBoostFraction: Float,
+  @StringRes val detailRes: Int,
+  private val fallbackDetail: String
+) {
+  OFF(R.string.settings_gala_off, "Off", 0.00f, R.string.settings_gala_off_detail, "Unity gain"),
+  MILD(R.string.settings_gala_mild, "Mild", 0.14f, R.string.settings_gala_mild_detail, "Subtle lift"),
+  STANDARD(R.string.settings_gala_standard, "Standard", 0.24f, R.string.settings_gala_standard_detail, "Highway eq"),
+  STRONG(R.string.settings_gala_strong, "Strong", 0.36f, R.string.settings_gala_strong_detail, "High noise");
+
+  val label: String
+    get() = CarStrings.get(labelRes, fallbackLabel)
+
+  val detail: String
+    get() = CarStrings.get(detailRes, fallbackDetail)
 
   companion object {
     fun fromName(raw: String?): GalaSensitivity {
@@ -50,11 +65,17 @@ object SpeedVolumeCompensator {
    * Computes human-readable percentage boost relative to standstill baseline (e.g. "+18%").
    */
   fun formatLiveBoostLabel(speedKmh: Int, sensitivity: GalaSensitivity): String {
-    if (sensitivity == GalaSensitivity.OFF) return "已关闭"
+    if (sensitivity == GalaSensitivity.OFF) {
+      return CarStrings.get(R.string.settings_gala_live_off, "Off")
+    }
     val base = 1.0f - sensitivity.maxBoostFraction
     val current = computeMultiplier(speedKmh, sensitivity)
     val pct = (((current / base) - 1.0f) * 100f).toInt().coerceAtLeast(0)
-    return if (pct == 0) "待命 (${speedKmh}km/h)" else "补偿 +${pct}% (${speedKmh}km/h)"
+    return if (pct == 0) {
+      CarStrings.format(R.string.settings_gala_live_standby, "Standby (%d km/h)", speedKmh)
+    } else {
+      CarStrings.format(R.string.settings_gala_live_boost, "Boost +%d%% (%d km/h)", pct, speedKmh)
+    }
   }
 }
 

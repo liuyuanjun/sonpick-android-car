@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +88,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.WebDavConfig
 import com.liuyuanjun.sonpick.ui.components.CarAutoDismissToast
 import com.liuyuanjun.sonpick.ui.components.CarHeaderActionButton
@@ -104,6 +106,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
+import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.viewmodel.WebDavTestState
 
 /**
@@ -112,13 +115,6 @@ import com.liuyuanjun.sonpick.viewmodel.WebDavTestState
 private data class WebDavFormatGuide(
   val label: String,
   val hint: String
-)
-
-private val WEBDAV_FORMAT_GUIDES = listOf(
-  WebDavFormatGuide("群晖 DSM", "https://域名或IP:5006/目录"),
-  WebDavFormatGuide("Alist", "http://域名或IP:5244/dav"),
-  WebDavFormatGuide("坚果云", "https://dav.jianguoyun.com/dav/"),
-  WebDavFormatGuide("Nextcloud", "https://域名/remote.php/dav/files/用户名")
 )
 
 /**
@@ -219,12 +215,12 @@ fun WebDavConfigScreen(
         password = ""
         isAutoConnect = true
         onResetTestState()
-        feedbackMessage = "已清空表单，请输入新的 WebDAV 服务器信息"
+        feedbackMessage = CarStrings.get(R.string.webdav_form_cleared_toast, "Form cleared. Enter new WebDAV server details.")
       }
 
       // 1. Unified Secondary Single-Row Header (44dp with level-up back arrow)
       CarSubScreenHeader(
-        title = "私有云盘配置与测速",
+        title = stringResource(R.string.webdav_config_title),
         icon = Icons.Default.Cloud,
         iconTint = CarCyan,
         showBackArrow = true,
@@ -262,6 +258,18 @@ fun WebDavConfigScreen(
       val formSection: LazyListScope.() -> Unit = {
         // URL Format Reference Guide (read-only)
         item {
+          val formatGuides = listOf(
+            WebDavFormatGuide(
+              stringResource(R.string.webdav_guide_synology_label),
+              stringResource(R.string.webdav_guide_synology_hint)
+            ),
+            WebDavFormatGuide("Alist", stringResource(R.string.webdav_guide_alist_hint)),
+            WebDavFormatGuide(
+              stringResource(R.string.webdav_guide_jianguoyun_label),
+              "https://dav.jianguoyun.com/dav/"
+            ),
+            WebDavFormatGuide("Nextcloud", stringResource(R.string.webdav_guide_nextcloud_hint))
+          )
           Column(
             modifier = Modifier
               .fillMaxWidth()
@@ -273,7 +281,12 @@ fun WebDavConfigScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(Icons.Default.Speed, contentDescription = null, tint = CarAmber, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("常见 WebDAV 地址格式参考:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = CarTextPrimary)
+              Text(
+                stringResource(R.string.webdav_guide_header),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = CarTextPrimary
+              )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -282,7 +295,7 @@ fun WebDavConfigScreen(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-              WEBDAV_FORMAT_GUIDES.forEach { guide ->
+              formatGuides.forEach { guide ->
                 Box(
                   modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -313,7 +326,9 @@ fun WebDavConfigScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
           ) {
             Text(
-              text = if (!isCreatingNew && editingId != null) "编辑私有云服务参数" else "新增服务器地址与登录凭据",
+              text = stringResource(
+                if (!isCreatingNew && editingId != null) R.string.webdav_form_edit_title else R.string.webdav_form_new_title
+              ),
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
@@ -322,8 +337,8 @@ fun WebDavConfigScreen(
             OutlinedTextField(
               value = serverName,
               onValueChange = { serverName = it },
-              label = { Text("服务名称标识") },
-              placeholder = { Text("例如：家用群晖NAS / Alist音乐盘") },
+              label = { Text(stringResource(R.string.webdav_form_name_label)) },
+              placeholder = { Text(stringResource(R.string.webdav_form_name_hint)) },
               leadingIcon = {
                 Icon(Icons.Default.Settings, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
               },
@@ -338,8 +353,8 @@ fun WebDavConfigScreen(
             OutlinedTextField(
               value = serverUrl,
               onValueChange = { serverUrl = it },
-              label = { Text("服务器完整 URL 地址") },
-              placeholder = { Text("http:// 或 https://host:port/dav") },
+              label = { Text(stringResource(R.string.webdav_form_url_label)) },
+              placeholder = { Text(stringResource(R.string.webdav_form_url_hint)) },
               leadingIcon = {
                 Icon(Icons.Default.Cloud, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
               },
@@ -357,8 +372,8 @@ fun WebDavConfigScreen(
               OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text("账号 / 用户名") },
-                placeholder = { Text("用户名") },
+                label = { Text(stringResource(R.string.webdav_form_user_label)) },
+                placeholder = { Text(stringResource(R.string.webdav_form_user_hint)) },
                 leadingIcon = {
                   Icon(Icons.Default.Person, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
                 },
@@ -373,8 +388,8 @@ fun WebDavConfigScreen(
               OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("访问密码 / 令牌") },
-                placeholder = { Text("密码或Token") },
+                label = { Text(stringResource(R.string.webdav_form_pass_label)) },
+                placeholder = { Text(stringResource(R.string.webdav_form_pass_hint)) },
                 leadingIcon = {
                   Icon(Icons.Default.Lock, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
                 },
@@ -385,7 +400,9 @@ fun WebDavConfigScreen(
                   ) {
                     Icon(
                       imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                      contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                      contentDescription = stringResource(
+                        if (passwordVisible) R.string.webdav_config_hide_password else R.string.webdav_config_show_password
+                      ),
                       tint = CarTextSecondary,
                       modifier = Modifier.size(18.dp)
                     )
@@ -409,8 +426,8 @@ fun WebDavConfigScreen(
                 OutlinedTextField(
                   value = username,
                   onValueChange = { username = it },
-                  label = { Text("账号 / 用户名") },
-                  placeholder = { Text("用户名") },
+                  label = { Text(stringResource(R.string.webdav_form_user_label)) },
+                  placeholder = { Text(stringResource(R.string.webdav_form_user_hint)) },
                   leadingIcon = {
                     Icon(Icons.Default.Person, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
                   },
@@ -425,8 +442,8 @@ fun WebDavConfigScreen(
                 OutlinedTextField(
                   value = password,
                   onValueChange = { password = it },
-                  label = { Text("访问密码 / 令牌") },
-                  placeholder = { Text("密码或Token") },
+                  label = { Text(stringResource(R.string.webdav_form_pass_label)) },
+                  placeholder = { Text(stringResource(R.string.webdav_form_pass_hint)) },
                   leadingIcon = {
                     Icon(Icons.Default.Lock, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
                   },
@@ -437,7 +454,9 @@ fun WebDavConfigScreen(
                     ) {
                       Icon(
                         imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                        contentDescription = stringResource(
+                          if (passwordVisible) R.string.webdav_config_hide_password else R.string.webdav_config_show_password
+                        ),
                         tint = CarTextSecondary,
                         modifier = Modifier.size(18.dp)
                       )
@@ -467,8 +486,17 @@ fun WebDavConfigScreen(
               horizontalArrangement = Arrangement.SpaceBetween
             ) {
               Column(modifier = Modifier.weight(1f)) {
-                Text("启动时自动连接并同步曲库", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = CarTextPrimary)
-                Text("打开播放器后自动建立连接并预热音乐缓存", fontSize = 10.sp, color = CarTextMuted)
+                Text(
+                  stringResource(R.string.webdav_config_autoconnect_title),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = CarTextPrimary
+                )
+                Text(
+                  stringResource(R.string.webdav_config_autoconnect_desc),
+                  fontSize = 10.sp,
+                  color = CarTextMuted
+                )
               }
               Spacer(modifier = Modifier.width(8.dp))
               Switch(
@@ -512,11 +540,21 @@ fun WebDavConfigScreen(
                     strokeWidth = 2.dp
                   )
                   Spacer(modifier = Modifier.width(8.dp))
-                  Text("正在测试...", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF140D04))
+                  Text(
+                    stringResource(R.string.webdav_config_testing_btn),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = Color(0xFF140D04)
+                  )
                 } else {
                   Icon(imageVector = Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
-                  Text("测试连接", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF140D04))
+                  Text(
+                    stringResource(R.string.webdav_config_test_btn),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = Color(0xFF140D04)
+                  )
                 }
               }
 
@@ -531,7 +569,9 @@ fun WebDavConfigScreen(
 
                   val newConfig = WebDavConfig(
                     id = finalId,
-                    name = serverName.trim().ifBlank { existingConfig?.name ?: "车载私有云存储" },
+                    name = serverName.trim().ifBlank {
+                      existingConfig?.name ?: CarStrings.get(R.string.webdav_default_server_name, "WebDAV Music Server")
+                    },
                     url = serverUrl.trim(),
                     username = username.trim(),
                     password = password,
@@ -540,7 +580,8 @@ fun WebDavConfigScreen(
                     lastTestedLatencyMs = testedSuccess?.result?.latencyMs?.toInt()
                       ?: existingConfig?.lastTestedLatencyMs ?: -1,
                     lastTestedStatus = testedSuccess?.result?.title
-                      ?: existingConfig?.lastTestedStatus ?: "已保存",
+                      ?: existingConfig?.lastTestedStatus
+                      ?: CarStrings.get(R.string.webdav_form_saved_status, "Saved"),
                     lastTestedSuccess = if (testedSuccess != null) true else (existingConfig?.lastTestedSuccess ?: false),
                     lastConnectedTime = if (testedSuccess != null) System.currentTimeMillis()
                       else (existingConfig?.lastConnectedTime ?: 0L),
@@ -550,9 +591,9 @@ fun WebDavConfigScreen(
                   isCreatingNew = false
                   editingId = finalId
                   feedbackMessage = if (existingConfig != null) {
-                    "已更新「${newConfig.name}」配置"
+                    CarStrings.format(R.string.webdav_form_updated_toast, "Updated \"%1\$s\" configuration", newConfig.name)
                   } else {
-                    "配置已保存至本地，并设为当前首选私有云"
+                    CarStrings.get(R.string.webdav_form_saved_toast, "Configuration saved and set as active cloud server")
                   }
                 },
                 enabled = serverUrl.isNotBlank(),
@@ -569,7 +610,9 @@ fun WebDavConfigScreen(
                 Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = if (!isCreatingNew && editingId != null) "保存修改" else "保存配置",
+                  text = stringResource(
+                    if (!isCreatingNew && editingId != null) R.string.webdav_form_save_changes else R.string.webdav_form_save_config
+                  ),
                   fontWeight = FontWeight.Bold,
                   fontSize = 13.sp,
                   color = Color(0xFF04141B)
@@ -599,8 +642,17 @@ fun WebDavConfigScreen(
                     CircularProgressIndicator(color = CarCyan, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                      Text("正在检测服务器连通性...", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = CarCyan)
-                      Text("测量网络延迟并验证账号密码，请稍候", fontSize = 11.sp, color = CarTextSecondary)
+                      Text(
+                        stringResource(R.string.webdav_test_checking_title),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CarCyan
+                      )
+                      Text(
+                        stringResource(R.string.webdav_test_checking_desc),
+                        fontSize = 11.sp,
+                        color = CarTextSecondary
+                      )
                     }
                   }
                 }
@@ -656,7 +708,12 @@ fun WebDavConfigScreen(
                   ) {
                     Icon(imageVector = Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("打开云端音乐库", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF04141B))
+                    Text(
+                      stringResource(R.string.webdav_test_open_library_btn),
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 12.sp,
+                      color = Color(0xFF04141B)
+                    )
                   }
                 }
               }
@@ -685,7 +742,11 @@ fun WebDavConfigScreen(
                     }
 
                     if (res.latencyMs > 0) {
-                      Text("耗时: ${res.latencyMs}ms", fontSize = 11.sp, color = CarTextSecondary)
+                      Text(
+                        stringResource(R.string.webdav_test_elapsed_ms, res.latencyMs),
+                        fontSize = 11.sp,
+                        color = CarTextSecondary
+                      )
                     }
                   }
 
@@ -694,7 +755,11 @@ fun WebDavConfigScreen(
                   Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.HelpOutline, contentDescription = null, tint = CarAmber, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("排查建议: 确认已连接网络，并检查端口号(如群晖5006、Alist 5244)", fontSize = 10.sp, color = CarAmber)
+                    Text(
+                      stringResource(R.string.webdav_test_troubleshoot_tip),
+                      fontSize = 10.sp,
+                      color = CarAmber
+                    )
                   }
                 }
               }
@@ -741,7 +806,7 @@ fun WebDavConfigScreen(
                   .weight(1f),
                 contentAlignment = Alignment.Center
               ) {
-                Text("暂未保存任何私有云配置，请在左侧填写并保存", fontSize = 12.sp, color = CarTextMuted)
+                Text(stringResource(R.string.webdav_saved_empty_wide), fontSize = 12.sp, color = CarTextMuted)
               }
             } else {
               LazyColumn(
@@ -764,7 +829,7 @@ fun WebDavConfigScreen(
                       password = config.password
                       isAutoConnect = config.isAutoConnect
                       onResetTestState()
-                      feedbackMessage = "正在编辑: ${config.name}"
+                      feedbackMessage = CarStrings.format(R.string.webdav_editing_toast, "Editing: %1\$s", config.name)
                     },
                     onSetActive = { onSetActiveConfig(config.id) },
                     onTest = { onVerifyConnectivity(config.url, config.username, config.password) },
@@ -804,7 +869,7 @@ fun WebDavConfigScreen(
               SavedConfigsHeader(count = savedConfigs.size)
               if (savedConfigs.isEmpty()) {
                 Text(
-                  text = "暂未保存任何私有云配置，请在上方填写并保存",
+                  text = stringResource(R.string.webdav_saved_empty_narrow),
                   fontSize = 12.sp,
                   color = CarTextMuted,
                   modifier = Modifier.padding(vertical = 12.dp)
@@ -827,7 +892,7 @@ fun WebDavConfigScreen(
                 password = config.password
                 isAutoConnect = config.isAutoConnect
                 onResetTestState()
-                feedbackMessage = "正在编辑: ${config.name}"
+                feedbackMessage = CarStrings.format(R.string.webdav_editing_toast, "Editing: %1\$s", config.name)
               },
               onSetActive = { onSetActiveConfig(config.id) },
               onTest = { onVerifyConnectivity(config.url, config.username, config.password) },
@@ -860,7 +925,7 @@ fun WebDavConfigScreen(
       modifier = Modifier.testTag("confirm_delete_config_dialog"),
       title = {
         Text(
-          text = "确认删除私有云配置？",
+          text = stringResource(R.string.webdav_delete_config_title),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -873,7 +938,7 @@ fun WebDavConfigScreen(
             .heightIn(min = 44.dp)
             .testTag("cancel_delete_config_btn")
         ) {
-          Text("取消", color = CarTextSecondary, fontWeight = FontWeight.Medium)
+          Text(stringResource(R.string.common_cancel), color = CarTextSecondary, fontWeight = FontWeight.Medium)
         }
         Button(
           onClick = {
@@ -881,7 +946,11 @@ fun WebDavConfigScreen(
             val deletingName = target.name
             pendingDeleteConfig = null
             onDeleteConfig(deletingId)
-            feedbackMessage = "已删除「$deletingName」配置"
+            feedbackMessage = CarStrings.format(
+              R.string.webdav_deleted_config_toast,
+              "Deleted \"%1\$s\" configuration",
+              deletingName
+            )
           },
           colors = ButtonDefaults.buttonColors(
             containerColor = CarRed,
@@ -892,19 +961,19 @@ fun WebDavConfigScreen(
             .heightIn(min = 44.dp)
             .testTag("confirm_delete_config_btn")
         ) {
-          Text("确认删除", fontWeight = FontWeight.Bold, color = Color.White)
+          Text(stringResource(R.string.cloud_delete_server_confirm), fontWeight = FontWeight.Bold, color = Color.White)
         }
       }
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-          text = "确定要删除「${target.name}」吗？",
+          text = stringResource(R.string.cloud_delete_server_msg, target.name),
           fontSize = 14.sp,
           fontWeight = FontWeight.Medium,
           color = CarTextPrimary
         )
         Text(
-          text = "服务器地址：${target.url}\n删除后该连接配置将从本地移除，此操作不可恢复。",
+          text = stringResource(R.string.webdav_delete_config_detail, target.url),
           fontSize = 12.sp,
           color = CarTextSecondary,
           lineHeight = 18.sp
@@ -920,7 +989,7 @@ private fun ConfigHeaderActions(
   onNewServer: () -> Unit
 ) {
   CarHeaderActionButton(
-    label = "私有云曲库",
+    label = stringResource(R.string.webdav_action_cloud_library),
     icon = Icons.Default.Folder,
     containerColor = CarCyan.copy(alpha = 0.18f),
     contentColor = CarCyan,
@@ -930,7 +999,7 @@ private fun ConfigHeaderActions(
   )
 
   CarHeaderActionButton(
-    label = "新增配置",
+    label = stringResource(R.string.webdav_action_new_config),
     icon = Icons.Default.Add,
     containerColor = CarSurfaceVariant,
     contentColor = CarCyan,
@@ -950,10 +1019,15 @@ private fun SavedConfigsHeader(count: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Icon(Icons.Default.CloudDone, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.width(6.dp))
-      Text("已保存的服务", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CarTextPrimary)
+      Text(
+        stringResource(R.string.webdav_saved_header_title),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        color = CarTextPrimary
+      )
     }
 
-    Text("$count 个配置", fontSize = 11.sp, color = CarTextSecondary)
+    Text(stringResource(R.string.webdav_saved_header_count, count), fontSize = 11.sp, color = CarTextSecondary)
   }
 }
 
@@ -1010,7 +1084,7 @@ private fun SavedConfigCard(
             .background(CarAmber.copy(alpha = 0.2f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-          Text("编辑中", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = CarAmber)
+          Text(stringResource(R.string.webdav_badge_editing), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = CarAmber)
         }
       }
 
@@ -1022,7 +1096,7 @@ private fun SavedConfigCard(
             .background(CarCyan.copy(alpha = 0.2f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-          Text("当前主库", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = CarCyan)
+          Text(stringResource(R.string.webdav_badge_primary), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = CarCyan)
         }
       }
     }
@@ -1041,8 +1115,13 @@ private fun SavedConfigCard(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
+      val anonymousLabel = stringResource(R.string.webdav_card_anonymous)
       Text(
-        text = "账号: ${config.username.ifBlank { "匿名" }} • 密码: ${config.maskedPassword()}",
+        text = stringResource(
+          R.string.webdav_card_account_line,
+          config.username.ifBlank { anonymousLabel },
+          config.maskedPassword()
+        ),
         fontSize = 10.sp,
         color = CarTextMuted,
         maxLines = 1,
@@ -1067,7 +1146,7 @@ private fun SavedConfigCard(
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
-        text = "编辑",
+        text = stringResource(R.string.common_edit),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = CarAmber,
@@ -1081,7 +1160,7 @@ private fun SavedConfigCard(
 
       if (!isCurrent) {
         Text(
-          text = "设为默认",
+          text = stringResource(R.string.webdav_card_set_default),
           fontSize = 11.sp,
           fontWeight = FontWeight.Bold,
           color = CarCyan,
@@ -1093,7 +1172,7 @@ private fun SavedConfigCard(
       }
 
       Text(
-        text = "测速",
+        text = stringResource(R.string.webdav_card_test),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = CarAmber,
@@ -1105,7 +1184,7 @@ private fun SavedConfigCard(
       Spacer(modifier = Modifier.width(4.dp))
 
       Text(
-        text = "浏览",
+        text = stringResource(R.string.webdav_card_browse),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = CarCyan,
@@ -1124,7 +1203,7 @@ private fun SavedConfigCard(
       ) {
         Icon(
           imageVector = Icons.Default.Delete,
-          contentDescription = "删除配置",
+          contentDescription = stringResource(R.string.webdav_card_delete_cd),
           tint = CarRed.copy(alpha = 0.8f),
           modifier = Modifier.size(16.dp)
         )

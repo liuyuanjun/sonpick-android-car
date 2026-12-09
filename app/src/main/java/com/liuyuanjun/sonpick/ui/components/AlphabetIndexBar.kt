@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.ChinesePinyinIndex
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarCyan
@@ -112,6 +114,7 @@ fun AlphabetIndexBar(
     }
   }
 
+  val indexBarDesc = stringResource(R.string.alphabet_index_cd)
   // Wide 40.dp automotive touch zone housing the compact 24.dp visual capsule
   Box(
     modifier = modifier
@@ -142,7 +145,7 @@ fun AlphabetIndexBar(
           dismissNonce++
         }
       }
-      .semantics { contentDescription = "字母快速定位条" }
+      .semantics { contentDescription = indexBarDesc }
       .testTag("alphabet_index_bar"),
     contentAlignment = Alignment.CenterEnd
   ) {

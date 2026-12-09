@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.engine.CarDrivingTelemetry
 import com.liuyuanjun.sonpick.engine.CarSpeedProvider
 import com.liuyuanjun.sonpick.model.MediaItem
@@ -117,9 +119,10 @@ fun HudDrivingView(
     }
   }
   val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-  val dateFormatter = remember { SimpleDateFormat("M月d日 E", Locale.CHINA) }
+  val datePattern = stringResource(R.string.hud_date_format)
+  val dateFormatter = remember(datePattern) { SimpleDateFormat(datePattern, Locale.getDefault()) }
   val clockTimeText = remember(nowMillis / 1000L) { timeFormatter.format(Date(nowMillis)) }
-  val clockDateText = remember(nowMillis / 60000L) { dateFormatter.format(Date(nowMillis)) }
+  val clockDateText = remember(nowMillis / 60000L, datePattern) { dateFormatter.format(Date(nowMillis)) }
 
   // Continuous unwrapped compass angle so 359° -> 0° rotates smoothly along shortest arc
   var continuousBearingTarget by remember { mutableFloatStateOf(bearing ?: 0f) }
@@ -143,9 +146,9 @@ fun HudDrivingView(
   val gpsStatusText = when {
     telemetry.hasGpsFix && telemetry.accuracyMeters != null ->
       "GPS ±${telemetry.accuracyMeters.roundToInt()}m"
-    telemetry.hasGpsFix -> "GPS 已定位"
-    telemetry.hasLocationPermission -> "GPS 搜星中"
-    else -> "待授予定位"
+    telemetry.hasGpsFix -> stringResource(R.string.hud_gps_locked)
+    telemetry.hasLocationPermission -> stringResource(R.string.hud_gps_searching)
+    else -> stringResource(R.string.hud_gps_no_permission)
   }
   val gpsStatusColor = when {
     telemetry.hasGpsFix -> CarGreen
@@ -219,7 +222,7 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = if (telemetry.hasGpsFix) Icons.Default.GpsFixed else Icons.Default.GpsNotFixed,
-            contentDescription = "GPS 状态",
+            contentDescription = stringResource(R.string.hud_gps_status_cd),
             tint = gpsStatusColor,
             modifier = Modifier.size(13.dp)
           )
@@ -434,7 +437,7 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = Icons.Default.Explore,
-            contentDescription = "GPS 航向",
+            contentDescription = stringResource(R.string.hud_heading_label),
             tint = themePrimary,
             modifier = Modifier.size(18.dp)
           )
@@ -443,9 +446,9 @@ fun HudDrivingView(
             Text(
               text = if (bearing != null) {
                 val deg = bearing.roundToInt() % 360
-                "${CarSpeedProvider.bearingToCardinalZh(bearing)} ${String.format(Locale.US, "%03d°", deg)}"
+                "${stringResource(CarSpeedProvider.bearingToCardinalRes(bearing))} ${String.format(Locale.US, "%03d°", deg)}"
               } else {
-                "待行驶"
+                stringResource(R.string.hud_heading_standby)
               },
               fontSize = 13.5.sp,
               fontWeight = FontWeight.Bold,
@@ -455,7 +458,7 @@ fun HudDrivingView(
               overflow = TextOverflow.Ellipsis
             )
             Text(
-              text = "GPS 航向",
+              text = stringResource(R.string.hud_heading_label),
               fontSize = 10.sp,
               color = CarTextMuted,
               maxLines = 1
@@ -477,7 +480,7 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = Icons.Default.Terrain,
-            contentDescription = "GPS 海拔",
+            contentDescription = stringResource(R.string.hud_altitude_label),
             tint = CarAmber,
             modifier = Modifier.size(18.dp)
           )
@@ -493,7 +496,7 @@ fun HudDrivingView(
               overflow = TextOverflow.Ellipsis
             )
             Text(
-              text = "GPS 海拔",
+              text = stringResource(R.string.hud_altitude_label),
               fontSize = 10.sp,
               color = CarTextMuted,
               maxLines = 1
@@ -508,6 +511,9 @@ fun HudDrivingView(
     // Right Half: Oversized Blind-Operation Audio Controller (50% width)
     val context = LocalContext.current
     val coverModel = resolveCoilCoverModel(mediaItem.coverUrl)
+    val displayTitle = if (mediaItem.id.isBlank()) stringResource(R.string.standby_title) else mediaItem.title
+    val displayArtist = if (mediaItem.id.isBlank()) stringResource(R.string.standby_artist) else mediaItem.artist
+    val displayAudioSpecs = if (mediaItem.id.isBlank()) stringResource(R.string.standby_audio_specs) else mediaItem.audioSpecs
 
     Column(
       modifier = Modifier
@@ -553,7 +559,7 @@ fun HudDrivingView(
             }
             AsyncImage(
               model = req,
-              contentDescription = "${mediaItem.title} 封面",
+              contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
               contentScale = ContentScale.Crop,
               modifier = Modifier.fillMaxSize()
             )
@@ -562,7 +568,7 @@ fun HudDrivingView(
 
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = mediaItem.title,
+            text = displayTitle,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary,
@@ -571,7 +577,7 @@ fun HudDrivingView(
           )
           Spacer(modifier = Modifier.height(3.dp))
           Text(
-            text = "${mediaItem.artist} · ${mediaItem.audioSpecs}",
+            text = "$displayArtist · $displayAudioSpecs",
             fontSize = 12.5.sp,
             color = CarAmber,
             maxLines = 1,
@@ -599,7 +605,7 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = Icons.Default.SkipPrevious,
-            contentDescription = "上一首",
+            contentDescription = stringResource(R.string.controls_prev_cd),
             tint = CarTextPrimary,
             modifier = Modifier.size(36.dp)
           )
@@ -621,7 +627,7 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-            contentDescription = if (isPlaying) "暂停" else "播放",
+            contentDescription = stringResource(if (isPlaying) R.string.controls_pause_cd else R.string.controls_play_cd),
             tint = Color.Black,
             modifier = Modifier.size(46.dp)
           )
@@ -640,7 +646,7 @@ fun HudDrivingView(
         ) {
           Icon(
             imageVector = Icons.Default.SkipNext,
-            contentDescription = "下一首",
+            contentDescription = stringResource(R.string.controls_next_cd),
             tint = CarTextPrimary,
             modifier = Modifier.size(36.dp)
           )
@@ -648,7 +654,7 @@ fun HudDrivingView(
       }
 
       Text(
-        text = if (isPlaying) "HUD 纯净驾驶中 • 大键位盲操切歌" else "HUD 待机模式 • 轻触播放",
+        text = stringResource(if (isPlaying) R.string.hud_footer_playing else R.string.hud_footer_standby),
         fontSize = 11.5.sp,
         color = CarTextMuted,
         textAlign = TextAlign.Center

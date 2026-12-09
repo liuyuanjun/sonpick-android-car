@@ -57,10 +57,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.model.EqualizerPreset
 import com.liuyuanjun.sonpick.model.LyricFontSize
@@ -162,18 +164,18 @@ fun CarSettingsScreen(
   ) {
     // Unified Single-Row Top Header Bar (44dp, no redundant subtitle row)
     CarSubScreenHeader(
-      title = "系统设置",
+      title = stringResource(R.string.settings_title),
       icon = Icons.Default.Tune,
       iconTint = themePrimary,
       showBackArrow = false,
       showCloseButton = true,
       onClose = onClose,
       closeButtonTestTag = "settings_close_btn",
-      closeContentDescription = "关闭设置中心",
+      closeContentDescription = stringResource(R.string.settings_close_cd),
       actions = if (activeTab == SettingsTab.THEME) {
         {
           CarHeaderActionButton(
-            label = "恢复默认",
+            label = stringResource(R.string.theme_reset_default),
             icon = Icons.Default.RestartAlt,
             containerColor = CarSurfaceVariant.copy(alpha = 0.85f),
             contentColor = CarTextSecondary,
@@ -542,7 +544,7 @@ private fun DrivingAndTimerSettingsContent(
         ) {
           Icon(
             imageVector = Icons.Default.PlayCircle,
-            contentDescription = "上车自动续播",
+            contentDescription = stringResource(R.string.settings_auto_resume_title),
             tint = if (isAutoResumeOnStartEnabled) themePrimary else CarTextSecondary,
             modifier = Modifier.size(20.dp)
           )
@@ -551,7 +553,7 @@ private fun DrivingAndTimerSettingsContent(
         Column {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = "上车自动续播",
+              text = stringResource(R.string.settings_auto_resume_title),
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
               color = if (isAutoResumeOnStartEnabled) themePrimary else CarTextPrimary
@@ -564,7 +566,9 @@ private fun DrivingAndTimerSettingsContent(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                text = if (isAutoResumeOnStartEnabled) "已开启" else "仅恢复现场",
+                text = stringResource(
+                  if (isAutoResumeOnStartEnabled) R.string.settings_auto_resume_badge_on else R.string.settings_auto_resume_badge_off
+                ),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isAutoResumeOnStartEnabled) themePrimary else CarTextSecondary
@@ -573,7 +577,7 @@ private fun DrivingAndTimerSettingsContent(
           }
           Spacer(modifier = Modifier.height(3.dp))
           Text(
-            text = "车机通电启动时自动恢复上次曲目、播放进度与队列并开始播放；关闭后仅定位至上次进度待机",
+            text = stringResource(R.string.settings_auto_resume_desc),
             fontSize = 11.sp,
             color = CarTextSecondary,
             lineHeight = 15.sp
@@ -626,7 +630,7 @@ private fun DrivingAndTimerSettingsContent(
         ) {
           Icon(
             imageVector = Icons.Default.BrightnessHigh,
-            contentDescription = "行车屏幕常亮",
+            contentDescription = stringResource(R.string.settings_keep_screen_on_title),
             tint = if (isKeepScreenOnEnabled) CarAmber else CarTextSecondary,
             modifier = Modifier.size(20.dp)
           )
@@ -635,7 +639,7 @@ private fun DrivingAndTimerSettingsContent(
         Column {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = "行车屏幕常亮",
+              text = stringResource(R.string.settings_keep_screen_on_title),
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
               color = if (isKeepScreenOnEnabled) CarAmber else CarTextPrimary
@@ -648,7 +652,9 @@ private fun DrivingAndTimerSettingsContent(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                text = if (isKeepScreenOnEnabled) "防息屏" else "跟随系统",
+                text = stringResource(
+                  if (isKeepScreenOnEnabled) R.string.settings_keep_screen_badge_on else R.string.settings_keep_screen_badge_off
+                ),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isKeepScreenOnEnabled) CarAmber else CarTextSecondary
@@ -657,7 +663,7 @@ private fun DrivingAndTimerSettingsContent(
           }
           Spacer(modifier = Modifier.height(3.dp))
           Text(
-            text = "播放界面保持中控屏幕常亮，避免行车途中黑屏锁屏（HUD 驾驶模式默认保持常亮）",
+            text = stringResource(R.string.settings_keep_screen_on_desc),
             fontSize = 11.sp,
             color = CarTextSecondary,
             lineHeight = 15.sp
@@ -710,7 +716,7 @@ private fun DrivingAndTimerSettingsContent(
         ) {
           Icon(
             imageVector = Icons.Default.Fullscreen,
-            contentDescription = "沉浸播放自动隐藏底栏",
+            contentDescription = stringResource(R.string.settings_auto_hide_bar_title),
             tint = if (isAutoHideControlsBarEnabled) themePrimary else CarTextSecondary,
             modifier = Modifier.size(20.dp)
           )
@@ -719,7 +725,7 @@ private fun DrivingAndTimerSettingsContent(
         Column {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = "沉浸播放自动隐藏底栏",
+              text = stringResource(R.string.settings_auto_hide_bar_title),
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
               color = if (isAutoHideControlsBarEnabled) themePrimary else CarTextPrimary
@@ -732,7 +738,9 @@ private fun DrivingAndTimerSettingsContent(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                text = if (isAutoHideControlsBarEnabled) "12秒隐藏" else "常驻显示",
+                text = stringResource(
+                  if (isAutoHideControlsBarEnabled) R.string.settings_auto_hide_badge_on else R.string.settings_auto_hide_badge_off
+                ),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isAutoHideControlsBarEnabled) themePrimary else CarTextSecondary
@@ -740,12 +748,12 @@ private fun DrivingAndTimerSettingsContent(
             }
           }
           Spacer(modifier = Modifier.height(3.dp))
-            Text(
-              text = "播放界面连续 12 秒无操作时自动向左收进左下角播放球并保留细进度条，点击播放球或上滑底边即可滑出恢复",
-              fontSize = 11.sp,
-              color = CarTextSecondary,
-              lineHeight = 15.sp
-            )
+          Text(
+            text = stringResource(R.string.settings_auto_hide_bar_desc),
+            fontSize = 11.sp,
+            color = CarTextSecondary,
+            lineHeight = 15.sp
+          )
         }
       }
 
@@ -798,7 +806,7 @@ private fun DrivingAndTimerSettingsContent(
           ) {
             Icon(
               imageVector = if (isReverseMuted) Icons.Default.Warning else Icons.Default.DirectionsCar,
-              contentDescription = "倒车R档静音保护",
+              contentDescription = stringResource(R.string.settings_reverse_mute_title),
               tint = if (isReverseMuted) CarRed else CarGreen,
               modifier = Modifier.size(20.dp)
             )
@@ -807,7 +815,7 @@ private fun DrivingAndTimerSettingsContent(
           Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(
-                text = "倒车 R 档防惊吓静音",
+                text = stringResource(R.string.settings_reverse_mute_title),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isReverseMuted) CarRed else CarTextPrimary
@@ -820,7 +828,9 @@ private fun DrivingAndTimerSettingsContent(
                   .padding(horizontal = 6.dp, vertical = 2.dp)
               ) {
                 Text(
-                  text = if (isReverseMuted) "静音保护中" else "待命监听",
+                  text = stringResource(
+                    if (isReverseMuted) R.string.settings_reverse_badge_on else R.string.settings_reverse_badge_off
+                  ),
                   fontSize = 9.5.sp,
                   fontWeight = FontWeight.Bold,
                   color = if (isReverseMuted) CarRed else CarGreen
@@ -829,7 +839,7 @@ private fun DrivingAndTimerSettingsContent(
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-              text = "挂入 R 档时瞬时自动静音，优先保障倒车雷达与后方环境听音安全；此处支持手动模拟切换",
+              text = stringResource(R.string.settings_reverse_mute_desc),
               fontSize = 11.sp,
               color = CarTextSecondary,
               lineHeight = 15.sp
@@ -872,7 +882,7 @@ private fun DrivingAndTimerSettingsContent(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-          text = "睡眠定时自动淡出",
+          text = stringResource(R.string.settings_sleep_section_title),
           fontSize = 14.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -888,7 +898,7 @@ private fun DrivingAndTimerSettingsContent(
       )
     }
 
-    // 3. Lyric Font Size Selector (小 / 中 / 大)
+    // 3. Lyric Font Size Selector
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -904,19 +914,19 @@ private fun DrivingAndTimerSettingsContent(
       ) {
         Icon(
           imageVector = Icons.Default.FormatSize,
-          contentDescription = "歌词字号",
+          contentDescription = stringResource(R.string.settings_lyric_font_title),
           tint = themePrimary,
           modifier = Modifier.size(18.dp)
         )
         Column {
           Text(
-            text = "歌词显示字号",
+            text = stringResource(R.string.settings_lyric_font_title),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
           )
           Text(
-            text = "调整驾驶席远距阅读歌词时的主副字号大小，也可在歌词界面顶部一键切换",
+            text = stringResource(R.string.settings_lyric_font_desc),
             fontSize = 11.sp,
             color = CarTextSecondary
           )
@@ -945,7 +955,7 @@ private fun DrivingAndTimerSettingsContent(
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = "${size.label}字号",
+              text = stringResource(R.string.settings_lyric_font_option, stringResource(size.labelRes)),
               fontSize = 13.sp,
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
               color = if (isSelected) themePrimary else CarTextSecondary
@@ -967,13 +977,13 @@ private fun DrivingAndTimerSettingsContent(
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
-          text = "本地配置备份与恢复（JSON）",
+          text = stringResource(R.string.settings_backup_section_title),
           fontSize = 14.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
         )
         Text(
-          text = "一键导出或恢复私有云 WebDAV 地址、我喜欢收藏、自定义歌单、均衡器与座舱偏好设置（换车机/重装免重新配置）",
+          text = stringResource(R.string.settings_backup_desc),
           fontSize = 11.sp,
           color = CarTextSecondary,
           lineHeight = 15.sp
@@ -996,11 +1006,17 @@ private fun DrivingAndTimerSettingsContent(
         ) {
           Icon(
             imageVector = Icons.Default.Upload,
-            contentDescription = "导出配置 JSON",
+            contentDescription = stringResource(R.string.settings_backup_export_btn),
             modifier = Modifier.size(16.dp)
           )
           Spacer(modifier = Modifier.width(6.dp))
-          Text("导出配置 JSON", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+          Text(
+            stringResource(R.string.settings_backup_export_btn),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
         }
 
         OutlinedButton(
@@ -1015,11 +1031,17 @@ private fun DrivingAndTimerSettingsContent(
         ) {
           Icon(
             imageVector = Icons.Default.Download,
-            contentDescription = "导入恢复备份",
+            contentDescription = stringResource(R.string.settings_backup_import_btn),
             modifier = Modifier.size(16.dp)
           )
           Spacer(modifier = Modifier.width(6.dp))
-          Text("导入恢复备份", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+          Text(
+            stringResource(R.string.settings_backup_import_btn),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
         }
       }
     }
@@ -1069,15 +1091,16 @@ private fun SettingsVerticalTabItem(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.weight(1f)
     ) {
+      val tabLabel = stringResource(tab.labelRes)
       Icon(
         imageVector = icon,
-        contentDescription = tab.label,
+        contentDescription = tabLabel,
         tint = contentColor,
         modifier = Modifier.size(18.dp)
       )
       Spacer(modifier = Modifier.width(8.dp))
       Text(
-        text = tab.label,
+        text = tabLabel,
         fontSize = 12.5.sp,
         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
         color = if (isSelected) CarTextPrimary else CarTextSecondary,
@@ -1098,7 +1121,8 @@ private fun SettingsVerticalTabItem(
           fontSize = 9.sp,
           fontWeight = FontWeight.Bold,
           color = badgeColor,
-          maxLines = 1
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
     }
@@ -1113,6 +1137,7 @@ private fun SettingsCompactTabChip(
   activeColor: Color,
   onClick: () -> Unit
 ) {
+  val tabLabel = stringResource(tab.labelRes)
   Row(
     modifier = Modifier
       .defaultMinSize(minHeight = 48.dp)
@@ -1130,13 +1155,13 @@ private fun SettingsCompactTabChip(
   ) {
     Icon(
       imageVector = icon,
-      contentDescription = tab.label,
+      contentDescription = tabLabel,
       tint = if (isSelected) activeColor else CarTextSecondary,
       modifier = Modifier.size(16.dp)
     )
     Spacer(modifier = Modifier.width(6.dp))
     Text(
-      text = tab.label,
+      text = tabLabel,
       fontSize = 12.sp,
       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
       color = if (isSelected) CarTextPrimary else CarTextSecondary,
@@ -1159,6 +1184,7 @@ private fun tabTestTag(tab: SettingsTab): String = when (tab) {
   SettingsTab.DRIVING_TIMER -> "settings_tab_driving_timer"
 }
 
+@Composable
 private fun tabBadgeText(
   tab: SettingsTab,
   activeEqualizer: EqualizerPreset,
@@ -1170,16 +1196,16 @@ private fun tabBadgeText(
   sleepTimerRemainingMin: Int,
   isReverseMuted: Boolean
 ): String? = when (tab) {
-  SettingsTab.EQUALIZER -> activeEqualizer.name.take(2)
+  SettingsTab.EQUALIZER -> activeEqualizer.shortNameRes?.let { stringResource(it) } ?: activeEqualizer.resolvedShortName()
   SettingsTab.THEME -> when {
-    currentTheme.isStealthNightMode -> "极暗"
-    isAutoNightModeEnabled -> "自动夜"
-    isAutoCoverThemeEnabled -> "随动"
+    currentTheme.isStealthNightMode -> stringResource(R.string.settings_badge_dark)
+    isAutoNightModeEnabled -> stringResource(R.string.settings_badge_auto_night)
+    isAutoCoverThemeEnabled -> stringResource(R.string.settings_badge_cover)
     else -> null
   }
-  SettingsTab.PERFORMANCE -> if (isLitePerformanceMode) "极速" else null
+  SettingsTab.PERFORMANCE -> if (isLitePerformanceMode) stringResource(R.string.settings_badge_lite) else null
   SettingsTab.DRIVING_TIMER -> when {
-    isReverseMuted -> "R档"
+    isReverseMuted -> stringResource(R.string.settings_badge_reverse)
     isSleepTimerActive -> "${sleepTimerRemainingMin}m"
     else -> null
   }

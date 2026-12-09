@@ -376,7 +376,9 @@ internal class TrackMetadataResolver(
         album.equals("未知专辑", ignoreCase = true) ||
         album.equals("单曲", ignoreCase = true) ||
         album.equals("私有云专辑", ignoreCase = true) ||
-        album.equals("Unknown Album", ignoreCase = true)
+        album.equals("Unknown Album", ignoreCase = true) ||
+        album.equals("Single", ignoreCase = true) ||
+        album.equals("Private Cloud Album", ignoreCase = true)
       ) {
         return null
       }

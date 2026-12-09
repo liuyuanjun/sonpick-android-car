@@ -29,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
 import com.liuyuanjun.sonpick.ui.theme.CarCyan
 import com.liuyuanjun.sonpick.ui.theme.CarRed
@@ -78,14 +80,18 @@ fun SleepTimerDialog(
             modifier = Modifier.padding(end = 8.dp)
           )
           Text(
-            text = "睡眠定时",
+            text = stringResource(R.string.sleep_dialog_title),
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
           )
         }
         IconButton(onClick = onDismiss) {
-          Icon(Icons.Default.Close, contentDescription = "关闭", tint = CarTextSecondary)
+          Icon(
+            Icons.Default.Close,
+            contentDescription = stringResource(R.string.common_close),
+            tint = CarTextSecondary
+          )
         }
       }
     },
@@ -129,7 +135,7 @@ fun SleepTimerSettingsContent(
           Icon(Icons.Default.Timer, contentDescription = null, tint = CarAmber)
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "将在 $remainingMinutes 分钟后自动暂停",
+            text = stringResource(R.string.sleep_remaining_minutes, remainingMinutes),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = CarAmber
@@ -153,12 +159,17 @@ fun SleepTimerSettingsContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Default.TimerOff, contentDescription = null, tint = CarRed)
           Spacer(modifier = Modifier.width(8.dp))
-          Text("取消定时", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CarRed)
+          Text(
+            stringResource(R.string.sleep_cancel_timer),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarRed
+          )
         }
       }
     } else {
       Text(
-        text = "选择定时时长，到期后播放将自动淡出暂停",
+        text = stringResource(R.string.sleep_dialog_subtitle),
         fontSize = 12.sp,
         color = CarTextMuted
       )
@@ -168,7 +179,7 @@ fun SleepTimerSettingsContent(
 
     // 时长选择按钮
     Text(
-      text = "快捷定时时长",
+      text = stringResource(R.string.sleep_quick_durations),
       fontSize = 12.sp,
       fontWeight = FontWeight.Bold,
       color = CarTextSecondary
@@ -180,10 +191,14 @@ fun SleepTimerSettingsContent(
       verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
       listOf(10, 15, 20, 30, 45, 60, 90, 120).forEach { minutes ->
-        val label = if (minutes >= 60) {
-          "${minutes / 60}小时${if (minutes % 60 > 0) "${minutes % 60}分" else ""}"
-        } else {
-          "${minutes}分钟"
+        val label = when {
+          minutes >= 60 && minutes % 60 > 0 -> stringResource(
+            R.string.sleep_hours_minutes_full,
+            minutes / 60,
+            minutes % 60
+          )
+          minutes >= 60 -> stringResource(R.string.sleep_hours_full, minutes / 60)
+          else -> stringResource(R.string.sleep_minutes_full, minutes)
         }
         val isSelected = isTimerActive && remainingMinutes == minutes
         Box(

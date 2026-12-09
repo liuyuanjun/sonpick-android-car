@@ -1,5 +1,6 @@
 package com.liuyuanjun.sonpick
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -7,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import com.liuyuanjun.sonpick.ui.CarPlayerMainScreen
 import com.liuyuanjun.sonpick.ui.theme.MyApplicationTheme
 import com.liuyuanjun.sonpick.viewmodel.CarPlayerViewModel
@@ -64,6 +66,7 @@ class NavigationAndSettingsRedesignTest {
 
   @Test
   fun embeddedSettingsCenterHidesBottomControlsAndNavOrbReturnsToNowPlaying() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
     val viewModel = CarPlayerViewModel()
     composeTestRule.setContent {
       MyApplicationTheme {
@@ -79,21 +82,21 @@ class NavigationAndSettingsRedesignTest {
       composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
       assertEquals(0, composeTestRule.onAllNodesWithTag("car_controls_bar").fetchSemanticsNodes().size)
       assertEquals(SettingsTab.EQUALIZER, viewModel.activeSettingsTab.value)
-      composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
+      composeTestRule.onNodeWithText(context.getString(R.string.eq_presets_label)).assertIsDisplayed()
       composeTestRule.onNodeWithTag("eq_replay_gain_toggle").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("eq_audio_fade_toggle").performScrollTo().assertIsDisplayed()
 
       // Switch to Theme tab
       composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
       assertEquals(SettingsTab.THEME, viewModel.activeSettingsTab.value)
-      composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
+      composeTestRule.onNodeWithText(context.getString(R.string.theme_stealth_night_title)).assertIsDisplayed()
       composeTestRule.onNodeWithTag("settings_auto_night_toggle").assertIsDisplayed()
       composeTestRule.onNodeWithTag("settings_reset_theme_btn").assertIsDisplayed()
 
       // Switch to Performance & Cache tab
       composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
       assertEquals(SettingsTab.PERFORMANCE, viewModel.activeSettingsTab.value)
-      composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
+      composeTestRule.onNodeWithText(context.getString(R.string.health_gapless_title)).assertIsDisplayed()
       composeTestRule.onNodeWithTag("lite_performance_mode_card").assertIsDisplayed()
 
       // Switch to Driving & Timer tab -> verify Auto-Resume, Keep Screen On, Auto-Hide Bar, Sleep Timer & Reverse Gear Mute
@@ -206,8 +209,9 @@ class NavigationAndSettingsRedesignTest {
     }
 
     // Source badge now sits inline next to artist • album; audio format/bitrate moved to CarControlsBar
+    val context = ApplicationProvider.getApplicationContext<Context>()
     composeTestRule.onNodeWithTag("vinyl_source_badge").assertIsDisplayed()
-    composeTestRule.onNodeWithText("私有云").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.source_webdav)).assertIsDisplayed()
     assertEquals(0, composeTestRule.onAllNodesWithTag("vinyl_format_badge").fetchSemanticsNodes().size)
     // Redundant Vinyl/Poster text badge must be completely absent
     assertEquals(0, composeTestRule.onAllNodesWithTag("disc_mode_badge").fetchSemanticsNodes().size)

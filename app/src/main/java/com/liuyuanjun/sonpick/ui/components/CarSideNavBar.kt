@@ -59,14 +59,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.STANDBY_EMPTY_MEDIA
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
@@ -230,13 +233,15 @@ fun CarSideNavBar(
             .testTag("nav_brand_home"),
           contentAlignment = Alignment.Center
         ) {
+          val appName = stringResource(R.string.app_name)
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 2.dp)
           ) {
             Icon(
               imageVector = Icons.Default.GraphicEq,
-              contentDescription = "拾音 返回正在播放",
+              contentDescription = stringResource(R.string.nav_brand_return_cd, appName),
               tint = themePrimary,
               modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
             )
@@ -244,12 +249,15 @@ fun CarSideNavBar(
               Spacer(modifier = Modifier.height(1.dp))
             }
             Text(
-              text = "拾音",
-              fontSize = if (isCompact) 10.sp else 11.sp,
+              text = appName,
+              fontSize = if (isCompact) 9.5.sp else 10.5.sp,
               lineHeight = if (isCompact) 11.sp else 12.sp,
               fontWeight = FontWeight.ExtraBold,
               color = CarTextPrimary,
-              letterSpacing = 0.8.sp,
+              letterSpacing = 0.2.sp,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
               style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
           }
@@ -281,7 +289,7 @@ fun CarSideNavBar(
         // 1. Music Library (Albums, Artists, Favorites)
         NavRailItem(
           icon = Icons.Default.LibraryMusic,
-          label = "音乐库",
+          label = stringResource(R.string.nav_library),
           isActive = isMusicLibraryOpen,
           activeColor = themePrimary,
           itemHeight = navItemHeight,
@@ -294,7 +302,7 @@ fun CarSideNavBar(
         // 2. Private Cloud (WebDAV)
         NavRailItem(
           icon = Icons.Default.Cloud,
-          label = "私有云",
+          label = stringResource(R.string.nav_cloud),
           isActive = isWebDavOpen,
           activeColor = themePrimary,
           itemHeight = navItemHeight,
@@ -307,7 +315,7 @@ fun CarSideNavBar(
         // 3. HUD Driving Mode (toggle on/off)
         NavRailItem(
           icon = Icons.Default.Speed,
-          label = "HUD驾驶",
+          label = stringResource(R.string.nav_hud),
           isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
           activeColor = themePrimary,
           itemHeight = navItemHeight,
@@ -332,7 +340,7 @@ fun CarSideNavBar(
 
         NavRailItem(
           icon = Icons.Default.Tune,
-          label = "设置",
+          label = stringResource(R.string.nav_settings),
           isActive = isSettingsOpen,
           activeColor = themePrimary,
           itemHeight = navItemHeight,
@@ -429,10 +437,10 @@ private fun NavRailNowPlayingOrb(
   )
 
   val orbDescription = when {
-    isBarTucked -> "展开底部播放控制栏"
-    isNowPlayingActive -> "收起或展开播放控制栏"
-    currentMedia.id.isNotBlank() -> "正在播放 ${currentMedia.title}，点击返回播放界面"
-    else -> "返回播放界面"
+    isBarTucked -> stringResource(R.string.nav_orb_expand_controls)
+    isNowPlayingActive -> stringResource(R.string.nav_orb_collapse_controls)
+    currentMedia.id.isNotBlank() -> stringResource(R.string.nav_orb_return_playing, currentMedia.title)
+    else -> stringResource(R.string.nav_orb_return_default)
   }
 
   val interactionSource = remember { MutableInteractionSource() }
@@ -681,6 +689,7 @@ private fun NavRailItem(
         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
         color = labelTint,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
       )
     }

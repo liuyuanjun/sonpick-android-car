@@ -2,7 +2,9 @@ package com.liuyuanjun.sonpick.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.WebDavConfig
+import com.liuyuanjun.sonpick.util.CarStrings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -271,14 +273,14 @@ class WebDavConfigRepository(context: Context) {
     val rawPassword = obj.optString("password", "")
     return WebDavConfig(
       id = obj.optString("id", "server_${System.currentTimeMillis()}"),
-      name = obj.optString("name", "WebDAV 音乐服务器"),
+      name = obj.optString("name", CarStrings.get(R.string.webdav_default_server_name, "WebDAV Music Server", appContext)),
       url = obj.optString("url", "https://"),
       username = obj.optString("username", ""),
       password = cipher.decrypt(rawPassword),
       isAutoConnect = obj.optBoolean("isAutoConnect", true),
       prefetchBufferSeconds = obj.optInt("prefetchBufferSeconds", 15),
       lastTestedLatencyMs = obj.optInt("lastTestedLatencyMs", -1),
-      lastTestedStatus = obj.optString("lastTestedStatus", "未测试"),
+      lastTestedStatus = obj.optString("lastTestedStatus", CarStrings.get(R.string.webdav_not_tested, "Not Tested", appContext)),
       lastTestedSuccess = obj.optBoolean("lastTestedSuccess", false),
       lastConnectedTime = obj.optLong("lastConnectedTime", 0L),
       isDefault = obj.optBoolean("isDefault", false)

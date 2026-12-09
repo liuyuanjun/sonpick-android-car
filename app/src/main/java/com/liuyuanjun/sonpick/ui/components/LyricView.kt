@@ -36,10 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.lyric.LrcParser
 import com.liuyuanjun.sonpick.model.LyricFontSize
 import com.liuyuanjun.sonpick.model.LyricLine
@@ -166,7 +168,7 @@ fun LyricView(
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               val offsetSecText = if (lyricOffsetMs == 0L) {
-                "歌词同步"
+                stringResource(R.string.lyric_sync_title)
               } else {
                 val sign = if (lyricOffsetMs > 0) "+" else ""
                 "${sign}${String.format(Locale.US, "%.1f", lyricOffsetMs / 1000f)}s"
@@ -218,7 +220,7 @@ fun LyricView(
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
-                text = "字号:${lyricFontSize.label}",
+                text = stringResource(R.string.lyric_font_size_chip, stringResource(lyricFontSize.labelRes)),
                 fontSize = 11.sp,
                 color = themePrimary,
                 fontWeight = FontWeight.Medium
@@ -239,7 +241,7 @@ fun LyricView(
         contentAlignment = Alignment.Center
       ) {
         Text(
-          text = "纯音乐 / 无内嵌歌词",
+          text = stringResource(R.string.lyric_no_lyrics_title),
           fontSize = 15.sp,
           color = CarTextMuted
         )

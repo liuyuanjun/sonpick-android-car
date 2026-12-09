@@ -1,8 +1,10 @@
 package com.liuyuanjun.sonpick.webdav
 
 import android.os.Build
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
+import com.liuyuanjun.sonpick.util.CarStrings
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
@@ -40,7 +42,7 @@ data class WebDavResource(
   }
 
   fun formatBadge(): String {
-    if (isDirectory) return "目录"
+    if (isDirectory) return CarStrings.get(R.string.webdav_folder_badge, "DIR")
     return name.substringAfterLast('.', "").uppercase().ifEmpty {
       if (isVideo) "VIDEO" else "AUDIO"
     }
@@ -186,7 +188,9 @@ object WebDavEngine {
     val ext = resource.name.substringAfterLast('.', "").uppercase()
     val baseTitle = resource.name.substringBeforeLast('.')
     val split = baseTitle.split(" - ", " – ")
-    val artist = if (split.size > 1) split[0].trim() else serverName.ifBlank { "私有云" }
+    val artist = if (split.size > 1) split[0].trim() else serverName.ifBlank {
+      CarStrings.get(R.string.private_cloud_default_name, "Private Cloud")
+    }
     val title = if (split.size > 1) split.drop(1).joinToString(" - ").trim() else baseTitle
 
     // Find sibling cover art (<SongName>.jpg, cover.jpg, folder.jpg)
@@ -216,16 +220,16 @@ object WebDavEngine {
     val lrcUrl = siblingLrc?.let { WebDavDirectoryService.buildFullUrl(serverUrl, it.path) }
 
     val audioSpecs = when {
-      resource.isVideo -> "WebDAV 高清视频流"
-      ext in setOf("FLAC", "DSD", "DFF", "WAV", "APE", "ALAC") -> "云端无损母带"
-      else -> "云端高保真"
+      resource.isVideo -> CarStrings.get(R.string.spec_webdav_hd_video, "WebDAV HD Video")
+      ext in setOf("FLAC", "DSD", "DFF", "WAV", "APE", "ALAC") -> CarStrings.get(R.string.spec_cloud_lossless, "Cloud Lossless Master")
+      else -> CarStrings.get(R.string.spec_cloud_hifi, "Cloud Hi-Fi")
     }
 
     return MediaItem(
       id = buildTrackId(fullUrl),
       title = title,
       artist = artist,
-      album = serverName.ifBlank { "私有云" },
+      album = serverName.ifBlank { CarStrings.get(R.string.private_cloud_default_name, "Private Cloud") },
       durationSec = 0, // populated accurately by hardware MediaPlayer upon prepare
       source = MediaSource.WEBDAV,
       format = ext.ifEmpty { if (resource.isVideo) "MP4" else "FLAC" },

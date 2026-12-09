@@ -49,11 +49,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.PlaybackMode
 import com.liuyuanjun.sonpick.model.STANDBY_EMPTY_MEDIA
@@ -130,7 +132,7 @@ fun CarControlsBar(
         contentAlignment = Alignment.Center
       ) {
         Text(
-          text = "⚠️ 倒车雷达工作中 • 播放器已自动静音保护行车安全",
+          text = stringResource(R.string.controls_reverse_muted_banner),
           fontSize = 11.sp,
           color = CarRed,
           fontWeight = FontWeight.Bold
@@ -390,7 +392,7 @@ private fun AudioQualitySpecPill(
     ) {
       Icon(
         imageVector = Icons.Default.GraphicEq,
-        contentDescription = "音频规格与声学调音",
+        contentDescription = stringResource(R.string.controls_audio_specs_cd),
         tint = accentColor,
         modifier = Modifier.size(16.dp)
       )
@@ -438,7 +440,7 @@ private fun TransportButtonsRow(
       ) {
         Icon(
           imageVector = Icons.Default.SkipPrevious,
-          contentDescription = "上一首",
+          contentDescription = stringResource(R.string.controls_prev_cd),
           tint = CarTextPrimary,
           modifier = Modifier.size(25.dp)
         )
@@ -466,7 +468,7 @@ private fun TransportButtonsRow(
     ) {
       Icon(
         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-        contentDescription = if (isPlaying) "暂停" else "播放",
+        contentDescription = stringResource(if (isPlaying) R.string.controls_pause_cd else R.string.controls_play_cd),
         tint = MaterialTheme.colorScheme.onPrimary,
         modifier = Modifier.size(28.dp)
       )
@@ -489,7 +491,7 @@ private fun TransportButtonsRow(
       ) {
         Icon(
           imageVector = Icons.Default.SkipNext,
-          contentDescription = "下一首",
+          contentDescription = stringResource(R.string.controls_next_cd),
           tint = CarTextPrimary,
           modifier = Modifier.size(25.dp)
         )
@@ -527,14 +529,14 @@ private fun PlaybackModePill(
           PlaybackMode.REPEAT_ONE -> Icons.Default.RepeatOne
           PlaybackMode.SHUFFLE -> Icons.Default.Shuffle
         },
-        contentDescription = playbackMode.label,
+        contentDescription = stringResource(playbackMode.labelRes),
         tint = themePrimary,
         modifier = Modifier.size(17.dp)
       )
       if (!iconOnly) {
         Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
         Text(
-          text = if (compact) playbackMode.label.take(2) else playbackMode.label,
+          text = stringResource(if (compact) playbackMode.shortLabelRes else playbackMode.labelRes),
           fontSize = 11.5.sp,
           color = CarTextPrimary,
           fontWeight = FontWeight.Medium,
@@ -572,7 +574,7 @@ private fun VolumeSliderPill(
       ) {
         Icon(
           imageVector = if (isMuted || volume == 0f) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
-          contentDescription = "静音切换",
+          contentDescription = stringResource(R.string.controls_mute_toggle_cd),
           tint = if (isMuted) CarRed else themePrimary,
           modifier = Modifier.size(18.dp)
         )
@@ -617,13 +619,13 @@ private fun PlaylistDrawerTriggerPill(
     ) {
       Icon(
         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-        contentDescription = "播放列表",
+        contentDescription = stringResource(R.string.controls_playlist_cd),
         tint = CarAmber,
         modifier = Modifier.size(16.dp)
       )
       Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
       Text(
-        text = if (compact) "列表" else "播放列表",
+        text = stringResource(if (compact) R.string.controls_playlist_short else R.string.controls_playlist_cd),
         fontSize = 11.5.sp,
         color = CarTextPrimary,
         fontWeight = FontWeight.Medium,

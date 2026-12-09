@@ -51,11 +51,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.model.PlaybackQueueContext
@@ -127,14 +129,17 @@ fun PlaylistDrawer(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = if (selectedSource == MediaSource.WEBDAV) "私有云音乐库" else "当前媒体库",
+          text = stringResource(
+            if (selectedSource == MediaSource.WEBDAV) R.string.drawer_cloud_library_title
+            else R.string.drawer_current_library_title
+          ),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "(${filteredItems.size}首)",
+          text = stringResource(R.string.drawer_queue_count, filteredItems.size),
           fontSize = 13.sp,
           color = CarTextSecondary
         )
@@ -143,7 +148,12 @@ fun PlaylistDrawer(
       Row(verticalAlignment = Alignment.CenterVertically) {
         val isCloudTab = selectedSource == MediaSource.WEBDAV
         val activeScanning = if (isCloudTab) isCloudScanning else isScanning
-        val actionText = if (isCloudTab) (if (isCloudScanning) "云端同步中" else "同步私有云") else (if (isScanning) "扫描中..." else "扫描本地/U盘")
+        val actionText = when {
+          isCloudTab && isCloudScanning -> stringResource(R.string.drawer_syncing_cloud)
+          isCloudTab -> stringResource(R.string.drawer_sync_cloud)
+          isScanning -> stringResource(R.string.library_scanning_btn)
+          else -> stringResource(R.string.drawer_scan_local_usb)
+        }
 
         // Quick Scan / Sync button
         Box(
@@ -188,7 +198,7 @@ fun PlaylistDrawer(
         ) {
           Icon(
             imageVector = Icons.Default.Close,
-            contentDescription = "关闭播放列表",
+            contentDescription = stringResource(R.string.drawer_close_cd),
             tint = CarTextSecondary
           )
         }
@@ -239,7 +249,11 @@ fun PlaylistDrawer(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "专属队列：${activeQueueContext.label} (${activeQueueContext.tracks.size}首)",
+            text = stringResource(
+              R.string.drawer_scoped_queue_banner,
+              activeQueueContext.label,
+              activeQueueContext.tracks.size
+            ),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = CarCyan,
@@ -249,7 +263,7 @@ fun PlaylistDrawer(
         }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "切回全部",
+          text = stringResource(R.string.drawer_clear_filter),
           fontSize = 11.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary,
@@ -272,12 +286,12 @@ fun PlaylistDrawer(
       leadingIcon = {
         Icon(
           imageVector = Icons.Default.Search,
-          contentDescription = "Search",
+          contentDescription = stringResource(R.string.common_search),
           tint = CarCyan,
           modifier = Modifier.size(18.dp)
         )
       },
-      placeholder = { Text("搜索歌曲、歌手或专辑...", fontSize = 12.sp, color = CarTextMuted) },
+      placeholder = { Text(stringResource(R.string.library_search_placeholder), fontSize = 12.sp, color = CarTextMuted) },
       singleLine = true,
       colors = TextFieldDefaults.colors(
         focusedContainerColor = CarSurfaceVariant,
@@ -306,28 +320,32 @@ fun PlaylistDrawer(
       val uDiskCount = sourceCounts[MediaSource.U_DISK]
       val webDavCount = sourceCounts[MediaSource.WEBDAV]
       val localCount = sourceCounts[MediaSource.LOCAL]
+      val allLabel = stringResource(R.string.source_all)
+      val uDiskLabel = stringResource(R.string.source_usb_full)
+      val webDavLabel = stringResource(R.string.source_webdav)
+      val localLabel = stringResource(R.string.source_local)
       FilterTab(
-        label = if (allCount != null) "全部 $allCount" else "全部",
+        label = if (allCount != null) "$allLabel $allCount" else allLabel,
         isSelected = selectedSource == null,
         onClick = { onSelectSource(null) },
         testTag = "filter_all"
       )
       FilterTab(
-        label = if (uDiskCount != null) "车载U盘 $uDiskCount" else "车载U盘",
+        label = if (uDiskCount != null) "$uDiskLabel $uDiskCount" else uDiskLabel,
         icon = Icons.Default.Usb,
         isSelected = selectedSource == MediaSource.U_DISK,
         onClick = { onSelectSource(MediaSource.U_DISK) },
         testTag = "filter_udisk"
       )
       FilterTab(
-        label = if (webDavCount != null) "私有云 $webDavCount" else "私有云",
+        label = if (webDavCount != null) "$webDavLabel $webDavCount" else webDavLabel,
         icon = Icons.Default.Cloud,
         isSelected = selectedSource == MediaSource.WEBDAV,
         onClick = { onSelectSource(MediaSource.WEBDAV) },
         testTag = "filter_webdav"
       )
       FilterTab(
-        label = if (localCount != null) "本地 $localCount" else "本地",
+        label = if (localCount != null) "$localLabel $localCount" else localLabel,
         icon = Icons.Default.Folder,
         isSelected = selectedSource == MediaSource.LOCAL,
         onClick = { onSelectSource(MediaSource.LOCAL) },
@@ -365,25 +383,29 @@ fun PlaylistDrawer(
             modifier = Modifier.size(38.dp)
           )
           Text(
-            text = when {
-              searchQuery.isNotBlank() -> "未找到匹配的曲目"
-              selectedSource == MediaSource.WEBDAV -> "暂无私有云曲目"
-              selectedSource == MediaSource.U_DISK -> "暂未检测到车载U盘曲目"
-              selectedSource == MediaSource.LOCAL -> "暂未发现本地曲目"
-              else -> "媒体库暂无曲目"
-            },
+            text = stringResource(
+              when {
+                searchQuery.isNotBlank() -> R.string.drawer_empty_search
+                selectedSource == MediaSource.WEBDAV -> R.string.drawer_empty_cloud
+                selectedSource == MediaSource.U_DISK -> R.string.drawer_empty_usb
+                selectedSource == MediaSource.LOCAL -> R.string.drawer_empty_local
+                else -> R.string.drawer_empty_all
+              }
+            ),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
           )
           Text(
-            text = when {
-              searchQuery.isNotBlank() -> "请尝试更换歌曲名、歌手或专辑关键词"
-              selectedSource == MediaSource.WEBDAV -> "请在“私有云”接入真实 WebDAV 服务并同步曲库"
-              selectedSource == MediaSource.U_DISK -> "请接入外置U盘或TF卡，并点击右上角【扫描本地/U盘】"
-              selectedSource == MediaSource.LOCAL -> "请授予读取权限并将音乐放入 Music / Download 目录后点击【扫描本地/U盘】"
-              else -> "请点击上方扫描本地/U盘，或在“私有云”接入 WebDAV 服务"
-            },
+            text = stringResource(
+              when {
+                searchQuery.isNotBlank() -> R.string.drawer_empty_hint_search
+                selectedSource == MediaSource.WEBDAV -> R.string.drawer_empty_hint_cloud
+                selectedSource == MediaSource.U_DISK -> R.string.drawer_empty_hint_usb
+                selectedSource == MediaSource.LOCAL -> R.string.drawer_empty_hint_local
+                else -> R.string.drawer_empty_hint
+              }
+            ),
             fontSize = 11.sp,
             color = CarTextSecondary
           )
@@ -432,7 +454,7 @@ fun PlaylistDrawer(
               if (coverModel != null) {
                 AsyncImage(
                   model = coverModel,
-                  contentDescription = "${item.title} 封面",
+                  contentDescription = stringResource(R.string.disc_cover_cd, item.title),
                   contentScale = ContentScale.Crop,
                   modifier = Modifier
                     .size(36.dp)
@@ -477,7 +499,7 @@ fun PlaylistDrawer(
             ) {
               Icon(
                 imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = if (isFav) "取消收藏" else "收藏",
+                contentDescription = stringResource(if (isFav) R.string.common_unfavorite else R.string.common_favorite),
                 tint = if (isFav) Color(0xFFFF4D6D) else CarTextMuted,
                 modifier = Modifier.size(18.dp)
               )
@@ -493,13 +515,13 @@ fun PlaylistDrawer(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Icon(
                     imageVector = Icons.Default.OfflineBolt,
-                    contentDescription = "接力就绪",
+                    contentDescription = stringResource(R.string.drawer_handoff_ready),
                     tint = CarGreen,
                     modifier = Modifier.size(10.dp)
                   )
                   Spacer(modifier = Modifier.width(2.dp))
                   Text(
-                    text = "接力就绪",
+                    text = stringResource(R.string.drawer_handoff_ready),
                     fontSize = 9.sp,
                     color = CarGreen,
                     fontWeight = FontWeight.Bold
@@ -516,7 +538,7 @@ fun PlaylistDrawer(
                 .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
               Text(
-                text = item.source.label,
+                text = stringResource(item.source.labelRes),
                 fontSize = 10.sp,
                 color = when (item.source) {
                   MediaSource.WEBDAV -> CarCyan

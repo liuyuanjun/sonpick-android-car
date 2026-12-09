@@ -44,9 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine
 import com.liuyuanjun.sonpick.engine.PreloadStatus
 import com.liuyuanjun.sonpick.model.CarSystemHealth
@@ -98,7 +100,7 @@ fun CarHealthDialog(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "车机系统调优与行车接力看板",
+          text = stringResource(R.string.health_dialog_title),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -117,7 +119,7 @@ fun CarHealthDialog(
           .heightIn(min = 48.dp)
           .testTag("dismiss_health_btn")
       ) {
-        Text("我知道了", fontWeight = FontWeight.Bold, color = onPrimaryColor)
+        Text(stringResource(R.string.health_got_it), fontWeight = FontWeight.Bold, color = onPrimaryColor)
       }
     }
   ) {
@@ -202,13 +204,13 @@ fun CarPerformanceSettingsContent(
           Spacer(modifier = Modifier.width(6.dp))
           Column {
             Text(
-              text = "行车零感接力",
+              text = stringResource(R.string.health_gapless_title),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
             )
             Text(
-              text = "提前缓存下一曲至本地，消除隧道与弱网切歌停顿",
+              text = stringResource(R.string.health_gapless_desc),
               fontSize = 10.sp,
               color = CarTextSecondary
             )
@@ -247,13 +249,13 @@ fun CarPerformanceSettingsContent(
           Spacer(modifier = Modifier.width(6.dp))
           Column {
             Text(
-              text = "WebDAV 边播边存离线策略",
+              text = stringResource(R.string.health_auto_cache_title),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
             )
             Text(
-              text = "播放云端音乐时自动下载整首至本地，断网/地库正常重播",
+              text = stringResource(R.string.health_auto_cache_desc),
               fontSize = 10.sp,
               color = CarTextSecondary
             )
@@ -280,10 +282,24 @@ fun CarPerformanceSettingsContent(
         verticalAlignment = Alignment.CenterVertically
       ) {
         val statusText = when (preloadStatus) {
-          is PreloadStatus.Idle -> if (isGaplessEnabled) "待命中 (播放或近结尾时自动缓存)" else "已停用预载"
-          is PreloadStatus.Preloading -> "缓存中: ${preloadStatus.trackTitle} (${preloadStatus.progressPercent}%)"
-          is PreloadStatus.Ready -> "离线就绪: ${preloadStatus.trackTitle} (本地直读)"
-          is PreloadStatus.Error -> "缓存状态: ${preloadStatus.reason}"
+          is PreloadStatus.Idle -> if (isGaplessEnabled) {
+            stringResource(R.string.health_preload_idle_ready)
+          } else {
+            stringResource(R.string.health_preload_idle_disabled)
+          }
+          is PreloadStatus.Preloading -> stringResource(
+            R.string.health_preload_caching,
+            preloadStatus.trackTitle,
+            preloadStatus.progressPercent
+          )
+          is PreloadStatus.Ready -> stringResource(
+            R.string.health_preload_ready,
+            preloadStatus.trackTitle
+          )
+          is PreloadStatus.Error -> stringResource(
+            R.string.health_preload_error,
+            preloadStatus.reason
+          )
         }
 
         Text(
@@ -297,7 +313,7 @@ fun CarPerformanceSettingsContent(
         if (totalLatencySavedMs > 0) {
           val secondsSaved = String.format(Locale.getDefault(), "%.1f", totalLatencySavedMs / 1000f)
           Text(
-            text = "已消除 ${secondsSaved}s 弱网停顿",
+            text = stringResource(R.string.health_latency_saved, secondsSaved),
             fontSize = 10.sp,
             color = CarAmber,
             fontWeight = FontWeight.SemiBold
@@ -329,7 +345,7 @@ fun CarPerformanceSettingsContent(
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
-              text = "车载本地缓存容量上限",
+              text = stringResource(R.string.health_cache_quota_label),
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
@@ -338,7 +354,12 @@ fun CarPerformanceSettingsContent(
 
           val formattedLimit = if (maxCacheSizeMb >= 1024) "${maxCacheSizeMb / 1024} GB" else "$maxCacheSizeMb MB"
           Text(
-            text = "已用 $cacheSizeMb MB / $formattedLimit (${cachedTracksCount}首)",
+            text = stringResource(
+              R.string.health_cache_usage_value,
+              cacheSizeMb.toString(),
+              formattedLimit,
+              cachedTracksCount
+            ),
             fontSize = 10.sp,
             color = CarCyan,
             fontWeight = FontWeight.SemiBold,
@@ -387,7 +408,7 @@ fun CarPerformanceSettingsContent(
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            text = "超出容量上限时，自动按 LRU 淘汰最早未播放的缓存文件",
+            text = stringResource(R.string.cloud_cache_lru_hint),
             fontSize = 9.5.sp,
             color = CarTextMuted,
             modifier = Modifier.weight(1f)
@@ -404,13 +425,13 @@ fun CarPerformanceSettingsContent(
             ) {
               Icon(
                 imageVector = Icons.Default.DeleteSweep,
-                contentDescription = "清理缓存",
+                contentDescription = stringResource(R.string.health_clear_cache_btn),
                 tint = CarTextSecondary,
                 modifier = Modifier.size(13.dp)
               )
               Spacer(modifier = Modifier.width(2.dp))
               Text(
-                text = "清理缓存",
+                text = stringResource(R.string.health_clear_cache_btn),
                 fontSize = 10.sp,
                 color = CarTextSecondary,
                 fontWeight = FontWeight.Medium
@@ -422,7 +443,7 @@ fun CarPerformanceSettingsContent(
               horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
               Text(
-                text = "取消",
+                text = stringResource(R.string.common_cancel),
                 fontSize = 10.sp,
                 color = CarTextSecondary,
                 modifier = Modifier
@@ -431,7 +452,7 @@ fun CarPerformanceSettingsContent(
                   .testTag("cancel_clear_cache_btn")
               )
               Text(
-                text = "确认清理",
+                text = stringResource(R.string.cloud_cache_confirm_clear),
                 fontSize = 10.sp,
                 color = CarRed,
                 fontWeight = FontWeight.Bold,
@@ -482,16 +503,16 @@ fun CarPerformanceSettingsContent(
         Column {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = "老车机极速省流模式",
+              text = stringResource(R.string.health_lite_mode_title),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               color = if (isLitePerformanceMode) CarAmber else CarTextPrimary
             )
             Spacer(modifier = Modifier.width(6.dp))
             val badgeText = when {
-              isLitePerformanceMode -> "已开启"
-              isLegacyHardwareDetected -> "设备推荐"
-              else -> "标准画质"
+              isLitePerformanceMode -> stringResource(R.string.health_lite_badge_on)
+              isLegacyHardwareDetected -> stringResource(R.string.health_lite_badge_recommended)
+              else -> stringResource(R.string.health_lite_badge_standard)
             }
             Box(
               modifier = Modifier
@@ -509,7 +530,7 @@ fun CarPerformanceSettingsContent(
           }
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "停用背景波浪与唱片持续旋转动效，收敛扫描并发与图片显存，专为 Android 5.x 及 1-2GB 老旧车机优化",
+            text = stringResource(R.string.health_lite_mode_desc),
             fontSize = 10.sp,
             color = CarTextSecondary,
             lineHeight = 14.sp
@@ -533,29 +554,29 @@ fun CarPerformanceSettingsContent(
     }
 
     Text(
-      text = "硬件解码与系统资源：",
+      text = stringResource(R.string.health_hw_section_title),
       fontSize = 11.sp,
       color = CarTextSecondary
     )
 
     OptimizationItem(
-      title = "超轻量低功耗运行",
-      value = "${health.usedRamMb}MB / ${health.totalRamMb}MB (极低开销)",
-      detail = "深度优化渲染流水线与内存管理，老旧车机长时间播放依然丝滑稳定、不发烫。",
+      title = stringResource(R.string.health_opt_ram_title),
+      value = stringResource(R.string.health_opt_ram_value, health.usedRamMb, health.totalRamMb),
+      detail = stringResource(R.string.health_opt_ram_detail),
       color = CarGreen
     )
 
     OptimizationItem(
-      title = "无损母带硬件直解",
+      title = stringResource(R.string.health_opt_hw_title),
       value = health.hwDecoder,
-      detail = "高清音画优先交由车机专用硬件芯片解码，原音重现，CPU 占用极低。",
+      detail = stringResource(R.string.health_opt_hw_detail),
       color = CarCyan
     )
 
     OptimizationItem(
-      title = "行车安全智能感知",
-      value = "倒挡瞬时静音 & 断点记忆",
-      detail = "挂入 R 挡自动降音，全力辅助倒车听音辨向；点火瞬间无缝续播上回曲目。",
+      title = stringResource(R.string.health_opt_safety_title),
+      value = stringResource(R.string.health_opt_safety_value),
+      detail = stringResource(R.string.health_opt_safety_detail),
       color = CarTextPrimary
     )
   }

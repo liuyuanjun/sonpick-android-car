@@ -68,8 +68,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -80,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
@@ -89,14 +92,31 @@ import com.liuyuanjun.sonpick.ui.theme.CarSurfaceVariant
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.util.CarStrings
 import java.util.Locale
 
 /**
  * Display modes inspired by mature automotive music systems (NIO, Tesla, Li Auto, NetEase Car Edition).
  */
-enum class DiscDisplayMode(val label: String) {
-  VINYL("黑胶模式"),
-  POSTER("画框大封面")
+enum class DiscDisplayMode(
+  @StringRes val labelRes: Int,
+  private val fallbackLabel: String
+) {
+  VINYL(R.string.disc_mode_vinyl, "Vinyl"),
+  POSTER(R.string.disc_mode_poster, "Poster");
+
+  val label: String
+    get() = CarStrings.get(labelRes, fallbackLabel)
+}
+
+private enum class SwipeDragCue(
+  @StringRes val textRes: Int,
+  val isCommitReady: Boolean
+) {
+  RELEASE_NEXT(R.string.disc_release_next, true),
+  RELEASE_PREV(R.string.disc_release_prev, true),
+  SWIPE_LEFT_NEXT(R.string.disc_swipe_left_next, false),
+  SWIPE_RIGHT_PREV(R.string.disc_swipe_right_prev, false)
 }
 
 /**
@@ -130,12 +150,16 @@ fun VinylDiscView(
   // Display mode state (persists across recompositions)
   var displayMode by rememberSaveable { mutableStateOf(DiscDisplayMode.VINYL) }
   var pendingSingleTapJob by remember { mutableStateOf<Job?>(null) }
-  var gestureFeedback by remember { mutableStateOf<String?>(null) }
+  var gestureFeedbackRes by remember { mutableStateOf<Int?>(null) }
 
-  LaunchedEffect(gestureFeedback) {
-    if (gestureFeedback != null) {
+  val displayTitle = if (mediaItem.id.isBlank()) stringResource(R.string.standby_title) else mediaItem.title
+  val displayArtist = if (mediaItem.id.isBlank()) stringResource(R.string.standby_artist) else mediaItem.artist
+  val displayAlbum = if (mediaItem.id.isBlank()) stringResource(R.string.standby_audio_specs) else mediaItem.album
+
+  LaunchedEffect(gestureFeedbackRes) {
+    if (gestureFeedbackRes != null) {
       delay(900L)
-      gestureFeedback = null
+      gestureFeedbackRes = null
     }
   }
 
@@ -198,7 +222,7 @@ fun VinylDiscView(
       val dragOffsetX = remember { Animatable(0f) }
       val maxDragPx = with(density) { (stageSize * 0.48f).toPx().coerceAtLeast(88f) }
       val flyOutPx = with(density) { (stageSize * 0.56f).toPx().coerceAtLeast(110f) }
-      var dragDirectionCue by remember { mutableStateOf<String?>(null) }
+      var dragDirectionCue by remember { mutableStateOf<SwipeDragCue?>(null) }
 
       Box(
         modifier = Modifier.size(stageSize),
@@ -266,7 +290,7 @@ fun VinylDiscView(
                           animationSpec = tween(durationMillis = 120)
                         )
                         latestOnSwipeNext()
-                        gestureFeedback = "下一首"
+                        gestureFeedbackRes = R.string.disc_next_track
                         dragOffsetX.snapTo(flyOutPx * 0.62f)
                         dragOffsetX.animateTo(
                           targetValue = 0f,
@@ -285,7 +309,7 @@ fun VinylDiscView(
                           animationSpec = tween(durationMillis = 120)
                         )
                         latestOnSwipePrevious()
-                        gestureFeedback = "上一首"
+                        gestureFeedbackRes = R.string.disc_prev_track
                         dragOffsetX.snapTo(-flyOutPx * 0.62f)
                         dragOffsetX.animateTo(
                           targetValue = 0f,
@@ -319,21 +343,21 @@ fun VinylDiscView(
                       if (accumulatedDragX <= -swipeThresholdPx) {
                         triggeredInLiteMode = true
                         latestOnSwipeNext()
-                        gestureFeedback = "下一首"
+                        gestureFeedbackRes = R.string.disc_next_track
                       } else if (accumulatedDragX >= swipeThresholdPx) {
                         triggeredInLiteMode = true
                         latestOnSwipePrevious()
-                        gestureFeedback = "上一首"
+                        gestureFeedbackRes = R.string.disc_prev_track
                       }
                     }
                   } else {
                     val dampedOffset = accumulatedDragX.coerceIn(-maxDragPx, maxDragPx)
                     swipeScope.launch { dragOffsetX.snapTo(dampedOffset) }
                     dragDirectionCue = when {
-                      accumulatedDragX <= -swipeThresholdPx -> "松手下一首"
-                      accumulatedDragX >= swipeThresholdPx -> "松手上一首"
-                      accumulatedDragX <= -swipeThresholdPx * 0.35f -> "继续左滑下一首"
-                      accumulatedDragX >= swipeThresholdPx * 0.35f -> "继续右滑上一首"
+                      accumulatedDragX <= -swipeThresholdPx -> SwipeDragCue.RELEASE_NEXT
+                      accumulatedDragX >= swipeThresholdPx -> SwipeDragCue.RELEASE_PREV
+                      accumulatedDragX <= -swipeThresholdPx * 0.35f -> SwipeDragCue.SWIPE_LEFT_NEXT
+                      accumulatedDragX >= swipeThresholdPx * 0.35f -> SwipeDragCue.SWIPE_RIGHT_PREV
                       else -> null
                     }
                   }
@@ -346,9 +370,9 @@ fun VinylDiscView(
                   // Confirmed double-tap: cancel pending single-tap flip and only toggle Play/Pause
                   pendingSingleTapJob?.cancel()
                   pendingSingleTapJob = null
-                  val nextFeedback = if (latestIsPlaying) "已暂停" else "继续播放"
+                  val nextFeedbackRes = if (latestIsPlaying) R.string.disc_paused else R.string.disc_resume_play
                   latestOnDoubleTapPlayPause()
-                  gestureFeedback = nextFeedback
+                  gestureFeedbackRes = nextFeedbackRes
                 } else {
                   // Wait briefly to confirm it is not a double-tap before toggling Vinyl/Poster
                   pendingSingleTapJob = swipeScope.launch {
@@ -545,7 +569,7 @@ fun VinylDiscView(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                          text = mediaItem.title.take(12),
+                          text = displayTitle.take(12),
                           fontSize = (13f * scale.coerceAtLeast(0.8f)).sp,
                           fontWeight = FontWeight.Bold,
                           color = Color.White,
@@ -557,7 +581,7 @@ fun VinylDiscView(
                         Spacer(modifier = Modifier.height(2.dp))
 
                         Text(
-                          text = mediaItem.artist.take(14),
+                          text = displayArtist.take(14),
                           fontSize = (11f * scale.coerceAtLeast(0.8f)).sp,
                           color = Color.White.copy(alpha = 0.85f),
                           maxLines = 1,
@@ -572,7 +596,7 @@ fun VinylDiscView(
                           .data(coverModel)
                           .crossfade(!isLiteMode)
                           .build(),
-                        contentDescription = "${mediaItem.title} 封面",
+                        contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
                         contentScale = ContentScale.Crop,
                         onSuccess = { coverLoaded = true },
                         onError = { coverLoaded = false },
@@ -706,7 +730,7 @@ fun VinylDiscView(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                          text = mediaItem.title,
+                          text = displayTitle,
                           fontSize = 15.sp,
                           fontWeight = FontWeight.Bold,
                           color = Color.White,
@@ -715,7 +739,7 @@ fun VinylDiscView(
                         )
 
                         Text(
-                          text = mediaItem.artist,
+                          text = displayArtist,
                           fontSize = 12.sp,
                           color = Color.White.copy(alpha = 0.85f),
                           maxLines = 1,
@@ -724,7 +748,7 @@ fun VinylDiscView(
                       }
 
                       Text(
-                        text = mediaItem.album,
+                        text = displayAlbum,
                         fontSize = 10.sp,
                         color = Color.White.copy(alpha = 0.65f),
                         maxLines = 1,
@@ -739,7 +763,7 @@ fun VinylDiscView(
                         .data(posterCoverModel)
                         .crossfade(!isLiteMode)
                         .build(),
-                      contentDescription = "${mediaItem.title} 封面",
+                      contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
                       contentScale = ContentScale.Crop,
                       onSuccess = { posterCoverLoaded = true },
                       onError = { posterCoverLoaded = false },
@@ -755,8 +779,9 @@ fun VinylDiscView(
 
         // Transient Blind-Operation & Follow-Finger Swipe Feedback Pill
         // Retain last non-null cue & styling so text and pill dissolve together cleanly on exit
-        val activeOverlayCue = dragDirectionCue ?: gestureFeedback
-        val isSwipeCommitReady = dragDirectionCue?.startsWith("松手") == true
+        val activeOverlayCueRes = dragDirectionCue?.textRes ?: gestureFeedbackRes
+        val isSwipeCommitReady = dragDirectionCue?.isCommitReady == true
+        val activeOverlayCue = activeOverlayCueRes?.let { stringResource(it) }
         var retainedOverlayCue by remember { mutableStateOf("") }
         var retainedCommitReady by remember { mutableStateOf(false) }
         if (activeOverlayCue != null) {
@@ -812,7 +837,7 @@ fun VinylDiscView(
 
       // Track Title (High-contrast, Large Automotive Typography)
       Text(
-        text = mediaItem.title,
+        text = displayTitle,
         fontSize = if (scale < 0.78f) 16.sp else 20.sp,
         fontWeight = FontWeight.Bold,
         color = CarTextPrimary,
@@ -833,7 +858,7 @@ fun VinylDiscView(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = "${mediaItem.artist} • ${mediaItem.album}",
+          text = "$displayArtist • $displayAlbum",
           fontSize = 13.sp,
           color = CarTextSecondary,
           maxLines = 1,
@@ -850,11 +875,7 @@ fun VinylDiscView(
             MediaSource.U_DISK -> CarAmber
             MediaSource.LOCAL -> CarTextSecondary
           }
-          val sourceShortLabel = when (mediaItem.source) {
-            MediaSource.WEBDAV -> "私有云"
-            MediaSource.U_DISK -> "U盘"
-            MediaSource.LOCAL -> "本地"
-          }
+          val sourceShortLabel = stringResource(mediaItem.source.shortLabelRes)
           Spacer(modifier = Modifier.width(6.dp))
           Box(
             modifier = Modifier
@@ -871,7 +892,7 @@ fun VinylDiscView(
                   MediaSource.U_DISK -> Icons.Default.Usb
                   MediaSource.LOCAL -> Icons.Default.Folder
                 },
-                contentDescription = mediaItem.source.label,
+                contentDescription = stringResource(mediaItem.source.labelRes),
                 tint = sourceTint,
                 modifier = Modifier.size(10.5.dp)
               )
@@ -896,7 +917,7 @@ fun VinylDiscView(
 internal fun formatCompactAudioBadge(mediaItem: MediaItem): String? {
   if (mediaItem.id.isBlank()) return null
   val rawFormat = mediaItem.format.trim().uppercase(Locale.US)
-  if (rawFormat.isBlank() || rawFormat == "待机") return null
+  if (rawFormat.isBlank() || rawFormat == "待机" || rawFormat == "IDLE") return null
 
   val sizeBytes = when {
     mediaItem.cachedFileSizeBytes > 0L -> mediaItem.cachedFileSizeBytes

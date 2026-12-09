@@ -2,7 +2,9 @@ package com.liuyuanjun.sonpick.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.EqualizerPreset
+import com.liuyuanjun.sonpick.util.CarStrings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,39 +29,51 @@ object EqualizerPresetRepository {
   val builtInPresets = listOf(
     EqualizerPreset(
       id = "car_bass",
-      name = "车载动感低音",
-      description = "增强40-80Hz超低频，适合行车降噪与车门低音炮",
+      name = "Car Dynamic Bass",
+      description = "Boosts 40–80Hz sub-bass to overcome road noise and enrich door woofers",
       bassBoost = 0.85f,
       vocalClarity = 0.65f,
       surroundStage = 0.70f,
-      bands = listOf(5.5f, 3.2f, 0.0f, 2.0f, 4.0f)
+      bands = listOf(5.5f, 3.2f, 0.0f, 2.0f, 4.0f),
+      nameRes = R.string.eq_preset_bass_name,
+      shortNameRes = R.string.eq_preset_bass_short,
+      descriptionRes = R.string.eq_preset_bass_desc
     ),
     EqualizerPreset(
       id = "clear_vocal",
-      name = "清澈人声巡航",
-      description = "突显中频声线与歌手呼吸感，消除路噪干扰",
+      name = "Clear Vocal Cruise",
+      description = "Highlights midrange vocals and detail while cutting cabin road rumble",
       bassBoost = 0.40f,
       vocalClarity = 0.90f,
       surroundStage = 0.55f,
-      bands = listOf(1.0f, 2.5f, 4.5f, 3.0f, 1.5f)
+      bands = listOf(1.0f, 2.5f, 4.5f, 3.0f, 1.5f),
+      nameRes = R.string.eq_preset_vocal_name,
+      shortNameRes = R.string.eq_preset_vocal_short,
+      descriptionRes = R.string.eq_preset_vocal_desc
     ),
     EqualizerPreset(
       id = "theater_3d",
-      name = "3D全景车内声场",
-      description = "拓宽车厢横向声场，声像聚焦在仪表盘正前方",
+      name = "3D Cabin Theater",
+      description = "Expands cabin soundstage width and focuses imaging above the dashboard",
       bassBoost = 0.60f,
       vocalClarity = 0.70f,
       surroundStage = 0.95f,
-      bands = listOf(3.0f, 1.0f, 2.0f, 3.5f, 5.0f)
+      bands = listOf(3.0f, 1.0f, 2.0f, 3.5f, 5.0f),
+      nameRes = R.string.eq_preset_3d_name,
+      shortNameRes = R.string.eq_preset_3d_short,
+      descriptionRes = R.string.eq_preset_3d_desc
     ),
     EqualizerPreset(
       id = "audiophile_flat",
-      name = "发烧无损原音",
-      description = "0染音平直频响曲线，呈现24bit原始母带动态",
+      name = "Audiophile Flat",
+      description = "Zero-coloration flat response preserving 24-bit studio master dynamics",
       bassBoost = 0.0f,
       vocalClarity = 0.50f,
       surroundStage = 0.30f,
-      bands = listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+      bands = listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f),
+      nameRes = R.string.eq_preset_flat_name,
+      shortNameRes = R.string.eq_preset_flat_short,
+      descriptionRes = R.string.eq_preset_flat_desc
     )
   )
 
@@ -117,7 +131,10 @@ object EqualizerPresetRepository {
         EqualizerPreset(
           id = obj.getString("id"),
           name = obj.getString("name"),
-          description = obj.optString("description", "用户自定义预设"),
+          description = obj.optString(
+            "description",
+            CarStrings.get(R.string.eq_custom_default_desc, "User custom preset")
+          ),
           bassBoost = obj.getDouble("bassBoost").toFloat(),
           vocalClarity = obj.getDouble("vocalClarity").toFloat(),
           surroundStage = obj.getDouble("surroundStage").toFloat(),

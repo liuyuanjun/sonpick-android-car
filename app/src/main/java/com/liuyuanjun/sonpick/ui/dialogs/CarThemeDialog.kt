@@ -46,9 +46,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.ui.theme.CarAccentColor
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
@@ -104,13 +106,13 @@ fun CarThemeDialog(
           Spacer(modifier = Modifier.width(10.dp))
           Column {
             Text(
-              text = "座舱氛围与主题配色",
+              text = stringResource(R.string.theme_dialog_title),
               fontWeight = FontWeight.Bold,
               fontSize = 18.sp,
               color = CarTextPrimary
             )
             Text(
-              text = "车规级光学波长与心理学场景定制 • 实时生效",
+              text = stringResource(R.string.theme_dialog_subtitle),
               fontSize = 11.sp,
               color = CarTextSecondary
             )
@@ -136,7 +138,7 @@ fun CarThemeDialog(
           modifier = Modifier.size(16.dp)
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text("恢复默认", color = CarTextSecondary)
+        Text(stringResource(R.string.theme_reset_default), color = CarTextSecondary)
       }
       val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
       Button(
@@ -150,7 +152,7 @@ fun CarThemeDialog(
           .heightIn(min = 48.dp)
           .testTag("confirm_theme_btn")
       ) {
-        Text("应用并保存", fontWeight = FontWeight.Bold, color = onPrimaryColor)
+        Text(stringResource(R.string.theme_apply_save), fontWeight = FontWeight.Bold, color = onPrimaryColor)
       }
     }
   ) {
@@ -224,14 +226,14 @@ fun CarThemeSettingsContent(
           .padding(12.dp)
       ) {
         Text(
-          text = "环境光基调微调 (Cabin Ambient Accent)",
+          text = stringResource(R.string.theme_accents_header),
           fontSize = 12.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "在当前模式下微调高光色温，适配不同车型内饰与氛围灯",
+          text = stringResource(R.string.theme_accent_subtitle),
           fontSize = 10.sp,
           color = CarTextMuted
         )
@@ -247,6 +249,7 @@ fun CarThemeSettingsContent(
         ) {
           CarThemePresets.customAccents.forEach { accent ->
             val isSelected = currentTheme.primary == accent.color
+            val accentLabel = stringResource(accent.nameRes)
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               modifier = Modifier
@@ -269,7 +272,7 @@ fun CarThemeSettingsContent(
                 if (isSelected) {
                   Icon(
                     imageVector = Icons.Default.Check,
-                    contentDescription = "已选中",
+                    contentDescription = stringResource(R.string.common_selected),
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(16.dp)
                   )
@@ -277,7 +280,7 @@ fun CarThemeSettingsContent(
               }
               Spacer(modifier = Modifier.height(4.dp))
               Text(
-                text = accent.name,
+                text = accentLabel,
                 fontSize = 10.sp,
                 color = if (isSelected) CarTextPrimary else CarTextSecondary,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
@@ -295,7 +298,7 @@ fun CarThemeSettingsContent(
         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
       ) {
         Text(
-          text = "大师场景预置方案 (Curated Scenarios)",
+          text = stringResource(R.string.theme_presets_header),
           fontSize = 13.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -308,7 +311,7 @@ fun CarThemeSettingsContent(
             .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
           Text(
-            text = "${CarThemePresets.presets.size} 套方案",
+            text = stringResource(R.string.theme_preset_count_badge, CarThemePresets.presets.size),
             fontSize = 10.sp,
             color = CarCyan,
             fontWeight = FontWeight.Bold
@@ -371,7 +374,7 @@ private fun StealthNightModeCard(
       Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            text = "夜间极暗防眩光模式",
+            text = stringResource(R.string.theme_stealth_night_title),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = if (isEnabled) CarAmber else CarTextPrimary
@@ -384,7 +387,9 @@ private fun StealthNightModeCard(
               .padding(horizontal = 5.dp, vertical = 1.5.dp)
           ) {
             Text(
-              text = if (isEnabled) "已激活" else "推荐夜行",
+              text = stringResource(
+                if (isEnabled) R.string.theme_stealth_badge_on else R.string.theme_stealth_badge_rec
+              ),
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               color = if (isEnabled) CarAmber else CarTextSecondary
@@ -393,7 +398,7 @@ private fun StealthNightModeCard(
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "将背景降低至纯黑并压暗边框，彻底杜绝前挡风玻璃夜间眩光倒影",
+          text = stringResource(R.string.theme_stealth_night_desc),
           fontSize = 10.sp,
           color = CarTextMuted,
           lineHeight = 14.sp
@@ -460,7 +465,7 @@ private fun AutoNightModeCard(
       Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            text = "夜间自动防眩光切换",
+            text = stringResource(R.string.theme_auto_night_title),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = if (isEnabled) CarAmber else CarTextPrimary
@@ -473,7 +478,9 @@ private fun AutoNightModeCard(
               .padding(horizontal = 5.dp, vertical = 1.5.dp)
           ) {
             Text(
-              text = if (isEnabled) "自动托管" else "19:00-07:00",
+              text = stringResource(
+                if (isEnabled) R.string.theme_auto_night_badge_on else R.string.theme_auto_night_badge_hours
+              ),
               fontSize = 9.sp,
               fontWeight = FontWeight.Bold,
               color = if (isEnabled) CarAmber else CarTextSecondary
@@ -482,7 +489,7 @@ private fun AutoNightModeCard(
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "日落后（19:00–07:00）或跟随车机系统深色状态自动切入极暗护眼，白天自动恢复原主题",
+          text = stringResource(R.string.theme_auto_night_desc),
           fontSize = 10.sp,
           color = CarTextMuted,
           lineHeight = 14.sp
@@ -514,9 +521,9 @@ private fun AutoCoverThemeCard(
   onToggle: () -> Unit
 ) {
   val statusBadgeText = when {
-    isEnabled && isCoverThemeApplied -> "已取色生效"
-    isEnabled -> "等待封面"
-    else -> "轻量低耗"
+    isEnabled && isCoverThemeApplied -> stringResource(R.string.theme_cover_badge_applied)
+    isEnabled -> stringResource(R.string.theme_cover_badge_waiting)
+    else -> stringResource(R.string.theme_cover_badge_lite)
   }
 
   Row(
@@ -557,7 +564,7 @@ private fun AutoCoverThemeCard(
       Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            text = "封面色彩自动随动",
+            text = stringResource(R.string.theme_auto_cover_title),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = if (isEnabled) CarCyan else CarTextPrimary
@@ -597,7 +604,7 @@ private fun AutoCoverThemeCard(
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "极简缩略图异步取色并强制暗色防眩光校验，老旧车机流畅运行",
+          text = stringResource(R.string.theme_auto_cover_desc),
           fontSize = 10.sp,
           color = CarTextMuted,
           lineHeight = 14.sp
@@ -677,24 +684,31 @@ private fun ThemePresetCard(
 
         Spacer(modifier = Modifier.width(10.dp))
 
+        val resolvedName = preset.nameRes?.let { stringResource(it) } ?: preset.name
+        val resolvedBestScene = preset.bestSceneRes?.let { stringResource(it) } ?: preset.bestScene
+        val resolvedScenarioTag = preset.scenarioTagRes?.let { stringResource(it) } ?: preset.scenarioTag
+        val resolvedConcept = preset.designerConceptRes?.let { stringResource(it) } ?: preset.designerConcept
+
         Column {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-              text = preset.name,
+              text = resolvedName,
               fontSize = 15.sp,
               fontWeight = FontWeight.Bold,
               color = preset.textPrimary
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = preset.englishName,
-              fontSize = 10.sp,
-              color = preset.textSecondary
-            )
+            if (preset.englishName.isNotBlank() && !preset.englishName.equals(resolvedName, ignoreCase = true)) {
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = preset.englishName,
+                fontSize = 10.sp,
+                color = preset.textSecondary
+              )
+            }
           }
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "推荐：${preset.bestScene}",
+            text = stringResource(R.string.theme_recommended_scene, resolvedBestScene),
             fontSize = 10.sp,
             color = preset.primary,
             fontWeight = FontWeight.Medium
@@ -711,7 +725,7 @@ private fun ThemePresetCard(
             .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
           Text(
-            text = preset.scenarioTag,
+            text = preset.scenarioTagRes?.let { stringResource(it) } ?: preset.scenarioTag,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = preset.primary
@@ -729,7 +743,7 @@ private fun ThemePresetCard(
           ) {
             Icon(
               imageVector = Icons.Default.Check,
-              contentDescription = "当前启用",
+              contentDescription = stringResource(R.string.theme_active_cd),
               tint = MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.size(14.dp)
             )
@@ -741,7 +755,7 @@ private fun ThemePresetCard(
     Spacer(modifier = Modifier.height(8.dp))
 
     Text(
-      text = preset.designerConcept,
+      text = preset.designerConceptRes?.let { stringResource(it) } ?: preset.designerConcept,
       fontSize = 11.sp,
       color = preset.textSecondary,
       lineHeight = 15.sp
@@ -754,10 +768,10 @@ private fun ThemePresetCard(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      ColorChip(label = "主光", color = preset.primary)
-      ColorChip(label = "点缀", color = preset.accent)
-      ColorChip(label = "面板", color = preset.surfaceVariant)
-      ColorChip(label = "底色", color = preset.background)
+      ColorChip(label = stringResource(R.string.theme_swatch_primary), color = preset.primary)
+      ColorChip(label = stringResource(R.string.theme_swatch_accent), color = preset.accent)
+      ColorChip(label = stringResource(R.string.theme_swatch_surface), color = preset.surfaceVariant)
+      ColorChip(label = stringResource(R.string.theme_swatch_bg), color = preset.background)
     }
   }
 }

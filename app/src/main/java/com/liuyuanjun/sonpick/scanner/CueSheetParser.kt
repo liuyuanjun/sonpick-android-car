@@ -45,11 +45,14 @@ object CueSheetParser {
   /**
    * Pure parser suitable for JVM unit testing.
    */
-  fun parseContent(content: String, fallbackAlbum: String = "未知专辑"): List<CueTrackEntry> {
+  fun parseContent(
+    content: String,
+    fallbackAlbum: String = com.liuyuanjun.sonpick.util.CarStrings.get(com.liuyuanjun.sonpick.R.string.unknown_album, "Unknown Album")
+  ): List<CueTrackEntry> {
     if (content.isBlank()) return emptyList()
 
     var albumTitle = fallbackAlbum
-    var albumPerformer = "未知艺术家"
+    var albumPerformer = com.liuyuanjun.sonpick.util.CarStrings.get(com.liuyuanjun.sonpick.R.string.unknown_artist, "Unknown Artist")
     var currentAudioFile = ""
 
     data class PendingTrack(

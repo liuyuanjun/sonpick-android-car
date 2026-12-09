@@ -43,7 +43,12 @@ object FilenameMetadataParser {
     val withoutExt = stripKnownAudioExtension(rawFilenameOrStem.trim())
     val cleaned = cleanNoiseTokens(withoutExt)
     if (cleaned.isEmpty()) {
-      return ParsedFilenameMetadata(title = withoutExt.ifBlank { "未知曲目" }, artist = null)
+      return ParsedFilenameMetadata(
+        title = withoutExt.ifBlank {
+          com.liuyuanjun.sonpick.util.CarStrings.get(com.liuyuanjun.sonpick.R.string.unknown_track, "Unknown Track")
+        },
+        artist = null
+      )
     }
 
     // 1. Primary delimiter: " - " / " — " / " – "

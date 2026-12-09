@@ -1,5 +1,6 @@
 package com.liuyuanjun.sonpick
 
+import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
 import com.liuyuanjun.sonpick.data.EqualizerPresetRepository
 import com.liuyuanjun.sonpick.model.CarSystemHealth
 import com.liuyuanjun.sonpick.ui.CarPlayerMainScreen
@@ -33,6 +35,7 @@ class Android11DialogAndCloudUiTest {
 
   @Test
   fun privateCloudOpensAsFullPageAndNavigatesToConfigOnAndroid11Phone() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
     val viewModel = CarPlayerViewModel()
     composeTestRule.setContent {
       MyApplicationTheme {
@@ -40,19 +43,17 @@ class Android11DialogAndCloudUiTest {
       }
     }
 
-    // Click "私有云" on side rail -> full-screen PrivateCloudScreen appears
+    // Click Cloud on side rail -> full-screen PrivateCloudScreen appears
     composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
     composeTestRule.onNodeWithTag("private_cloud_screen").assertIsDisplayed()
     composeTestRule.onNodeWithTag("private_cloud_close_btn").assertIsDisplayed()
-    org.junit.Assert.assertTrue(
-      composeTestRule.onAllNodesWithText("私有云").fetchSemanticsNodes().size >= 2
-    )
+    composeTestRule.onNodeWithText(context.getString(R.string.cloud_title)).assertIsDisplayed()
     composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").assertIsDisplayed()
 
     // Jump from PrivateCloudScreen to full-screen WebDavConfigScreen
     composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").performClick()
     composeTestRule.onNodeWithTag("webdav_config_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithText("私有云盘配置与测速").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.webdav_config_title)).assertIsDisplayed()
 
     // Back returns cleanly
     composeTestRule.onNodeWithTag("webdav_config_back_btn").performClick()
@@ -61,6 +62,7 @@ class Android11DialogAndCloudUiTest {
 
   @Test
   fun equalizerDialogRendersVisibleTextOnAndroid11Phone() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
     composeTestRule.setContent {
       MyApplicationTheme {
         EqualizerSheet(
@@ -71,13 +73,14 @@ class Android11DialogAndCloudUiTest {
       }
     }
 
-    composeTestRule.onNodeWithText("车载声学均衡器", substring = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("预设音效模式").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.eq_title), substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.eq_presets_label)).assertIsDisplayed()
     composeTestRule.onNodeWithTag("confirm_eq_btn").assertIsDisplayed()
   }
 
   @Test
   fun healthDialogRendersVisibleTextOnAndroid11Phone() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
     composeTestRule.setContent {
       MyApplicationTheme {
         CarHealthDialog(
@@ -87,13 +90,14 @@ class Android11DialogAndCloudUiTest {
       }
     }
 
-    composeTestRule.onNodeWithText("车机系统调优与行车接力看板").assertIsDisplayed()
-    composeTestRule.onNodeWithText("行车零感接力").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.health_dialog_title)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.health_gapless_title)).assertIsDisplayed()
     composeTestRule.onNodeWithTag("dismiss_health_btn").assertIsDisplayed()
   }
 
   @Test
   fun themeDialogRendersVisibleTextOnAndroid11Phone() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
     composeTestRule.setContent {
       MyApplicationTheme {
         CarThemeDialog(
@@ -108,8 +112,8 @@ class Android11DialogAndCloudUiTest {
     }
 
     composeTestRule.onNodeWithTag("car_theme_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithText("座舱氛围与主题配色").assertIsDisplayed()
-    composeTestRule.onNodeWithText("夜间极暗防眩光模式").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.theme_dialog_title)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.theme_stealth_night_title)).assertIsDisplayed()
     composeTestRule.onNodeWithTag("confirm_theme_btn").assertIsDisplayed()
   }
 
@@ -146,23 +150,23 @@ class Android11DialogAndCloudUiTest {
     composeTestRule.onNodeWithTag("playlist_drawer_btn").performClick()
     composeTestRule.onNodeWithTag("playlist_drawer").assertIsDisplayed()
     composeTestRule.onNodeWithTag("filter_webdav").performClick()
-    composeTestRule.onNodeWithText("(1首)").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.drawer_queue_count, 1)).assertIsDisplayed()
     org.junit.Assert.assertTrue(composeTestRule.onAllNodesWithText("晴天", substring = true).fetchSemanticsNodes().size >= 2)
 
-    // Switch to 车载U盘 -> drawer list becomes empty
+    // Switch to USB -> drawer list becomes empty
     composeTestRule.onNodeWithTag("filter_udisk").performClick()
     composeTestRule.onNodeWithTag("playlist_empty_state").assertIsDisplayed()
-    composeTestRule.onNodeWithText("(0首)").assertIsDisplayed()
-    composeTestRule.onNodeWithText("暂未检测到车载U盘曲目").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.drawer_queue_count, 0)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.drawer_empty_usb)).assertIsDisplayed()
 
-    // Switch to 本地 -> should show empty local state
+    // Switch to Local -> should show empty local state
     composeTestRule.onNodeWithTag("filter_local").performClick()
-    composeTestRule.onNodeWithText("(0首)").assertIsDisplayed()
-    composeTestRule.onNodeWithText("暂未发现本地曲目").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.drawer_queue_count, 0)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.drawer_empty_local)).assertIsDisplayed()
 
-    // Switch back to 全部 -> cloud track reappears in drawer
+    // Switch back to All -> cloud track reappears in drawer
     composeTestRule.onNodeWithTag("filter_all").performClick()
-    composeTestRule.onNodeWithText("(1首)").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.drawer_queue_count, 1)).assertIsDisplayed()
     org.junit.Assert.assertTrue(composeTestRule.onAllNodesWithText("晴天", substring = true).fetchSemanticsNodes().size >= 2)
 
     // Close drawer and verify inline source badge + bottom audio spec pill, then toggle Vinyl -> Poster

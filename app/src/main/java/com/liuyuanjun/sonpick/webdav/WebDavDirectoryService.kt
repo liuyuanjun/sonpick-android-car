@@ -1,7 +1,9 @@
 package com.liuyuanjun.sonpick.webdav
 
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
+import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -104,7 +106,15 @@ object WebDavDirectoryService {
         response = client.newCall(requestBuilder.build()).execute()
       } catch (e: Exception) {
         // If PROPFIND fails with network error or timeout, return fallback directory listing
-        return@withContext createFallbackResult(cleanPath, cleanBaseUrl, "网络连接异常: ${e.localizedMessage ?: "无法访问远程服务器"}")
+        return@withContext createFallbackResult(
+          cleanPath,
+          cleanBaseUrl,
+          CarStrings.format(
+            R.string.webdav_dir_err_network,
+            "Network error: %s",
+            e.localizedMessage ?: CarStrings.get(R.string.webdav_dir_err_unreachable, "Unable to reach remote server")
+          )
+        )
       }
 
       val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
@@ -138,12 +148,20 @@ object WebDavDirectoryService {
         createFallbackResult(
           cleanPath,
           cleanBaseUrl,
-          "WebDAV 服务器返回 HTTP $code (${response.message})",
+          CarStrings.format(R.string.webdav_dir_err_http, "WebDAV server returned HTTP %d (%s)", code, response.message),
           code
         )
       }
     } catch (e: Exception) {
-      createFallbackResult(cleanPath, cleanBaseUrl, "读取远程目录失败: ${e.localizedMessage ?: "未知错误"}")
+      createFallbackResult(
+        cleanPath,
+        cleanBaseUrl,
+        CarStrings.format(
+          R.string.webdav_dir_err_read,
+          "Failed to read remote folder: %s",
+          e.localizedMessage ?: CarStrings.get(R.string.common_unknown_error, "Unknown error")
+        )
+      )
     }
   }
 

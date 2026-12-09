@@ -3,8 +3,10 @@ package com.liuyuanjun.sonpick.engine
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
+import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +32,7 @@ import kotlin.math.roundToInt
  */
 sealed class PreloadStatus {
   object Idle : PreloadStatus() {
-    override fun toString(): String = "待命中"
+    override fun toString(): String = CarStrings.get(R.string.preload_status_idle, "Standby")
   }
 
   data class Preloading(
@@ -38,7 +40,12 @@ sealed class PreloadStatus {
     val progressPercent: Int,
     val bufferedKb: Long
   ) : PreloadStatus() {
-    override fun toString(): String = "正在缓存《$trackTitle》($progressPercent%)"
+    override fun toString(): String = CarStrings.format(
+      R.string.preload_status_caching,
+      "Caching \"%s\" (%d%%)",
+      trackTitle,
+      progressPercent
+    )
   }
 
   data class Ready(
@@ -46,14 +53,22 @@ sealed class PreloadStatus {
     val cachedBytes: Long,
     val isInstantReady: Boolean = true
   ) : PreloadStatus() {
-    override fun toString(): String = "《$trackTitle》已缓存就绪 (离线/弱网可播)"
+    override fun toString(): String = CarStrings.format(
+      R.string.preload_status_ready,
+      "\"%s\" cached (offline ready)",
+      trackTitle
+    )
   }
 
   data class Error(
     val trackTitle: String,
     val reason: String
   ) : PreloadStatus() {
-    override fun toString(): String = "缓存未完成: $reason"
+    override fun toString(): String = CarStrings.format(
+      R.string.preload_status_error,
+      "Cache incomplete: %s",
+      reason
+    )
   }
 }
 
@@ -519,7 +534,10 @@ class CarGaplessPreloadEngine(
             } else {
               if (tempFile.exists()) tempFile.delete()
               _currentPreloadedTrackId.value = null
-              _preloadStatus.value = PreloadStatus.Error(mediaItem.title, "离线缓存下载失败")
+              _preloadStatus.value = PreloadStatus.Error(
+                mediaItem.title,
+                CarStrings.get(R.string.preload_err_download_failed, "Offline cache download failed", context)
+              )
             }
             return@launch
           }
@@ -539,7 +557,10 @@ class CarGaplessPreloadEngine(
         } catch (e: Exception) {
           Log.w(TAG, "Network cache download failed: ${e.message}")
           _currentPreloadedTrackId.value = null
-          _preloadStatus.value = PreloadStatus.Error(mediaItem.title, e.localizedMessage ?: "网络未就绪")
+          _preloadStatus.value = PreloadStatus.Error(
+            mediaItem.title,
+            e.localizedMessage ?: CarStrings.get(R.string.preload_err_network_unavailable, "Network unavailable", context)
+          )
         } finally {
           val thisJob = coroutineContext[Job]
           synchronized(downloadLock) {
@@ -654,10 +675,16 @@ class CarGaplessPreloadEngine(
                 onEvictedTrackIds = onEvictedTrackIds
               )
             } else {
-              _preloadStatus.value = PreloadStatus.Error(mediaItem.title, "缓存写入不完整")
+              _preloadStatus.value = PreloadStatus.Error(
+                mediaItem.title,
+                CarStrings.get(R.string.preload_err_incomplete_write, "Incomplete cache write", context)
+              )
             }
           } else {
-            _preloadStatus.value = PreloadStatus.Error(mediaItem.title, "空数据流")
+            _preloadStatus.value = PreloadStatus.Error(
+              mediaItem.title,
+              CarStrings.get(R.string.preload_err_empty_stream, "Empty stream", context)
+            )
           }
         } else {
           if (!allowRetryWithoutRange && tempFile.exists()) tempFile.delete()

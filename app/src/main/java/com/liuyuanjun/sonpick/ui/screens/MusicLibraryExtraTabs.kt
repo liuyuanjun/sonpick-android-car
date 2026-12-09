@@ -62,10 +62,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.data.db.PlayHistoryEntity
 import com.liuyuanjun.sonpick.model.BatchDownloadProgress
 import com.liuyuanjun.sonpick.model.CustomPlaylistModel
@@ -125,7 +127,12 @@ internal fun BatchDownloadBanner(
         Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "正在离线缓存「${progress.label}」 (${progress.completedCount}/${progress.totalCount})",
+            text = stringResource(
+              R.string.library_batch_caching_title,
+              progress.label,
+              progress.completedCount,
+              progress.totalCount
+            ),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary,
@@ -133,7 +140,7 @@ internal fun BatchDownloadBanner(
             overflow = TextOverflow.Ellipsis
           )
           Text(
-            text = "当前：${progress.currentTrackTitle}",
+            text = stringResource(R.string.library_batch_caching_current, progress.currentTrackTitle),
             fontSize = 11.sp,
             color = CarTextSecondary,
             maxLines = 1,
@@ -153,7 +160,7 @@ internal fun BatchDownloadBanner(
         contentAlignment = Alignment.Center
       ) {
         Text(
-          text = "取消",
+          text = stringResource(R.string.common_cancel),
           fontSize = 12.sp,
           fontWeight = FontWeight.Bold,
           color = CarRed
@@ -212,7 +219,9 @@ internal fun HistoryTabContent(
     }
   }
 
-  val modeLabel = if (showMostPlayed) "常听热曲" else "最近播放"
+  val recentLabel = stringResource(R.string.library_history_recent)
+  val mostPlayedLabel = stringResource(R.string.library_history_most_played)
+  val modeLabel = if (showMostPlayed) mostPlayedLabel else recentLabel
   val queueType = if (showMostPlayed) LibraryQueueType.MOST_PLAYED else LibraryQueueType.RECENT
   val queueId = if (showMostPlayed) "history:most_played" else "history:recent"
 
@@ -229,14 +238,14 @@ internal fun HistoryTabContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
         HistoryModeChip(
-          label = "最近播放",
+          label = recentLabel,
           icon = Icons.Default.History,
           isSelected = !showMostPlayed,
           onClick = { showMostPlayed = false },
           testTag = "history_mode_recent"
         )
         HistoryModeChip(
-          label = "常听热曲",
+          label = mostPlayedLabel,
           icon = Icons.Default.LocalFireDepartment,
           isSelected = showMostPlayed,
           onClick = { showMostPlayed = true },
@@ -245,13 +254,13 @@ internal fun HistoryTabContent(
         if (resolvedItems.isNotEmpty()) {
           val tracks = remember(resolvedItems) { resolvedItems.map { it.track } }
           PrimaryActionButton(
-            label = "播放全部",
+            label = stringResource(R.string.common_play_all),
             icon = Icons.Default.PlayArrow,
             onClick = { onPlayQueue(tracks, null, modeLabel, queueType, queueId, false) },
             testTag = "history_play_all_btn"
           )
           SecondaryActionButton(
-            label = "随机播放",
+            label = stringResource(R.string.common_shuffle_play),
             icon = Icons.Default.Shuffle,
             onClick = { onPlayQueue(tracks, null, modeLabel, queueType, queueId, true) },
             testTag = "history_shuffle_btn"
@@ -273,12 +282,12 @@ internal fun HistoryTabContent(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
               imageVector = Icons.Default.DeleteOutline,
-              contentDescription = "清空播放历史",
+              contentDescription = stringResource(R.string.library_history_clear_cd),
               tint = CarTextSecondary,
               modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text(text = "清空历史", fontSize = 12.sp, color = CarTextSecondary)
+            Text(text = stringResource(R.string.library_history_clear), fontSize = 12.sp, color = CarTextSecondary)
           }
         }
       }
@@ -306,13 +315,17 @@ internal fun HistoryTabContent(
             modifier = Modifier.size(40.dp)
           )
           Text(
-            text = if (searchQuery.isNotBlank()) "未找到匹配的历史曲目" else "暂无${modeLabel}记录",
+            text = if (searchQuery.isNotBlank()) {
+              stringResource(R.string.library_history_empty_search)
+            } else {
+              stringResource(R.string.library_history_empty, modeLabel)
+            },
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
           )
           Text(
-            text = "播放任意歌曲后将自动沉淀最近播放与常听热曲榜单",
+            text = stringResource(R.string.library_history_empty_hint),
             fontSize = 12.5.sp,
             color = CarTextSecondary
           )
@@ -341,7 +354,7 @@ internal fun HistoryTabContent(
             onClick = { onPlayQueue(tracks, track, modeLabel, queueType, queueId, false) },
             onToggleFavorite = { onToggleFavorite(track.id) },
             onAddToPlaylist = { onAddToPlaylist(track) },
-            extraBadgeText = "听过${entry.playCount}次"
+            extraBadgeText = stringResource(R.string.library_history_play_count, entry.playCount)
           )
         }
       }
@@ -465,7 +478,7 @@ internal fun FolderGridContent(
                 .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {
               Text(
-                text = if (folder.isUsb) "U盘" else "本机",
+                text = stringResource(if (folder.isUsb) R.string.source_usb_short else R.string.source_local_short),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = accent
@@ -474,7 +487,7 @@ internal fun FolderGridContent(
           }
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "${folder.trackCount} 首 · ${folder.highlightFormat}",
+            text = stringResource(R.string.library_folder_meta, folder.trackCount, folder.highlightFormat),
             fontSize = 11.5.sp,
             color = CarTextSecondary,
             maxLines = 1
@@ -499,7 +512,7 @@ internal fun FolderGridContent(
         ) {
           Icon(
             imageVector = if (isActive && isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-            contentDescription = "播放文件夹 ${folder.name}",
+            contentDescription = stringResource(R.string.library_play_folder_cd, folder.name),
             tint = if (isActive) MaterialTheme.colorScheme.onPrimary else accent,
             modifier = Modifier.size(22.dp)
           )
@@ -548,7 +561,7 @@ internal fun FolderDetailView(
         modifier = Modifier.fillMaxWidth()
       ) {
         DetailInlineBackButton(
-          contentDescription = "返回文件夹列表",
+          contentDescription = stringResource(R.string.library_back_folders_cd),
           onBack = onBack
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -585,8 +598,9 @@ internal fun FolderDetailView(
               DetailActiveQueueBadge()
             }
           }
+          val sourceLabel = stringResource(if (folder.isUsb) R.string.source_usb_full else R.string.source_local_dir)
           Text(
-            text = "${if (folder.isUsb) "车载U盘" else "本机目录"} · ${folder.trackCount} 首 · ${folder.path}",
+            text = stringResource(R.string.library_folder_detail_meta, sourceLabel, folder.trackCount, folder.path),
             fontSize = 11.5.sp,
             color = CarTextSecondary,
             maxLines = 1,
@@ -596,13 +610,13 @@ internal fun FolderDetailView(
         Spacer(modifier = Modifier.width(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           PrimaryActionButton(
-            label = "播放全部",
+            label = stringResource(R.string.common_play_all),
             icon = Icons.Default.PlayArrow,
             onClick = onPlayAll,
             testTag = "folder_detail_play_all_btn"
           )
           SecondaryActionButton(
-            label = "随机",
+            label = stringResource(R.string.common_shuffle),
             icon = Icons.Default.Shuffle,
             onClick = onShuffleAll,
             testTag = "folder_detail_shuffle_btn"
@@ -659,13 +673,13 @@ internal fun CustomPlaylistsTabContent(
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
       PrimaryActionButton(
-        label = "新建歌单",
+        label = stringResource(R.string.library_playlist_new),
         icon = Icons.Default.Add,
         onClick = onCreatePlaylistClick,
         testTag = "create_playlist_btn"
       )
       Text(
-        text = "自定义车载歌单 · ${playlists.size} 个",
+        text = stringResource(R.string.library_playlist_count_label, playlists.size),
         fontSize = 12.sp,
         color = CarTextSecondary
       )
@@ -693,13 +707,13 @@ internal fun CustomPlaylistsTabContent(
             modifier = Modifier.size(42.dp)
           )
           Text(
-            text = "还没有自定义歌单",
+            text = stringResource(R.string.library_playlist_empty_title),
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
           )
           Text(
-            text = "点击「新建歌单」创建“高速提神”“夜间巡航”等专属场景歌单，并在任意歌曲旁点击 + 加入",
+            text = stringResource(R.string.library_playlist_empty_hint),
             fontSize = 12.5.sp,
             color = CarTextSecondary
           )
@@ -742,7 +756,7 @@ internal fun CustomPlaylistsTabContent(
               coverUrl = leadTrack?.coverUrl,
               gradientStart = leadTrack?.gradientStart ?: 0xFF142C44,
               gradientEnd = leadTrack?.gradientEnd ?: 0xFF0288D1,
-              contentDescription = "${playlist.name} 封面",
+              contentDescription = stringResource(R.string.library_playlist_cover_cd, playlist.name),
               modifier = Modifier
                 .size(56.dp)
                 .clip(RoundedCornerShape(10.dp))
@@ -759,7 +773,7 @@ internal fun CustomPlaylistsTabContent(
               )
               Spacer(modifier = Modifier.height(3.dp))
               Text(
-                text = "${resolvedTracks.size} 首可播曲目",
+                text = stringResource(R.string.library_playlist_playable_count, resolvedTracks.size),
                 fontSize = 12.sp,
                 color = CarTextSecondary,
                 maxLines = 1
@@ -778,7 +792,7 @@ internal fun CustomPlaylistsTabContent(
               ) {
                 Icon(
                   imageVector = if (isActive && isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-                  contentDescription = "播放歌单 ${playlist.name}",
+                  contentDescription = stringResource(R.string.library_playlist_play_cd, playlist.name),
                   tint = if (isActive) MaterialTheme.colorScheme.onPrimary else CarCyan,
                   modifier = Modifier.size(22.dp)
                 )
@@ -793,7 +807,7 @@ internal fun CustomPlaylistsTabContent(
             ) {
               Icon(
                 imageVector = Icons.Default.DeleteOutline,
-                contentDescription = "删除歌单 ${playlist.name}",
+                contentDescription = stringResource(R.string.library_playlist_delete_cd, playlist.name),
                 tint = CarTextMuted,
                 modifier = Modifier.size(20.dp)
               )
@@ -847,7 +861,7 @@ internal fun CustomPlaylistDetailView(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         DetailInlineBackButton(
-          contentDescription = "返回歌单列表",
+          contentDescription = stringResource(R.string.library_back_playlists_cd),
           onBack = onBack
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -855,7 +869,7 @@ internal fun CustomPlaylistDetailView(
           coverUrl = lead?.coverUrl,
           gradientStart = lead?.gradientStart ?: 0xFF142C44,
           gradientEnd = lead?.gradientEnd ?: 0xFF0288D1,
-          contentDescription = "${playlist.name} 歌单封面",
+          contentDescription = stringResource(R.string.library_playlist_cover_cd, playlist.name),
           modifier = Modifier
             .size(66.dp)
             .clip(RoundedCornerShape(10.dp))
@@ -880,7 +894,7 @@ internal fun CustomPlaylistDetailView(
             }
           }
           Text(
-            text = "${tracks.size} 首曲目",
+            text = stringResource(R.string.library_count_songs, tracks.size),
             fontSize = 12.sp,
             color = CarTextSecondary
           )
@@ -889,13 +903,13 @@ internal fun CustomPlaylistDetailView(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (tracks.isNotEmpty()) {
             PrimaryActionButton(
-              label = "播放全部",
+              label = stringResource(R.string.common_play_all),
               icon = Icons.Default.PlayArrow,
               onClick = onPlayAll,
               testTag = "playlist_detail_play_all_btn"
             )
             SecondaryActionButton(
-              label = "随机",
+              label = stringResource(R.string.common_shuffle),
               icon = Icons.Default.Shuffle,
               onClick = onShuffleAll,
               testTag = "playlist_detail_shuffle_btn"
@@ -903,7 +917,7 @@ internal fun CustomPlaylistDetailView(
           }
           if (uncachedCloudCount > 0) {
             SecondaryActionButton(
-              label = "离线($uncachedCloudCount)",
+              label = stringResource(R.string.library_offline_batch_btn, uncachedCloudCount),
               icon = Icons.Default.CloudDownload,
               onClick = onBatchDownload,
               testTag = "playlist_detail_batch_cache_btn"
@@ -933,7 +947,7 @@ internal fun CustomPlaylistDetailView(
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = "歌单暂无歌曲，可在任意曲目右侧点击「+」加入本歌单",
+              text = stringResource(R.string.library_playlist_detail_empty),
               fontSize = 13.sp,
               color = CarTextSecondary
             )
@@ -965,7 +979,12 @@ internal fun CreatePlaylistDialog(
   onCreate: (String) -> Unit
 ) {
   var name by remember { mutableStateOf("") }
-  val presets = listOf("高速提神", "夜间巡航", "无损发烧试音", "全家出行")
+  val presets = listOf(
+    stringResource(R.string.library_playlist_preset_1),
+    stringResource(R.string.library_playlist_preset_2),
+    stringResource(R.string.library_playlist_preset_3),
+    stringResource(R.string.library_playlist_preset_4)
+  )
 
   CarDialogContainer(
     onDismissRequest = onDismiss,
@@ -980,7 +999,7 @@ internal fun CreatePlaylistDialog(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "新建车载自定义歌单",
+          text = stringResource(R.string.library_create_playlist_title),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -994,7 +1013,7 @@ internal fun CreatePlaylistDialog(
           .defaultMinSize(minHeight = 44.dp)
           .testTag("create_playlist_cancel_btn")
       ) {
-        Text("取消", color = CarTextSecondary)
+        Text(stringResource(R.string.common_cancel), color = CarTextSecondary)
       }
       Button(
         onClick = {
@@ -1010,7 +1029,7 @@ internal fun CreatePlaylistDialog(
           .defaultMinSize(minHeight = 44.dp)
           .testTag("create_playlist_confirm_btn")
       ) {
-        Text("创建", fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.common_create), fontWeight = FontWeight.Bold)
       }
     }
   ) {
@@ -1019,8 +1038,8 @@ internal fun CreatePlaylistDialog(
         value = name,
         onValueChange = { name = it },
         singleLine = true,
-        label = { Text("歌单名称", color = CarTextSecondary) },
-        placeholder = { Text("例如：高速提神 / 深夜爵士", color = CarTextMuted) },
+        label = { Text(stringResource(R.string.library_create_playlist_label), color = CarTextSecondary) },
+        placeholder = { Text(stringResource(R.string.library_create_playlist_placeholder), color = CarTextMuted) },
         colors = OutlinedTextFieldDefaults.colors(
           focusedBorderColor = CarCyan,
           unfocusedBorderColor = CarBorder,
@@ -1033,7 +1052,7 @@ internal fun CreatePlaylistDialog(
           .testTag("create_playlist_name_input")
       )
 
-      Text(text = "快速命名建议：", fontSize = 12.sp, color = CarTextSecondary)
+      Text(text = stringResource(R.string.library_create_playlist_suggestions), fontSize = 12.sp, color = CarTextSecondary)
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { preset ->
           Box(
@@ -1067,7 +1086,7 @@ internal fun AddToPlaylistDialog(
     title = {
       Column {
         Text(
-          text = "加入自定义歌单",
+          text = stringResource(R.string.library_add_to_playlist_title),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -1089,14 +1108,14 @@ internal fun AddToPlaylistDialog(
           .defaultMinSize(minHeight = 44.dp)
           .testTag("add_to_playlist_close_btn")
       ) {
-        Text("关闭", color = CarTextSecondary)
+        Text(stringResource(R.string.common_close), color = CarTextSecondary)
       }
     }
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       if (playlists.isEmpty()) {
         Text(
-          text = "暂无歌单，请在下方输入名称快速创建并加入：",
+          text = stringResource(R.string.library_add_to_playlist_empty),
           fontSize = 12.5.sp,
           color = CarTextSecondary
         )
@@ -1142,7 +1161,11 @@ internal fun AddToPlaylistDialog(
                 )
               }
               Text(
-                text = if (alreadyIn) "已加入" else "${pl.trackIds.size} 首",
+                text = if (alreadyIn) {
+                  stringResource(R.string.library_add_to_playlist_added)
+                } else {
+                  stringResource(R.string.library_count_songs, pl.trackIds.size)
+                },
                 fontSize = 12.sp,
                 color = if (alreadyIn) CarGreen else CarTextSecondary
               )
@@ -1160,7 +1183,13 @@ internal fun AddToPlaylistDialog(
           value = quickNewName,
           onValueChange = { quickNewName = it },
           singleLine = true,
-          placeholder = { Text("新建歌单并直接加入...", color = CarTextMuted, fontSize = 12.sp) },
+          placeholder = {
+            Text(
+              stringResource(R.string.library_add_to_playlist_quick_hint),
+              color = CarTextMuted,
+              fontSize = 12.sp
+            )
+          },
           colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = CarCyan,
             unfocusedBorderColor = CarBorder,
@@ -1185,7 +1214,7 @@ internal fun AddToPlaylistDialog(
             .defaultMinSize(minHeight = 48.dp)
             .testTag("quick_new_playlist_confirm_btn")
         ) {
-          Text("新建并加入", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          Text(stringResource(R.string.library_add_to_playlist_quick_btn), fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
       }
     }

@@ -1,28 +1,37 @@
 package com.liuyuanjun.sonpick.model
 
+import androidx.annotation.StringRes
+import com.liuyuanjun.sonpick.R
+import com.liuyuanjun.sonpick.util.CarStrings
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
 
-enum class LibraryTab(val label: String) {
-  SONGS("全部歌曲"),
-  ALBUMS("专辑"),
-  ARTISTS("艺术家"),
-  FAVORITES("我喜欢"),
-  RECENT("常听/历史"),
-  FOLDERS("文件夹"),
-  PLAYLISTS("歌单")
+enum class LibraryTab(@StringRes val labelRes: Int, private val fallbackLabel: String) {
+  SONGS(R.string.library_tab_songs, "Songs"),
+  ALBUMS(R.string.library_tab_albums, "Albums"),
+  ARTISTS(R.string.library_tab_artists, "Artists"),
+  FAVORITES(R.string.library_tab_favorites, "Favorites"),
+  RECENT(R.string.library_tab_recent, "History"),
+  FOLDERS(R.string.library_tab_folders, "Folders"),
+  PLAYLISTS(R.string.library_tab_playlists, "Playlists");
+
+  val label: String
+    get() = CarStrings.get(labelRes, fallbackLabel)
 }
 
-enum class LibraryQueueType(val prefix: String) {
-  ALL_SONGS("全部歌曲"),
-  ALBUM("专辑"),
-  ARTIST("艺术家"),
-  FAVORITES("我喜欢"),
-  RECENT("最近播放"),
-  MOST_PLAYED("常听热曲"),
-  FOLDER("文件夹"),
-  CUSTOM_PLAYLIST("自定义歌单")
+enum class LibraryQueueType(@StringRes val prefixRes: Int, private val fallbackPrefix: String) {
+  ALL_SONGS(R.string.queue_type_all_songs, "All Songs"),
+  ALBUM(R.string.queue_type_album, "Album"),
+  ARTIST(R.string.queue_type_artist, "Artist"),
+  FAVORITES(R.string.queue_type_favorites, "Favorites"),
+  RECENT(R.string.queue_type_recent, "Recent"),
+  MOST_PLAYED(R.string.queue_type_most_played, "Most Played"),
+  FOLDER(R.string.queue_type_folder, "Folder"),
+  CUSTOM_PLAYLIST(R.string.queue_type_custom_playlist, "Playlist");
+
+  val prefix: String
+    get() = CarStrings.get(prefixRes, fallbackPrefix)
 }
 
 data class IndexedSong(
@@ -121,19 +130,28 @@ data class BatchDownloadProgress(
  * - Aggregates into AlbumGroup and ArtistGroup collections with natural track sorting
  */
 object LibraryGroupingEngine {
-  const val UNKNOWN_ALBUM = "未知专辑"
-  const val UNKNOWN_ARTIST = "未知艺术家"
-  const val VARIOUS_ARTISTS = "多位艺术家"
+  val UNKNOWN_ALBUM: String
+    get() = CarStrings.get(R.string.unknown_album, "Unknown Album")
+  val UNKNOWN_ARTIST: String
+    get() = CarStrings.get(R.string.unknown_artist, "Unknown Artist")
+  val VARIOUS_ARTISTS: String
+    get() = CarStrings.get(R.string.various_artists, "Various Artists")
 
   private val PLACEHOLDER_ALBUMS = setOf(
     "",
     "unknown",
     "<unknown>",
     "unknown album",
+    "single",
+    "private cloud",
+    "private cloud album",
+    "local media",
+    "usb / tf",
     "未知",
     "未知专辑",
     "未分类",
     "私有云曲库",
+    "私有云专辑",
     "云端曲库",
     "本地音乐",
     "车载u盘",
@@ -152,6 +170,7 @@ object LibraryGroupingEngine {
     "unknown",
     "<unknown>",
     "unknown artist",
+    "various artists",
     "未知",
     "未知歌手",
     "未知艺术家",
@@ -527,7 +546,7 @@ object LibraryGroupingEngine {
     val folderGroups = grouped.entries.map { (key, rawTracks) ->
       val sortedTracks = rawTracks.sortedWith(trackNaturalComparator)
       val folderPath = canonicalPaths[key] ?: "/"
-      val folderName = displayNames[key] ?: "本机媒体库"
+      val folderName = displayNames[key] ?: CarStrings.get(R.string.local_media_library, "Local Media")
       val isUsb = sortedTracks.any { it.source == MediaSource.U_DISK }
       val leadTrack = sortedTracks.first()
       val bestCover = pickBestCover(sortedTracks)
@@ -571,7 +590,7 @@ object LibraryGroupingEngine {
   private fun resolveLocalFolderPathAndName(item: MediaItem): Pair<String, String> {
     val raw = item.mediaUrl.trim()
     if (raw.isEmpty() || raw.startsWith("content://", ignoreCase = true)) {
-      return "content://media" to "本机媒体库"
+      return "content://media" to CarStrings.get(R.string.local_media_library, "Local Media")
     }
     val cleaned = raw
       .removePrefix("file://")
@@ -580,12 +599,20 @@ object LibraryGroupingEngine {
       .substringBefore('#')
     val lastSlash = cleaned.lastIndexOf('/')
     if (lastSlash <= 0) {
-      val rootName = if (item.source == MediaSource.U_DISK) "车载U盘根目录" else "本地根目录"
+      val rootName = if (item.source == MediaSource.U_DISK) {
+        CarStrings.get(R.string.usb_root_folder, "USB Root")
+      } else {
+        CarStrings.get(R.string.local_root_folder, "Local Root")
+      }
       return "/" to rootName
     }
     val parentPath = cleaned.substring(0, lastSlash)
     val folderName = parentPath.substringAfterLast('/').ifBlank {
-      if (item.source == MediaSource.U_DISK) "车载U盘根目录" else "本地根目录"
+      if (item.source == MediaSource.U_DISK) {
+        CarStrings.get(R.string.usb_root_folder, "USB Root")
+      } else {
+        CarStrings.get(R.string.local_root_folder, "Local Root")
+      }
     }
     return parentPath to folderName
   }

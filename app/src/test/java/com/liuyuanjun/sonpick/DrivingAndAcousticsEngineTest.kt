@@ -124,7 +124,7 @@ class DrivingAndAcousticsEngineTest {
     // OFF stays strictly 1.0f at all speeds
     assertEquals(1.0f, SpeedVolumeCompensator.computeMultiplier(0, GalaSensitivity.OFF), 0.0001f)
     assertEquals(1.0f, SpeedVolumeCompensator.computeMultiplier(120, GalaSensitivity.OFF), 0.0001f)
-    assertEquals("已关闭", SpeedVolumeCompensator.formatLiveBoostLabel(80, GalaSensitivity.OFF))
+    assertEquals("Off", SpeedVolumeCompensator.formatLiveBoostLabel(80, GalaSensitivity.OFF))
 
     // STANDARD curve: standstill == 30km/h baseline, increases at 75km/h, reaches 1.0f at 120km/h
     val v0 = SpeedVolumeCompensator.computeMultiplier(0, GalaSensitivity.STANDARD)
@@ -137,7 +137,8 @@ class DrivingAndAcousticsEngineTest {
     assertTrue("Expected v120 ($v120) > v75 ($v75)", v120 > v75)
     assertEquals(1.0f, v120, 0.0001f)
 
-    assertTrue(SpeedVolumeCompensator.formatLiveBoostLabel(100, GalaSensitivity.STRONG).contains("补偿 +"))
+    val liveBoostLabel = SpeedVolumeCompensator.formatLiveBoostLabel(100, GalaSensitivity.STRONG)
+    assertTrue("Unexpected GALA live boost label: $liveBoostLabel", liveBoostLabel.contains("+") && liveBoostLabel.contains("100 km/h"))
   }
 
   @Test

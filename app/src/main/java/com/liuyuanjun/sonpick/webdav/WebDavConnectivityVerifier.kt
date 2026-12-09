@@ -1,6 +1,8 @@
 package com.liuyuanjun.sonpick.webdav
 
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.WebDavConnectivityResult
+import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -53,8 +55,11 @@ object WebDavConnectivityVerifier {
         isSuccess = false,
         httpStatusCode = 0,
         latencyMs = 0,
-        title = "URL地址为空",
-        detailMessage = "请输入有效的 WebDAV 服务器地址 (例如 https://nas.domain.com:5006/music 或 http://192.168.1.10:5244/dav)"
+        title = CarStrings.get(R.string.webdav_err_blank_url_title, "Server URL is Empty"),
+        detailMessage = CarStrings.get(
+          R.string.webdav_err_blank_url_detail,
+          "Enter a valid WebDAV server URL (e.g. https://nas.domain.com:5006/music or http://192.168.1.10:5244/dav)"
+        )
       )
     }
 
@@ -104,8 +109,11 @@ object WebDavConnectivityVerifier {
             isSuccess = true,
             httpStatusCode = code,
             latencyMs = latency,
-            title = "连接成功",
-            detailMessage = "已成功连接到您的云端音乐库，网络通畅，可随时播放无损音乐。",
+            title = CarStrings.get(R.string.webdav_ok_207_title, "Connected"),
+            detailMessage = CarStrings.get(
+              R.string.webdav_ok_207_detail,
+              "Connected to your WebDAV music library. Network is healthy for lossless streaming."
+            ),
             serverHeader = serverHeader,
             davComplianceHeader = davHeader ?: "1, 2, extended",
             responseBodyExcerpt = bodyExcerpt
@@ -117,8 +125,11 @@ object WebDavConnectivityVerifier {
             isSuccess = true,
             httpStatusCode = code,
             latencyMs = latency,
-            title = "连接正常",
-            detailMessage = "服务器响应良好，身份验证通过，可随时畅听媒体。",
+            title = CarStrings.get(R.string.webdav_ok_200_title, "Connection OK"),
+            detailMessage = CarStrings.get(
+              R.string.webdav_ok_200_detail,
+              "Server responded normally and authentication succeeded."
+            ),
             serverHeader = serverHeader,
             davComplianceHeader = davHeader ?: "HTTP/1.1 Compatible",
             responseBodyExcerpt = bodyExcerpt
@@ -129,8 +140,11 @@ object WebDavConnectivityVerifier {
             isSuccess = false,
             httpStatusCode = code,
             latencyMs = latency,
-            title = "账号或密码错误",
-            detailMessage = "服务器拒绝了访问请求，请检查用户名或访问密码。",
+            title = CarStrings.get(R.string.webdav_err_401_title, "Invalid Username or Password"),
+            detailMessage = CarStrings.get(
+              R.string.webdav_err_401_detail,
+              "Access denied by server. Please check your credentials."
+            ),
             serverHeader = serverHeader
           )
         }
@@ -139,8 +153,11 @@ object WebDavConnectivityVerifier {
             isSuccess = false,
             httpStatusCode = code,
             latencyMs = latency,
-            title = "访问权限受限",
-            detailMessage = "服务器已响应，但该账号无权访问指定目录，请检查读取权限。",
+            title = CarStrings.get(R.string.webdav_err_403_title, "Permission Denied"),
+            detailMessage = CarStrings.get(
+              R.string.webdav_err_403_detail,
+              "Server reachable, but this account lacks read permission for the folder."
+            ),
             serverHeader = serverHeader
           )
         }
@@ -149,8 +166,11 @@ object WebDavConnectivityVerifier {
             isSuccess = false,
             httpStatusCode = code,
             latencyMs = latency,
-            title = "音乐路径未找到",
-            detailMessage = "服务器已连通，但该音乐文件夹路径不存在，请检查路径地址。",
+            title = CarStrings.get(R.string.webdav_err_404_title, "Music Path Not Found"),
+            detailMessage = CarStrings.get(
+              R.string.webdav_err_404_detail,
+              "Server reachable, but the specified folder path does not exist."
+            ),
             serverHeader = serverHeader
           )
         }
@@ -160,8 +180,11 @@ object WebDavConnectivityVerifier {
             isSuccess = true,
             httpStatusCode = code,
             latencyMs = latency,
-            title = "服务器已响应 (405 根路径就绪)",
-            detailMessage = "服务器在线并响应了握手，建议进入子媒体目录进行资源挂载。",
+            title = CarStrings.get(R.string.webdav_ok_405_title, "Server Online (HTTP 405)"),
+            detailMessage = CarStrings.get(
+              R.string.webdav_ok_405_detail,
+              "Server responded to handshake. Browse into a media subfolder to mount tracks."
+            ),
             serverHeader = serverHeader,
             davComplianceHeader = davHeader
           )
@@ -171,8 +194,17 @@ object WebDavConnectivityVerifier {
             isSuccess = code in 200..399,
             httpStatusCode = code,
             latencyMs = latency,
-            title = if (code in 200..399) "连接成功 (HTTP $code)" else "服务器返回异常 (HTTP $code)",
-            detailMessage = "服务器响应状态码: $code，服务标识: $serverHeader",
+            title = if (code in 200..399) {
+              CarStrings.format(R.string.webdav_status_ok_generic, "Connected (HTTP %d)", code)
+            } else {
+              CarStrings.format(R.string.webdav_status_err_generic, "Server Error (HTTP %d)", code)
+            },
+            detailMessage = CarStrings.format(
+              R.string.webdav_status_detail_generic,
+              "HTTP status: %d, Server: %s",
+              code,
+              serverHeader
+            ),
             serverHeader = serverHeader
           )
         }
@@ -183,8 +215,12 @@ object WebDavConnectivityVerifier {
         isSuccess = false,
         httpStatusCode = 0,
         latencyMs = latency,
-        title = "DNS 域名解析失败",
-        detailMessage = "无法解析主机名: ${e.message}。请检查车机网络连接，或确认域名/局域网IP是否输入正确。"
+        title = CarStrings.get(R.string.webdav_err_dns_title, "DNS Resolution Failed"),
+        detailMessage = CarStrings.format(
+          R.string.webdav_err_dns_detail,
+          "Unable to resolve host: %s. Check car network connection or server address.",
+          e.message ?: ""
+        )
       )
     } catch (e: SocketTimeoutException) {
       val latency = System.currentTimeMillis() - startTime
@@ -192,8 +228,11 @@ object WebDavConnectivityVerifier {
         isSuccess = false,
         httpStatusCode = 0,
         latencyMs = latency,
-        title = "连接超时 (Timeout)",
-        detailMessage = "在 8 秒内未收到服务器响应。请检查车机热点信号、路由器防火墙或外网端口映射(如5006/5244)。"
+        title = CarStrings.get(R.string.webdav_err_timeout_title, "Connection Timeout"),
+        detailMessage = CarStrings.get(
+          R.string.webdav_err_timeout_detail,
+          "No response within 8 seconds. Check hotspot signal, firewall, or port forwarding (e.g. 5006/5244)."
+        )
       )
     } catch (e: ConnectException) {
       val latency = System.currentTimeMillis() - startTime
@@ -201,8 +240,11 @@ object WebDavConnectivityVerifier {
         isSuccess = false,
         httpStatusCode = 0,
         latencyMs = latency,
-        title = "连接被拒绝 (Connection Refused)",
-        detailMessage = "无法连接至指定端口。请确认 NAS/Alist 服务器上的 WebDAV 服务是否已启动且端口正确。"
+        title = CarStrings.get(R.string.webdav_err_refused_title, "Connection Refused"),
+        detailMessage = CarStrings.get(
+          R.string.webdav_err_refused_detail,
+          "Unable to connect to the port. Verify that WebDAV is running on your NAS/Alist server."
+        )
       )
     } catch (e: SSLHandshakeException) {
       val latency = System.currentTimeMillis() - startTime
@@ -210,8 +252,12 @@ object WebDavConnectivityVerifier {
         isSuccess = false,
         httpStatusCode = 0,
         latencyMs = latency,
-        title = "SSL 证书或 TLS 协议握手失败",
-        detailMessage = "HTTPS 安全连接建立失败 (${e.localizedMessage ?: "SSL握手失败"})。若为自签名证书或内网IP，可尝试改为 http:// 协议。"
+        title = CarStrings.get(R.string.webdav_err_ssl_title, "SSL / TLS Handshake Failed"),
+        detailMessage = CarStrings.format(
+          R.string.webdav_err_ssl_detail,
+          "HTTPS handshake failed (%s). For self-signed certificates or LAN IPs, try http://.",
+          e.localizedMessage ?: CarStrings.get(R.string.webdav_err_ssl_fallback, "SSL handshake failed")
+        )
       )
     } catch (e: Exception) {
       val latency = System.currentTimeMillis() - startTime
@@ -219,8 +265,12 @@ object WebDavConnectivityVerifier {
         isSuccess = false,
         httpStatusCode = 0,
         latencyMs = latency,
-        title = "网络异常",
-        detailMessage = "连接测试失败: ${e.localizedMessage ?: e.javaClass.simpleName}"
+        title = CarStrings.get(R.string.webdav_err_network_title, "Network Error"),
+        detailMessage = CarStrings.format(
+          R.string.webdav_err_network_detail,
+          "Connectivity test failed: %s",
+          e.localizedMessage ?: e.javaClass.simpleName
+        )
       )
     }
   }

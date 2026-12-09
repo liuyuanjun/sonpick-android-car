@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.ArtistGroup
 import com.liuyuanjun.sonpick.model.IndexedSong
 import com.liuyuanjun.sonpick.model.MediaItem
@@ -167,20 +169,20 @@ internal fun SongsListContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
         PrimaryActionButton(
-          label = "播放全部",
+          label = stringResource(R.string.common_play_all),
           icon = Icons.Default.PlayArrow,
           onClick = onPlayAll,
           testTag = "${listTestTag}_play_all_btn"
         )
         SecondaryActionButton(
-          label = "随机播放",
+          label = stringResource(R.string.common_shuffle_play),
           icon = Icons.Default.Shuffle,
           onClick = onShuffleAll,
           testTag = "${listTestTag}_shuffle_all_btn"
         )
         if (onBatchDownload != null && uncachedCloudCount > 0) {
           SecondaryActionButton(
-            label = "一键离线 ($uncachedCloudCount)",
+            label = stringResource(R.string.library_offline_batch_btn_full, uncachedCloudCount),
             icon = Icons.Default.CloudDownload,
             onClick = onBatchDownload,
             testTag = "${listTestTag}_batch_download_btn"
@@ -189,7 +191,7 @@ internal fun SongsListContent(
       }
 
       Text(
-        text = "$sectionLabel · ${songs.size} 首",
+        text = stringResource(R.string.library_section_count, sectionLabel, songs.size),
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         color = CarTextSecondary
@@ -238,7 +240,7 @@ internal fun SongsListContent(
                   color = CarBorder.copy(alpha = 0.45f)
                 )
                 Text(
-                  text = "${row.count}首",
+                  text = stringResource(R.string.library_letter_count, row.count),
                   fontSize = 10.5.sp,
                   color = CarTextMuted
                 )
@@ -348,7 +350,7 @@ private fun LibrarySongRowCard(
         coverUrl = track.coverUrl,
         gradientStart = track.gradientStart,
         gradientEnd = track.gradientEnd,
-        contentDescription = "${track.title} 封面",
+        contentDescription = stringResource(R.string.library_playlist_cover_cd, track.title),
         modifier = Modifier.fillMaxSize()
       )
       if (isCurrent) {
@@ -360,7 +362,7 @@ private fun LibrarySongRowCard(
         ) {
           Icon(
             imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-            contentDescription = if (isPlaying) "正在播放" else "当前选中",
+            contentDescription = stringResource(if (isPlaying) R.string.common_now_playing else R.string.common_selected),
             tint = CarCyan,
             modifier = Modifier.size(20.dp)
           )
@@ -379,8 +381,9 @@ private fun LibrarySongRowCard(
         overflow = TextOverflow.Ellipsis
       )
       Spacer(modifier = Modifier.height(2.dp))
+      val unknownArtist = stringResource(R.string.unknown_artist)
       val subtitle = buildString {
-        append(track.artist.ifBlank { "未知艺术家" })
+        append(track.artist.ifBlank { unknownArtist })
         if (track.album.isNotBlank()) {
           append(" · ")
           append(track.album)
@@ -423,7 +426,7 @@ private fun LibrarySongRowCard(
     if (isPreloaded) {
       Icon(
         imageVector = Icons.Default.OfflineBolt,
-        contentDescription = "已本地缓存",
+        contentDescription = stringResource(R.string.library_local_cached_cd),
         tint = CarGreen,
         modifier = Modifier.size(15.dp)
       )
@@ -447,7 +450,7 @@ private fun LibrarySongRowCard(
       ) {
         Icon(
           imageVector = Icons.Default.PlaylistAdd,
-          contentDescription = "加入歌单 ${track.title}",
+          contentDescription = stringResource(R.string.library_add_song_playlist_cd, track.title),
           tint = CarTextSecondary,
           modifier = Modifier.size(20.dp)
         )
@@ -463,7 +466,11 @@ private fun LibrarySongRowCard(
     ) {
       Icon(
         imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-        contentDescription = if (isFavorite) "取消收藏 ${track.title}" else "收藏 ${track.title}",
+        contentDescription = if (isFavorite) {
+          stringResource(R.string.library_unfav_song_cd, track.title)
+        } else {
+          stringResource(R.string.library_fav_song_cd, track.title)
+        },
         tint = if (isFavorite) Color(0xFFFF4D6D) else CarTextMuted,
         modifier = Modifier.size(20.dp)
       )
@@ -609,7 +616,7 @@ private fun ArtistCircleGridCard(
       ) {
         Icon(
           imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-          contentDescription = "播放艺术家 ${artist.name}",
+          contentDescription = stringResource(R.string.library_play_artist_cd, artist.name),
           tint = if (isActive) MaterialTheme.colorScheme.onPrimary else CarCyan,
           modifier = Modifier.size(20.dp)
         )
@@ -632,7 +639,7 @@ private fun ArtistCircleGridCard(
     Spacer(modifier = Modifier.height(2.dp))
 
     Text(
-      text = "${artist.albumCount}专辑 · ${artist.trackCount}首",
+      text = stringResource(R.string.library_artist_stats_short, artist.albumCount, artist.trackCount),
       fontSize = 11.5.sp,
       color = CarTextSecondary,
       maxLines = 1,
@@ -723,7 +730,7 @@ internal fun FloatingMiniPlayerBadge(
         }
         AsyncImage(
           model = imageRequest,
-          contentDescription = "返回正在播放：${currentMedia.title}",
+          contentDescription = stringResource(R.string.library_floating_return_cd, currentMedia.title),
           contentScale = ContentScale.Crop,
           modifier = Modifier
             .fillMaxSize()
@@ -753,7 +760,7 @@ internal fun FloatingMiniPlayerBadge(
     ) {
       Icon(
         imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-        contentDescription = if (isPlaying) "正在播放，点击返回主控" else "已暂停，点击返回主控",
+        contentDescription = stringResource(if (isPlaying) R.string.library_floating_playing_cd else R.string.library_floating_paused_cd),
         tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary else CarTextPrimary,
         modifier = Modifier.size(12.dp)
       )

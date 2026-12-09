@@ -11,7 +11,9 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.Choreographer
 import androidx.annotation.RequiresApi
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.CarSystemHealth
+import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,9 +111,7 @@ object CarSystemHealthMonitor {
     }
 
     monitorJob = scope.launch {
-      val hwDecoder = cachedHwDecoderLabel ?: detectHardwareDecoderStatus().also {
-        cachedHwDecoderLabel = it
-      }
+      val hwDecoder = detectHardwareDecoderStatus(appCtx)
       val preloadEngine = try {
         CarGaplessPreloadEngine.getInstance(appCtx)
       } catch (_: Throwable) {
@@ -221,19 +221,24 @@ object CarSystemHealthMonitor {
     }
   }
 
-  private fun detectHardwareDecoderStatus(): String {
+  private fun detectHardwareDecoderStatus(context: Context? = null): String {
     return try {
       val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
       val hwDecoders = codecs.count { info ->
         !info.isEncoder && isHardwareCodec(info)
       }
       if (hwDecoders > 0) {
-        "VPU 硬件解码可用 ($hwDecoders 路)"
+        CarStrings.format(
+          R.string.health_hw_decoder_available,
+          "VPU Hardware Decoding (%d codecs)",
+          hwDecoders,
+          context = context
+        )
       } else {
-        "标准软件解码模式"
+        CarStrings.get(R.string.health_hw_decoder_sw, "Standard Software Decoding", context)
       }
     } catch (_: Throwable) {
-      "标准媒体解码模式"
+      CarStrings.get(R.string.health_hw_decoder_generic, "Standard Media Decoding", context)
     }
   }
 

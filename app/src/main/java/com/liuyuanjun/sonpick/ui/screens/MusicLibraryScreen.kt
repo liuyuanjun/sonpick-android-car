@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +97,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.data.db.PlayHistoryEntity
 import com.liuyuanjun.sonpick.model.AlbumGroup
 import com.liuyuanjun.sonpick.model.ArtistGroup
@@ -124,6 +126,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
+import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -353,9 +356,10 @@ fun MusicLibraryScreen(
                   } else {
                     val queueTracks = remember(displayedSongs) { displayedSongs.map { it.item } }
                     val sourceScopeTag = selectedSource?.name ?: "ALL"
+                    val allSongsLabel = stringResource(R.string.queue_type_all_songs)
                     SongsListContent(
                       songs = displayedSongs,
-                      sectionLabel = "全部歌曲",
+                      sectionLabel = allSongsLabel,
                       listTestTag = "all_songs_list",
                       currentMedia = currentMedia,
                       isPlaying = isPlaying,
@@ -365,7 +369,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           queueTracks,
                           null,
-                          "全部歌曲",
+                          allSongsLabel,
                           LibraryQueueType.ALL_SONGS,
                           "all_songs:$sourceScopeTag",
                           false
@@ -375,7 +379,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           queueTracks,
                           null,
-                          "全部歌曲",
+                          allSongsLabel,
                           LibraryQueueType.ALL_SONGS,
                           "all_songs:$sourceScopeTag",
                           true
@@ -385,7 +389,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           queueTracks,
                           track,
-                          "全部歌曲",
+                          allSongsLabel,
                           LibraryQueueType.ALL_SONGS,
                           "all_songs:$sourceScopeTag",
                           false
@@ -467,9 +471,10 @@ fun MusicLibraryScreen(
                       favTracks.count { it.source == MediaSource.WEBDAV && !it.isVideo && !isTrackPreloaded(it.id) }
                     }
                     val sourceScopeTag = selectedSource?.name ?: "ALL"
+                    val favoritesLabel = stringResource(R.string.queue_type_favorites)
                     SongsListContent(
                       songs = displayedFavorites,
-                      sectionLabel = "我喜欢",
+                      sectionLabel = favoritesLabel,
                       listTestTag = "favorites_songs_list",
                       currentMedia = currentMedia,
                       isPlaying = isPlaying,
@@ -479,7 +484,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           favTracks,
                           null,
-                          "我喜欢",
+                          favoritesLabel,
                           LibraryQueueType.FAVORITES,
                           "favorites:$sourceScopeTag",
                           false
@@ -489,7 +494,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           favTracks,
                           null,
-                          "我喜欢",
+                          favoritesLabel,
                           LibraryQueueType.FAVORITES,
                           "favorites:$sourceScopeTag",
                           true
@@ -499,7 +504,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           favTracks,
                           track,
-                          "我喜欢",
+                          favoritesLabel,
                           LibraryQueueType.FAVORITES,
                           "favorites:$sourceScopeTag",
                           false
@@ -508,7 +513,7 @@ fun MusicLibraryScreen(
                       onToggleFavorite = onToggleFavorite,
                       onAddToPlaylist = { track -> trackPendingAddToPlaylist = track },
                       uncachedCloudCount = uncachedFavCloud,
-                      onBatchDownload = { onBatchOfflineDownload(favTracks, "我喜欢") },
+                      onBatchDownload = { onBatchOfflineDownload(favTracks, favoritesLabel) },
                       onRequestTrackCover = onRequestTrackCover,
                       listState = favoritesListState,
                       modifier = Modifier.weight(1f)
@@ -555,7 +560,7 @@ fun MusicLibraryScreen(
                         onPlayTrackList(
                           folder.tracks,
                           null,
-                          "文件夹 · ${folder.name}",
+                          CarStrings.format(R.string.queue_label_folder, "Folder · %1\$s", folder.name),
                           LibraryQueueType.FOLDER,
                           folder.id,
                           false
@@ -579,7 +584,7 @@ fun MusicLibraryScreen(
                       onPlayTrackList(
                         tracks,
                         null,
-                        "歌单 · ${pl.name}",
+                        CarStrings.format(R.string.queue_label_playlist, "Playlist · %1\$s", pl.name),
                         LibraryQueueType.CUSTOM_PLAYLIST,
                         pl.id,
                         false
@@ -647,6 +652,7 @@ fun MusicLibraryScreen(
           is LibraryDetailTarget.Folder -> {
             val folder = selectedFolder
             if (folder != null) {
+              val folderQueueLabel = stringResource(R.string.queue_label_folder, folder.name)
               FolderDetailView(
                 folder = folder,
                 currentMedia = currentMedia,
@@ -659,7 +665,7 @@ fun MusicLibraryScreen(
                   onPlayTrackList(
                     folder.tracks,
                     null,
-                    "文件夹 · ${folder.name}",
+                    folderQueueLabel,
                     LibraryQueueType.FOLDER,
                     folder.id,
                     false
@@ -669,7 +675,7 @@ fun MusicLibraryScreen(
                   onPlayTrackList(
                     folder.tracks,
                     null,
-                    "文件夹 · ${folder.name}",
+                    folderQueueLabel,
                     LibraryQueueType.FOLDER,
                     folder.id,
                     true
@@ -679,7 +685,7 @@ fun MusicLibraryScreen(
                   onPlayTrackList(
                     folder.tracks,
                     track,
-                    "文件夹 · ${folder.name}",
+                    folderQueueLabel,
                     LibraryQueueType.FOLDER,
                     folder.id,
                     false
@@ -697,6 +703,7 @@ fun MusicLibraryScreen(
               val playlistTracks = remember(playlist.trackIds, mediaById) {
                 playlist.trackIds.mapNotNull { mediaById[it] }
               }
+              val playlistQueueLabel = stringResource(R.string.queue_label_playlist, playlist.name)
               CustomPlaylistDetailView(
                 playlist = playlist,
                 tracks = playlistTracks,
@@ -710,7 +717,7 @@ fun MusicLibraryScreen(
                   onPlayTrackList(
                     playlistTracks,
                     null,
-                    "歌单 · ${playlist.name}",
+                    playlistQueueLabel,
                     LibraryQueueType.CUSTOM_PLAYLIST,
                     playlist.id,
                     false
@@ -720,7 +727,7 @@ fun MusicLibraryScreen(
                   onPlayTrackList(
                     playlistTracks,
                     null,
-                    "歌单 · ${playlist.name}",
+                    playlistQueueLabel,
                     LibraryQueueType.CUSTOM_PLAYLIST,
                     playlist.id,
                     true
@@ -731,7 +738,7 @@ fun MusicLibraryScreen(
                   onPlayTrackList(
                     playlistTracks,
                     track,
-                    "歌单 · ${playlist.name}",
+                    playlistQueueLabel,
                     LibraryQueueType.CUSTOM_PLAYLIST,
                     playlist.id,
                     false
@@ -799,14 +806,14 @@ private fun LibraryRootHeader(
     ) {
       // Row 1: Unified Single-Row 44dp Header + 7-Tab Scrollable Segmented Switcher + Search + Compact Close
       CarSubScreenHeader(
-        title = "音乐库",
+        title = stringResource(R.string.library_title),
         icon = Icons.Default.LibraryMusic,
         iconTint = CarCyan,
         showBackArrow = false,
         showCloseButton = true,
         onClose = onClose,
         closeButtonTestTag = "close_music_library_btn",
-        closeContentDescription = "关闭音乐库",
+        closeContentDescription = stringResource(R.string.library_close_cd),
         centerContent = {
           Row(
             modifier = Modifier
@@ -819,49 +826,49 @@ private fun LibraryRootHeader(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
           ) {
             LibrarySegmentedTab(
-              label = "全部 $songCount",
+              label = "${stringResource(R.string.library_tab_songs)} $songCount",
               icon = Icons.Default.MusicNote,
               isSelected = activeTab == LibraryTab.SONGS,
               onClick = { onSelectTab(LibraryTab.SONGS) },
               testTag = "library_tab_songs"
             )
             LibrarySegmentedTab(
-              label = "专辑 $albumCount",
+              label = "${stringResource(R.string.library_tab_albums)} $albumCount",
               icon = Icons.Default.Album,
               isSelected = activeTab == LibraryTab.ALBUMS,
               onClick = { onSelectTab(LibraryTab.ALBUMS) },
               testTag = "library_tab_albums"
             )
             LibrarySegmentedTab(
-              label = "艺术家 $artistCount",
+              label = "${stringResource(R.string.library_tab_artists)} $artistCount",
               icon = Icons.Default.Person,
               isSelected = activeTab == LibraryTab.ARTISTS,
               onClick = { onSelectTab(LibraryTab.ARTISTS) },
               testTag = "library_tab_artists"
             )
             LibrarySegmentedTab(
-              label = "我喜欢 $favoriteCount",
+              label = "${stringResource(R.string.library_tab_favorites)} $favoriteCount",
               icon = Icons.Default.Favorite,
               isSelected = activeTab == LibraryTab.FAVORITES,
               onClick = { onSelectTab(LibraryTab.FAVORITES) },
               testTag = "library_tab_favorites"
             )
             LibrarySegmentedTab(
-              label = "常听 $recentCount",
+              label = "${stringResource(R.string.library_tab_recent)} $recentCount",
               icon = Icons.Default.History,
               isSelected = activeTab == LibraryTab.RECENT,
               onClick = { onSelectTab(LibraryTab.RECENT) },
               testTag = "library_tab_recent"
             )
             LibrarySegmentedTab(
-              label = "文件夹 $folderCount",
+              label = "${stringResource(R.string.library_tab_folders)} $folderCount",
               icon = Icons.Default.Folder,
               isSelected = activeTab == LibraryTab.FOLDERS,
               onClick = { onSelectTab(LibraryTab.FOLDERS) },
               testTag = "library_tab_folders"
             )
             LibrarySegmentedTab(
-              label = "歌单 $playlistCount",
+              label = "${stringResource(R.string.library_tab_playlists)} $playlistCount",
               icon = Icons.Default.QueueMusic,
               isSelected = activeTab == LibraryTab.PLAYLISTS,
               onClick = { onSelectTab(LibraryTab.PLAYLISTS) },
@@ -905,30 +912,34 @@ private fun LibraryRootHeader(
           val uDiskCount = sourceCounts[MediaSource.U_DISK]
           val webDavCount = sourceCounts[MediaSource.WEBDAV]
           val localCount = sourceCounts[MediaSource.LOCAL]
+          val filterAllText = stringResource(R.string.library_filter_all)
+          val filterUsbText = stringResource(R.string.source_usb_full)
+          val filterCloudText = stringResource(R.string.source_webdav)
+          val filterLocalText = stringResource(R.string.source_local)
 
           SourceFilterChip(
-            label = if (allCount != null) "全部 $allCount" else "全部",
+            label = if (allCount != null) "$filterAllText $allCount" else filterAllText,
             icon = null,
             isSelected = selectedSource == null,
             onClick = { onSelectSource(null) },
             testTag = "library_source_all"
           )
           SourceFilterChip(
-            label = if (uDiskCount != null) "车载U盘 $uDiskCount" else "车载U盘",
+            label = if (uDiskCount != null) "$filterUsbText $uDiskCount" else filterUsbText,
             icon = Icons.Default.Usb,
             isSelected = selectedSource == MediaSource.U_DISK,
             onClick = { onSelectSource(MediaSource.U_DISK) },
             testTag = "library_source_udisk"
           )
           SourceFilterChip(
-            label = if (webDavCount != null) "私有云 $webDavCount" else "私有云",
+            label = if (webDavCount != null) "$filterCloudText $webDavCount" else filterCloudText,
             icon = Icons.Default.Cloud,
             isSelected = selectedSource == MediaSource.WEBDAV,
             onClick = { onSelectSource(MediaSource.WEBDAV) },
             testTag = "library_source_webdav"
           )
           SourceFilterChip(
-            label = if (localCount != null) "本地 $localCount" else "本地",
+            label = if (localCount != null) "$filterLocalText $localCount" else filterLocalText,
             icon = Icons.Default.Folder,
             isSelected = selectedSource == MediaSource.LOCAL,
             onClick = { onSelectSource(MediaSource.LOCAL) },
@@ -955,7 +966,7 @@ private fun LibraryRootHeader(
               )
               Spacer(modifier = Modifier.width(5.dp))
               Text(
-                text = "当前队列：${activeQueueContext.label}",
+                text = stringResource(R.string.library_active_queue_prefix, activeQueueContext.label),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = CarCyan,
@@ -1025,7 +1036,7 @@ private fun LibrarySearchInput(
   ) {
     Icon(
       imageVector = Icons.Default.Search,
-      contentDescription = "搜索",
+      contentDescription = stringResource(R.string.common_search),
       tint = CarCyan,
       modifier = Modifier.size(16.dp)
     )
@@ -1036,7 +1047,7 @@ private fun LibrarySearchInput(
     ) {
       if (value.isEmpty()) {
         Text(
-          text = "搜索专辑、歌手或歌曲...",
+          text = stringResource(R.string.library_search_placeholder),
           fontSize = 12.sp,
           color = CarTextMuted,
           maxLines = 1,
@@ -1067,7 +1078,7 @@ private fun LibrarySearchInput(
       ) {
         Icon(
           imageVector = Icons.Default.Close,
-          contentDescription = "清空搜索",
+          contentDescription = stringResource(R.string.common_clear_search),
           tint = CarTextMuted,
           modifier = Modifier.size(16.dp)
         )
@@ -1235,7 +1246,7 @@ private fun AlbumGridCard(
         coverUrl = album.coverUrl,
         gradientStart = album.gradientStart,
         gradientEnd = album.gradientEnd,
-        contentDescription = "${album.name} 专辑封面",
+        contentDescription = stringResource(R.string.library_album_cover_cd, album.name),
         modifier = Modifier.fillMaxSize()
       )
 
@@ -1271,7 +1282,7 @@ private fun AlbumGridCard(
       ) {
         Icon(
           imageVector = if (isPlaying) Icons.Default.GraphicEq else Icons.Default.PlayArrow,
-          contentDescription = "播放专辑 ${album.name}",
+          contentDescription = stringResource(R.string.library_play_album_cd, album.name),
           tint = if (isActive) MaterialTheme.colorScheme.onPrimary else CarCyan,
           modifier = Modifier.size(22.dp)
         )
@@ -1292,7 +1303,7 @@ private fun AlbumGridCard(
     Spacer(modifier = Modifier.height(2.dp))
 
     Text(
-      text = "${album.artist} · ${album.trackCount}首",
+      text = stringResource(R.string.library_album_subtitle, album.artist, album.trackCount),
       fontSize = 11.5.sp,
       color = CarTextSecondary,
       maxLines = 1,
@@ -1361,7 +1372,7 @@ private fun AlbumDetailView(
         modifier = Modifier.fillMaxWidth()
       ) {
         DetailInlineBackButton(
-          contentDescription = "返回专辑列表",
+          contentDescription = stringResource(R.string.library_back_albums_cd),
           onBack = onBack
         )
 
@@ -1371,7 +1382,7 @@ private fun AlbumDetailView(
           coverUrl = album.coverUrl,
           gradientStart = album.gradientStart,
           gradientEnd = album.gradientEnd,
-          contentDescription = "${album.name} 专辑封面",
+          contentDescription = stringResource(R.string.library_album_cover_cd, album.name),
           modifier = Modifier
             .size(72.dp)
             .clip(CarUiTokens.CardShape)
@@ -1419,7 +1430,12 @@ private fun AlbumDetailView(
               }
             )
             Text(
-              text = "· ${album.trackCount}首 · ${formatDurationLabel(album.totalDurationSec)} · ${album.highlightFormat}",
+              text = stringResource(
+                R.string.library_album_detail_meta,
+                album.trackCount,
+                formatDurationLabel(album.totalDurationSec),
+                album.highlightFormat
+              ),
               fontSize = 11.5.sp,
               color = CarTextSecondary,
               maxLines = 1,
@@ -1435,20 +1451,20 @@ private fun AlbumDetailView(
           verticalAlignment = Alignment.CenterVertically
         ) {
           PrimaryActionButton(
-            label = "播放全部",
+            label = stringResource(R.string.common_play_all),
             icon = Icons.Default.PlayArrow,
             onClick = onPlayAll,
             testTag = "album_detail_play_all_btn"
           )
           SecondaryActionButton(
-            label = "随机",
+            label = stringResource(R.string.common_shuffle),
             icon = Icons.Default.Shuffle,
             onClick = onShuffleAll,
             testTag = "album_detail_shuffle_btn"
           )
           if (uncachedCloud > 0) {
             SecondaryActionButton(
-              label = "离线($uncachedCloud)",
+              label = stringResource(R.string.library_offline_batch_btn, uncachedCloud),
               icon = Icons.Default.CloudDownload,
               onClick = onBatchDownload,
               testTag = "album_detail_batch_download_btn"
@@ -1540,7 +1556,7 @@ private fun ArtistDetailView(
         modifier = Modifier.fillMaxWidth()
       ) {
         DetailInlineBackButton(
-          contentDescription = "返回艺术家列表",
+          contentDescription = stringResource(R.string.library_back_artists_cd),
           onBack = onBack
         )
 
@@ -1579,7 +1595,7 @@ private fun ArtistDetailView(
             }
           }
           Text(
-            text = "${artist.albumCount} 张专辑 · ${artist.trackCount} 首曲目",
+            text = stringResource(R.string.library_artist_stats, artist.albumCount, artist.trackCount),
             fontSize = 12.sp,
             color = CarTextSecondary,
             maxLines = 1
@@ -1593,13 +1609,13 @@ private fun ArtistDetailView(
           verticalAlignment = Alignment.CenterVertically
         ) {
           PrimaryActionButton(
-            label = "播放全部",
+            label = stringResource(R.string.common_play_all),
             icon = Icons.Default.PlayArrow,
             onClick = onPlayAll,
             testTag = "artist_detail_play_all_btn"
           )
           SecondaryActionButton(
-            label = "随机",
+            label = stringResource(R.string.common_shuffle),
             icon = Icons.Default.Shuffle,
             onClick = onShuffleAll,
             testTag = "artist_detail_shuffle_btn"
@@ -1621,7 +1637,7 @@ private fun ArtistDetailView(
       if (artist.albums.size > 1) {
         item(key = "artist_albums_strip") {
           Text(
-            text = "专辑 (${artist.albums.size})",
+            text = stringResource(R.string.library_artist_albums_header, artist.albums.size),
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary,
@@ -1672,7 +1688,7 @@ private fun ArtistDetailView(
                     overflow = TextOverflow.Ellipsis
                   )
                   Text(
-                    text = "${album.trackCount} 首 · ${album.highlightFormat}",
+                    text = stringResource(R.string.library_album_strip_meta, album.trackCount, album.highlightFormat),
                     fontSize = 11.sp,
                     color = CarTextSecondary,
                     maxLines = 1
@@ -1709,7 +1725,7 @@ private fun ArtistDetailView(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = "${album.name} (${album.trackCount}首)",
+                text = stringResource(R.string.library_album_section_title, album.name, album.trackCount),
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = CarTextPrimary,
@@ -1726,7 +1742,7 @@ private fun ArtistDetailView(
                 .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
               Text(
-                text = "播放此专辑",
+                text = stringResource(R.string.library_play_this_album),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 color = CarCyan
@@ -1804,7 +1820,7 @@ internal fun DetailActiveQueueBadge() {
       )
       Spacer(modifier = Modifier.width(4.dp))
       Text(
-        text = "当前队列",
+        text = stringResource(R.string.library_active_queue_badge),
         fontSize = 10.5.sp,
         fontWeight = FontWeight.Bold,
         color = CarCyan
@@ -1923,7 +1939,7 @@ internal fun LibraryTrackRow(
         if (isPlaying) {
           Icon(
             imageVector = Icons.Default.GraphicEq,
-            contentDescription = "正在播放",
+            contentDescription = stringResource(R.string.common_now_playing),
             tint = CarCyan,
             modifier = Modifier.size(18.dp)
           )
@@ -1990,13 +2006,13 @@ internal fun LibraryTrackRow(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
               imageVector = Icons.Default.OfflineBolt,
-              contentDescription = "离线就绪",
+              contentDescription = stringResource(R.string.library_offline_ready_cd),
               tint = CarGreen,
               modifier = Modifier.size(11.dp)
             )
             Spacer(modifier = Modifier.width(2.dp))
             Text(
-              text = "接力就绪",
+              text = stringResource(R.string.library_offline_ready_badge),
               fontSize = 9.5.sp,
               fontWeight = FontWeight.Bold,
               color = CarGreen
@@ -2025,7 +2041,7 @@ internal fun LibraryTrackRow(
         ) {
           Icon(
             imageVector = Icons.Default.PlaylistAdd,
-            contentDescription = "加入歌单",
+            contentDescription = stringResource(R.string.common_add_to_playlist),
             tint = CarTextSecondary,
             modifier = Modifier.size(19.dp)
           )
@@ -2041,7 +2057,7 @@ internal fun LibraryTrackRow(
         ) {
           Icon(
             imageVector = Icons.Default.DeleteOutline,
-            contentDescription = "从歌单移除",
+            contentDescription = stringResource(R.string.common_remove_from_playlist),
             tint = CarTextMuted,
             modifier = Modifier.size(18.dp)
           )
@@ -2056,7 +2072,7 @@ internal fun LibraryTrackRow(
       ) {
         Icon(
           imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-          contentDescription = if (isFavorite) "取消收藏" else "收藏",
+          contentDescription = stringResource(if (isFavorite) R.string.common_unfavorite else R.string.common_favorite),
           tint = if (isFavorite) Color(0xFFFF4D6D) else CarTextMuted,
           modifier = Modifier.size(18.dp)
         )
@@ -2154,7 +2170,7 @@ internal fun ArtistAvatar(
     if (coverModel != null) {
       AsyncImage(
         model = coverModel,
-        contentDescription = "$name 头像",
+        contentDescription = stringResource(R.string.library_artist_avatar_cd, name),
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .fillMaxSize()
@@ -2224,15 +2240,15 @@ private fun LibraryEmptyState(
       )
       Text(
         text = when {
-          isSearchEmpty -> "未找到匹配的${tab.label}"
-          tab == LibraryTab.FAVORITES -> "还没有收藏的歌曲"
-          tab == LibraryTab.FOLDERS -> "暂无本地或U盘音频目录"
-          tab == LibraryTab.RECENT -> "暂无播放历史记录"
-          tab == LibraryTab.PLAYLISTS -> "暂无自定义歌单"
-          selectedSource == MediaSource.WEBDAV -> "私有云暂无音频曲目"
-          selectedSource == MediaSource.U_DISK -> "暂未检测到车载U盘音频"
-          selectedSource == MediaSource.LOCAL -> "暂未发现本地音频曲目"
-          else -> "音乐库暂无音频曲目"
+          isSearchEmpty -> stringResource(R.string.library_empty_search, tab.label)
+          tab == LibraryTab.FAVORITES -> stringResource(R.string.library_empty_favorites)
+          tab == LibraryTab.FOLDERS -> stringResource(R.string.library_empty_folders)
+          tab == LibraryTab.RECENT -> stringResource(R.string.library_empty_recent)
+          tab == LibraryTab.PLAYLISTS -> stringResource(R.string.library_empty_playlists)
+          selectedSource == MediaSource.WEBDAV -> stringResource(R.string.library_empty_cloud)
+          selectedSource == MediaSource.U_DISK -> stringResource(R.string.library_empty_usb)
+          selectedSource == MediaSource.LOCAL -> stringResource(R.string.library_empty_local)
+          else -> stringResource(R.string.library_empty_default)
         },
         fontSize = 16.sp,
         fontWeight = FontWeight.Bold,
@@ -2240,10 +2256,10 @@ private fun LibraryEmptyState(
       )
       Text(
         text = when {
-          isSearchEmpty -> "尝试更换专辑名、艺术家名或歌曲关键词"
-          tab == LibraryTab.FAVORITES -> "在播放页面或全部歌曲中点击红心即可加入「我喜欢」"
-          tab == LibraryTab.FOLDERS -> "请插入车载 U 盘或点击下方按钮扫描本机音频目录"
-          else -> "请扫描本地/车载U盘曲目，或前往私有云连接 WebDAV 同步无损曲库"
+          isSearchEmpty -> stringResource(R.string.library_empty_hint_search)
+          tab == LibraryTab.FAVORITES -> stringResource(R.string.library_empty_hint_favorites)
+          tab == LibraryTab.FOLDERS -> stringResource(R.string.library_empty_hint_folders)
+          else -> stringResource(R.string.library_empty_hint_default)
         },
         fontSize = 12.5.sp,
         color = CarTextSecondary
@@ -2254,20 +2270,20 @@ private fun LibraryEmptyState(
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (isSearchEmpty) {
           PrimaryActionButton(
-            label = "清空搜索",
+            label = stringResource(R.string.common_clear_search),
             icon = Icons.Default.Close,
             onClick = onClearSearch,
             testTag = "library_empty_clear_search_btn"
           )
         } else if (tab != LibraryTab.FAVORITES) {
           PrimaryActionButton(
-            label = "扫描本地 / U盘",
+            label = stringResource(R.string.library_empty_scan_btn),
             icon = Icons.Default.Sync,
             onClick = onScanLocalMedia,
             testTag = "library_empty_scan_btn"
           )
           SecondaryActionButton(
-            label = "前往私有云",
+            label = stringResource(R.string.library_empty_cloud_btn),
             icon = Icons.Default.Cloud,
             onClick = onOpenPrivateCloud,
             testTag = "library_empty_cloud_btn"
@@ -2292,7 +2308,7 @@ private fun formatDurationLabel(totalSeconds: Int): String {
   val minutes = (safe % 3600) / 60
   val seconds = safe % 60
   return if (hours > 0) {
-    String.format(Locale.ROOT, "%d小时%02d分", hours, minutes)
+    CarStrings.format(R.string.library_duration_hours_mins, "%1\$dh %2\$02dm", hours, minutes)
   } else {
     String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
   }

@@ -13,8 +13,10 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
+import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -265,12 +267,12 @@ class LocalMediaScanner(private val context: Context) {
         MediaItem(
           id = "cue_${sha256Hex16("${cueFile.absolutePath}#${entry.trackNumber}")}",
           title = entry.title,
-          artist = entry.performer.ifBlank { "未知艺术家" },
+          artist = entry.performer.ifBlank { CarStrings.get(R.string.unknown_artist, "Unknown Artist") },
           album = entry.album.ifBlank { cueFile.nameWithoutExtension },
           durationSec = trackDurationSec,
           source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
           format = ext,
-          audioSpecs = "CUE 分轨 · 无损直解",
+          audioSpecs = CarStrings.get(R.string.spec_cue_lossless, "CUE Track · Lossless Direct"),
           mediaUrl = audioPath,
           coverUrl = coverUrl,
           lyrics = emptyList(),
@@ -392,7 +394,7 @@ class LocalMediaScanner(private val context: Context) {
           val rawArtist = c.getString(artistCol)?.trim()?.ifBlank { null }
           val parsedFromFilename = file?.nameWithoutExtension?.let { FilenameMetadataParser.parse(it) }
           val title = when {
-            rawTitle == null -> parsedFromFilename?.title ?: file?.nameWithoutExtension ?: "未知曲目"
+            rawTitle == null -> parsedFromFilename?.title ?: file?.nameWithoutExtension ?: CarStrings.get(R.string.unknown_track, "Unknown Track")
             file != null && rawTitle.equals(file.nameWithoutExtension, ignoreCase = true) && parsedFromFilename != null ->
               parsedFromFilename.title
             else -> rawTitle
@@ -400,9 +402,9 @@ class LocalMediaScanner(private val context: Context) {
           val artist = when {
             !FilenameMetadataParser.isGenericArtist(rawArtist) -> rawArtist!!
             !parsedFromFilename?.artist.isNullOrBlank() -> parsedFromFilename!!.artist!!
-            else -> "本地歌手"
+            else -> CarStrings.get(R.string.local_artist_fallback, "Local Artist")
           }
-          val album = c.getString(albumCol)?.ifBlank { null } ?: "车载音乐库"
+          val album = c.getString(albumCol)?.ifBlank { null } ?: CarStrings.get(R.string.local_media_library, "Local Media")
           val albumId = if (albumIdCol >= 0) c.getLong(albumIdCol) else -1L
           val durationMs = c.getInt(durationCol)
           val ext = path.substringAfterLast('.', "MP3").uppercase()
@@ -424,7 +426,11 @@ class LocalMediaScanner(private val context: Context) {
               durationSec = (durationMs / 1000).coerceAtLeast(1),
               source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
               format = ext,
-              audioSpecs = if (ext == "FLAC" || ext == "WAV" || ext == "APE" || ext == "DSD") "无损硬件直解" else "高保真音频",
+              audioSpecs = if (ext == "FLAC" || ext == "WAV" || ext == "APE" || ext == "DSD") {
+                CarStrings.get(R.string.spec_lossless_direct, "Lossless Hardware Direct")
+              } else {
+                CarStrings.get(R.string.spec_hifi_audio, "Hi-Fi Audio")
+              },
               mediaUrl = playableUrl,
               coverUrl = albumArtUri,
               // Lyrics are lazily loaded on playback selection to keep bulk MediaStore scans fast & low-RAM
@@ -479,12 +485,12 @@ class LocalMediaScanner(private val context: Context) {
             MediaItem(
               id = "video_${id}_${sha256Hex16(path)}",
               title = title,
-              artist = if (isUDisk) "车载U盘视频" else "本机视频",
-              album = file.parentFile?.name ?: "车载影院",
+              artist = if (isUDisk) CarStrings.get(R.string.car_video_usb, "Car USB Video") else CarStrings.get(R.string.car_video_local, "Local Video"),
+              album = file.parentFile?.name ?: CarStrings.get(R.string.car_cinema_album, "Car Cinema"),
               durationSec = (durationMs / 1000L).toInt().coerceAtLeast(1),
               source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
               format = ext,
-              audioSpecs = "硬件视频解码",
+              audioSpecs = CarStrings.get(R.string.spec_hw_video, "Hardware Video Decode"),
               mediaUrl = path,
               isVideo = true,
               coverUrl = resolveSiblingCoverArtOnly(file),
@@ -529,10 +535,10 @@ class LocalMediaScanner(private val context: Context) {
       val artist = when {
         !FilenameMetadataParser.isGenericArtist(rawArtist) -> rawArtist!!
         !parsedFromFilename.artist.isNullOrBlank() -> parsedFromFilename.artist
-        else -> "车载音乐"
+        else -> CarStrings.get(R.string.car_music_artist, "Car Music")
       }
       val album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.ifBlank { null }
-        ?: file.parentFile?.name ?: "车载U盘"
+        ?: file.parentFile?.name ?: CarStrings.get(R.string.source_usb_full, "Car USB")
       val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 180000L
       val ext = file.extension.uppercase()
       val isVideo = isVideoFile(file.name)
@@ -552,7 +558,11 @@ class LocalMediaScanner(private val context: Context) {
         durationSec = (durationMs / 1000L).toInt().coerceAtLeast(1),
         source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
         format = ext,
-        audioSpecs = if (ext == "FLAC" || ext == "WAV" || ext == "APE" || ext == "DSD") "无损母带硬件直解" else "本地立体声音频",
+        audioSpecs = if (ext == "FLAC" || ext == "WAV" || ext == "APE" || ext == "DSD") {
+          CarStrings.get(R.string.spec_lossless_direct, "Lossless Hardware Direct")
+        } else {
+          CarStrings.get(R.string.spec_local_stereo, "Local Stereo Audio")
+        },
         mediaUrl = file.absolutePath,
         isVideo = isVideo,
         coverUrl = coverUrl,
@@ -574,12 +584,12 @@ class LocalMediaScanner(private val context: Context) {
       MediaItem(
         id = trackId,
         title = parsedFromFilename.title,
-        artist = parsedFromFilename.artist ?: "车载曲目",
-        album = file.parentFile?.name ?: "车载存储",
+        artist = parsedFromFilename.artist ?: CarStrings.get(R.string.car_track_artist, "Car Track"),
+        album = file.parentFile?.name ?: CarStrings.get(R.string.car_storage_album, "Car Storage"),
         durationSec = 200,
         source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
         format = ext,
-        audioSpecs = "本地音频",
+        audioSpecs = CarStrings.get(R.string.spec_local_audio, "Local Audio"),
         mediaUrl = file.absolutePath,
         isVideo = isVideoFile(file.name),
         coverUrl = coverUrl,

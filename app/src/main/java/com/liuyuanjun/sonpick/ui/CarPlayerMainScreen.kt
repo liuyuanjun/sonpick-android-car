@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.model.LibraryQueueType
 import com.liuyuanjun.sonpick.model.MediaSource
@@ -144,7 +145,7 @@ fun CarPlayerMainScreen(
     if (grants.values.any { it }) {
       viewModel.scanLocalMedia()
     } else {
-      viewModel.setScanWarning("需要存储/音频读取权限才能扫描本地与U盘音乐")
+      viewModel.setScanWarning(context.getString(R.string.main_permission_denied))
     }
   }
 
@@ -170,9 +171,14 @@ fun CarPlayerMainScreen(
           stream.write(json.toByteArray(Charsets.UTF_8))
           stream.flush()
         }
-        viewModel.setScanWarning("配置文件已成功导出")
+        viewModel.setScanWarning(context.getString(R.string.main_backup_exported_ok))
       } catch (e: Throwable) {
-        viewModel.setScanWarning("导出失败：${e.message ?: "无法写入文件"}")
+        viewModel.setScanWarning(
+          context.getString(
+            R.string.vm_backup_export_failed,
+            e.message ?: context.getString(R.string.main_backup_write_failed)
+          )
+        )
       }
     }
   }
@@ -188,13 +194,23 @@ fun CarPlayerMainScreen(
         if (!rawJson.isNullOrBlank()) {
           val result = viewModel.importBackupJson(rawJson)
           result.onFailure { err ->
-            viewModel.setScanWarning("导入失败：${err.message ?: "备份格式无效"}")
+            viewModel.setScanWarning(
+              context.getString(
+                R.string.vm_backup_import_failed,
+                err.message ?: context.getString(R.string.vm_backup_invalid_format)
+              )
+            )
           }
         } else {
-          viewModel.setScanWarning("导入失败：所选备份文件为空")
+          viewModel.setScanWarning(context.getString(R.string.main_backup_empty_file))
         }
       } catch (e: Throwable) {
-        viewModel.setScanWarning("读取备份失败：${e.message ?: "文件不可读"}")
+        viewModel.setScanWarning(
+          context.getString(
+            R.string.main_backup_read_failed,
+            e.message ?: context.getString(R.string.main_backup_unreadable)
+          )
+        )
       }
     }
   }
@@ -524,7 +540,7 @@ fun CarPlayerMainScreen(
                 viewModel.playFromQueue(
                   tracks = album.tracks,
                   startTrack = startTrack,
-                  label = "专辑 · ${album.name}",
+                  label = context.getString(R.string.queue_label_album, album.name),
                   groupType = LibraryQueueType.ALBUM,
                   groupId = album.id,
                   shuffle = shuffle
@@ -534,7 +550,7 @@ fun CarPlayerMainScreen(
                 viewModel.playFromQueue(
                   tracks = artist.tracks,
                   startTrack = startTrack,
-                  label = "艺术家 · ${artist.name}",
+                  label = context.getString(R.string.queue_label_artist, artist.name),
                   groupType = LibraryQueueType.ARTIST,
                   groupId = artist.id,
                   shuffle = shuffle

@@ -41,10 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.data.EqualizerPresetRepository
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.engine.SpeedVolumeCompensator
@@ -96,7 +99,7 @@ fun EqualizerSheet(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "车载声学均衡器与座舱音效",
+          text = stringResource(R.string.eq_title),
           fontSize = 18.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -108,7 +111,7 @@ fun EqualizerSheet(
         onClick = onDismiss,
         modifier = Modifier.heightIn(min = 48.dp)
       ) {
-        Text("关闭", color = CarTextSecondary, fontSize = 14.sp)
+        Text(stringResource(R.string.common_close), color = CarTextSecondary, fontSize = 14.sp)
       }
       Button(
         onClick = onDismiss,
@@ -121,7 +124,7 @@ fun EqualizerSheet(
           .heightIn(min = 48.dp)
           .testTag("confirm_eq_btn")
       ) {
-        Text("保存音效", fontWeight = FontWeight.Bold, color = onAccentContent)
+        Text(stringResource(R.string.eq_save_btn), fontWeight = FontWeight.Bold, color = onAccentContent)
       }
     }
   ) {
@@ -182,7 +185,7 @@ fun EqualizerSettingsContent(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            text = "预设音效模式",
+            text = stringResource(R.string.eq_presets_label),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextSecondary
@@ -196,7 +199,7 @@ fun EqualizerSettingsContent(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                text = "自定义已激活",
+                text = stringResource(R.string.eq_custom_active_badge),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = CarAmber
@@ -216,11 +219,11 @@ fun EqualizerSettingsContent(
         ) {
           Icon(
             imageVector = Icons.Default.RestartAlt,
-            contentDescription = "重置平直",
+            contentDescription = stringResource(R.string.eq_reset_flat),
             modifier = Modifier.size(14.dp)
           )
           Spacer(modifier = Modifier.width(4.dp))
-          Text("重置平直", fontSize = 11.sp)
+          Text(stringResource(R.string.eq_reset_flat), fontSize = 11.sp)
         }
       }
 
@@ -230,6 +233,7 @@ fun EqualizerSettingsContent(
       ) {
         presets.forEach { preset ->
           val isSelected = preset.id == activePreset.id
+          val shortLabel = preset.shortNameRes?.let { stringResource(it) } ?: preset.resolvedShortName()
           Box(
             modifier = Modifier
               .weight(1f)
@@ -242,17 +246,19 @@ fun EqualizerSettingsContent(
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = preset.name.take(4),
+              text = shortLabel,
               fontSize = 11.5.sp,
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (isSelected) onAccentContent else CarTextPrimary
+              color = if (isSelected) onAccentContent else CarTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
             )
           }
         }
       }
 
       Text(
-        text = activePreset.description,
+        text = activePreset.descriptionRes?.let { stringResource(it) } ?: activePreset.resolvedDescription(),
         fontSize = 11.5.sp,
         color = CarCyan
       )
@@ -282,7 +288,7 @@ fun EqualizerSettingsContent(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "5段 硬件直通频响微调 (60Hz ~ 14kHz)",
+            text = stringResource(R.string.eq_bands_range_title),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
@@ -349,10 +355,12 @@ fun EqualizerSettingsContent(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = "低音增强",
+          text = stringResource(R.string.eq_bass_short),
           fontSize = 11.sp,
           fontWeight = FontWeight.SemiBold,
           color = CarAmber,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
           modifier = Modifier.width(46.dp)
         )
         Slider(
@@ -391,9 +399,9 @@ fun EqualizerSettingsContent(
     ) {
       val balancePercent = (stereoBalance.coerceIn(-1f, 1f) * 100f).roundToInt()
       val balanceLabel = when {
-        abs(balancePercent) <= 3 -> "居中均衡"
-        balancePercent < 0 -> "偏主驾(左) ${abs(balancePercent)}%"
-        else -> "偏副驾(右) $balancePercent%"
+        abs(balancePercent) <= 3 -> stringResource(R.string.settings_stereo_balance_center)
+        balancePercent < 0 -> stringResource(R.string.settings_stereo_balance_driver, abs(balancePercent))
+        else -> stringResource(R.string.settings_stereo_balance_passenger, balancePercent)
       }
 
       Row(
@@ -410,7 +418,7 @@ fun EqualizerSettingsContent(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "声场左右平衡 (皇帝位偏置)",
+            text = stringResource(R.string.settings_stereo_balance_title),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
@@ -436,7 +444,7 @@ fun EqualizerSettingsContent(
                 .testTag("eq_balance_center_btn")
             ) {
               Text(
-                text = "归中",
+                text = stringResource(R.string.eq_balance_reset_center),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = CarTextPrimary
@@ -451,9 +459,11 @@ fun EqualizerSettingsContent(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = "左/主驾",
+          text = stringResource(R.string.eq_balance_left_short),
           fontSize = 10.5.sp,
           color = CarTextSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
           modifier = Modifier.width(46.dp)
         )
         Slider(
@@ -473,9 +483,11 @@ fun EqualizerSettingsContent(
             .testTag("eq_stereo_balance_slider")
         )
         Text(
-          text = "右/副驾",
+          text = stringResource(R.string.eq_balance_right_short),
           fontSize = 10.5.sp,
           color = CarTextSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
           modifier = Modifier.width(46.dp)
         )
       }
@@ -483,18 +495,18 @@ fun EqualizerSettingsContent(
 
     // 4. Hi-Fi Acoustics Toggles (ReplayGain + Smooth Fade-In/Out)
     AcousticsToggleRow(
-      title = "响度归一化 (ReplayGain)",
-      subtitle = "自动读取 FLAC / MP3 增益标签，消除不同专辑与年代歌曲的音量落差",
-      badge = if (isReplayGainEnabled) "已启用" else "已关闭",
+      title = stringResource(R.string.settings_replay_gain_title),
+      subtitle = stringResource(R.string.settings_replay_gain_desc),
+      badge = stringResource(if (isReplayGainEnabled) R.string.eq_toggle_on else R.string.eq_toggle_off),
       checked = isReplayGainEnabled,
       onToggle = onToggleReplayGain,
       switchTag = "eq_replay_gain_toggle"
     )
 
     AcousticsToggleRow(
-      title = "柔和淡入淡出 (Smooth Fade)",
-      subtitle = "播放与暂停时平滑过渡音量，避免大动态无损曲目爆音（倒车 R 档仍瞬时静音）",
-      badge = if (isAudioFadeEnabled) "已启用" else "已关闭",
+      title = stringResource(R.string.settings_audio_fade_title),
+      subtitle = stringResource(R.string.settings_audio_fade_desc),
+      badge = stringResource(if (isAudioFadeEnabled) R.string.eq_toggle_on else R.string.eq_toggle_off),
       checked = isAudioFadeEnabled,
       onToggle = onToggleAudioFade,
       switchTag = "eq_audio_fade_toggle"
@@ -528,7 +540,7 @@ fun EqualizerSettingsContent(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "GPS 随速音量补偿 (GALA)",
+            text = stringResource(R.string.settings_gala_title),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
@@ -554,7 +566,7 @@ fun EqualizerSettingsContent(
       }
 
       Text(
-        text = "根据车速动态微调数字增益，低速保持柔和不刺耳，高速巡航自动压制胎噪与风噪",
+        text = stringResource(R.string.settings_gala_desc),
         fontSize = 10.5.sp,
         color = CarTextSecondary,
         lineHeight = 14.sp

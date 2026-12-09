@@ -39,8 +39,8 @@ import java.io.File
  */
 data class PlaybackSessionState(
   val mediaId: String = "",
-  val title: String = "拾音 Sonpick",
-  val artist: String = "车载 Hi-Fi 音乐",
+  val title: String = com.liuyuanjun.sonpick.util.CarStrings.get(R.string.app_name, "Sonpick"),
+  val artist: String = com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_notif_default_subtitle, "Lossless Automotive Audio"),
   val album: String = "",
   val durationMs: Long = 0L,
   val positionMs: Long = 0L,
@@ -418,8 +418,8 @@ class CarPlaybackService : Service() {
     try {
       val builder = MediaMetadata.Builder()
         .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, state.mediaId)
-        .putString(MediaMetadata.METADATA_KEY_TITLE, state.title.ifBlank { "拾音 Sonpick" })
-        .putString(MediaMetadata.METADATA_KEY_ARTIST, state.artist.ifBlank { "车载 Hi-Fi" })
+        .putString(MediaMetadata.METADATA_KEY_TITLE, state.title.ifBlank { getString(R.string.app_name) })
+        .putString(MediaMetadata.METADATA_KEY_ARTIST, state.artist.ifBlank { getString(R.string.service_notif_default_subtitle) })
         .putString(MediaMetadata.METADATA_KEY_ALBUM, state.album)
         .putLong(MediaMetadata.METADATA_KEY_DURATION, state.durationMs.coerceAtLeast(0L))
       if (albumArt != null) {
@@ -442,19 +442,19 @@ class CarPlaybackService : Service() {
 
     val prevAction = Notification.Action.Builder(
       android.R.drawable.ic_media_previous,
-      "上一首",
+      getString(R.string.service_action_prev),
       createServiceActionIntent(ACTION_PREVIOUS, 101)
     ).build()
 
     val playPauseAction = Notification.Action.Builder(
       if (state.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-      if (state.isPlaying) "暂停" else "播放",
+      if (state.isPlaying) getString(R.string.service_action_pause) else getString(R.string.service_action_play),
       createServiceActionIntent(ACTION_PLAY_PAUSE, 102)
     ).build()
 
     val nextAction = Notification.Action.Builder(
       android.R.drawable.ic_media_next,
-      "下一首",
+      getString(R.string.service_action_next),
       createServiceActionIntent(ACTION_NEXT, 103)
     ).build()
 
@@ -474,8 +474,8 @@ class CarPlaybackService : Service() {
     val subText = listOf(state.artist, state.album).filter { it.isNotBlank() }.joinToString(" · ")
     builder
       .setSmallIcon(R.drawable.ic_notification_music)
-      .setContentTitle(state.title.ifBlank { "拾音 Sonpick" })
-      .setContentText(subText.ifBlank { "车载无损音乐播放中" })
+      .setContentTitle(state.title.ifBlank { getString(R.string.app_name) })
+      .setContentText(subText.ifBlank { getString(R.string.service_notif_default_subtitle) })
       .setContentIntent(contentIntent)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setOngoing(state.isPlaying)
@@ -526,10 +526,10 @@ class CarPlaybackService : Service() {
       try {
         val channel = NotificationChannel(
           NOTIFICATION_CHANNEL_ID,
-          "车载音乐后台播放",
+          getString(R.string.service_channel_name),
           NotificationManager.IMPORTANCE_LOW
         ).apply {
-          description = "保持导航或息屏时音乐后台播放，并提供方向盘与锁屏切歌控制"
+          description = getString(R.string.service_channel_desc)
           setShowBadge(false)
           lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }

@@ -44,11 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.lyric.LrcParser
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
@@ -62,6 +65,18 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 
+private enum class VideoAspectMode(@StringRes val labelRes: Int) {
+  RATIO_16_9(R.string.video_aspect_16_9),
+  FILL(R.string.video_aspect_fill),
+  RATIO_4_3(R.string.video_aspect_4_3);
+
+  fun next(): VideoAspectMode = when (this) {
+    RATIO_16_9 -> FILL
+    FILL -> RATIO_4_3
+    RATIO_4_3 -> RATIO_16_9
+  }
+}
+
 @Composable
 fun VideoPlayerView(
   mediaItem: MediaItem,
@@ -72,7 +87,7 @@ fun VideoPlayerView(
   onSurfaceChanged: (SurfaceHolder?) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
-  var aspectMode by remember { mutableStateOf("16:9") }
+  var aspectMode by remember { mutableStateOf(VideoAspectMode.RATIO_16_9) }
   var showSubtitle by remember { mutableStateOf(true) }
   val latestOnSurfaceChanged by rememberUpdatedState(onSurfaceChanged)
 
@@ -104,7 +119,7 @@ fun VideoPlayerView(
       ) {
         Icon(
           imageVector = Icons.Default.Hd,
-          contentDescription = "高清视频",
+          contentDescription = stringResource(R.string.video_hd_badge),
           tint = CarCyan,
           modifier = Modifier.size(20.dp)
         )
@@ -148,13 +163,13 @@ fun VideoPlayerView(
       contentAlignment = Alignment.Center
     ) {
       val surfaceModifier = when (aspectMode) {
-        "16:9" -> Modifier
+        VideoAspectMode.RATIO_16_9 -> Modifier
           .fillMaxWidth()
           .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-        "4:3" -> Modifier
+        VideoAspectMode.RATIO_4_3 -> Modifier
           .fillMaxWidth()
           .aspectRatio(4f / 3f, matchHeightConstraintsFirst = true)
-        else -> Modifier.fillMaxSize()
+        VideoAspectMode.FILL -> Modifier.fillMaxSize()
       }
 
       AndroidView(
@@ -202,14 +217,14 @@ fun VideoPlayerView(
           )
           Spacer(modifier = Modifier.height(8.dp))
           Text(
-            text = "当前播放的是纯音频曲目",
+            text = stringResource(R.string.video_audio_only_title),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
           )
           Spacer(modifier = Modifier.height(4.dp))
           Text(
-            text = "请从播放列表或私有云选择 MP4 / MKV 视频文件进行硬件解码播放",
+            text = stringResource(R.string.video_audio_only_desc),
             fontSize = 11.sp,
             color = CarTextSecondary
           )
@@ -274,7 +289,7 @@ fun VideoPlayerView(
           ) {
             Icon(
               imageVector = Icons.Default.Replay10,
-              contentDescription = "后退 10 秒",
+              contentDescription = stringResource(R.string.video_seek_back_cd),
               tint = CarCyan,
               modifier = Modifier.size(22.dp)
             )
@@ -294,7 +309,7 @@ fun VideoPlayerView(
           ) {
             Icon(
               imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-              contentDescription = if (isPlaying) "暂停" else "播放",
+              contentDescription = stringResource(if (isPlaying) R.string.controls_pause_cd else R.string.controls_play_cd),
               tint = MaterialTheme.colorScheme.onPrimary,
               modifier = Modifier.size(26.dp)
             )
@@ -314,7 +329,7 @@ fun VideoPlayerView(
           ) {
             Icon(
               imageVector = Icons.Default.Forward10,
-              contentDescription = "前进 10 秒",
+              contentDescription = stringResource(R.string.video_seek_forward_cd),
               tint = CarCyan,
               modifier = Modifier.size(22.dp)
             )
@@ -336,13 +351,13 @@ fun VideoPlayerView(
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 imageVector = Icons.Default.Subtitles,
-                contentDescription = "切换字幕",
+                contentDescription = stringResource(R.string.video_toggle_subtitles_cd),
                 tint = if (showSubtitle) CarCyan else CarTextSecondary,
                 modifier = Modifier.size(16.dp)
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text(
-                text = if (showSubtitle) "字幕开" else "字幕关",
+                text = stringResource(if (showSubtitle) R.string.video_subtitles_on else R.string.video_subtitles_off),
                 fontSize = 11.sp,
                 color = if (showSubtitle) CarCyan else CarTextSecondary
               )
@@ -357,26 +372,20 @@ fun VideoPlayerView(
               .clip(RoundedCornerShape(6.dp))
               .background(CarSurface)
               .border(0.8.dp, CarBorder, RoundedCornerShape(6.dp))
-              .clickable {
-                aspectMode = when (aspectMode) {
-                  "16:9" -> "全屏铺满"
-                  "全屏铺满" -> "4:3"
-                  else -> "16:9"
-                }
-              }
+              .clickable { aspectMode = aspectMode.next() }
               .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 imageVector = Icons.Default.AspectRatio,
-                contentDescription = "切换画面比例",
+                contentDescription = stringResource(R.string.video_toggle_aspect_cd),
                 tint = CarAmber,
                 modifier = Modifier.size(16.dp)
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text(
-                text = aspectMode,
+                text = stringResource(aspectMode.labelRes),
                 fontSize = 11.sp,
                 color = CarAmber
               )
@@ -402,7 +411,7 @@ fun VideoPlayerView(
       )
       Spacer(modifier = Modifier.width(4.dp))
       Text(
-        text = "行车安全提示：汽车行驶中请副驾乘客观看，驾驶员请专心观察前方路况",
+        text = stringResource(R.string.video_safety_banner),
         fontSize = 10.sp,
         color = CarTextMuted
       )

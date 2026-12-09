@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +96,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.model.WebDavConfig
@@ -117,6 +119,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.viewmodel.RemoteMediaFilter
 import com.liuyuanjun.sonpick.webdav.WebDavDirectoryResult
 import com.liuyuanjun.sonpick.webdav.WebDavEngine
@@ -266,14 +269,14 @@ fun PrivateCloudScreen(
     ) {
       // 1. Unified Single-Row 44dp Header (no redundant left back arrow, no subtitle)
       CarSubScreenHeader(
-        title = "私有云",
+        title = stringResource(R.string.cloud_title),
         icon = Icons.Default.Cloud,
         iconTint = CarCyan,
         showBackArrow = false,
         showCloseButton = true,
         onClose = onClose,
         closeButtonTestTag = "private_cloud_close_btn",
-        closeContentDescription = "关闭私有云",
+        closeContentDescription = stringResource(R.string.cloud_close_cd),
         leadingAccessory = if (!activeServerName.isNullOrBlank()) {
           {
             Box {
@@ -305,7 +308,7 @@ fun PrivateCloudScreen(
                 if (servers.size > 1) {
                   Icon(
                     imageVector = Icons.Default.ArrowDropDown,
-                    contentDescription = "切换服务器",
+                    contentDescription = stringResource(R.string.cloud_server_switch_cd),
                     tint = CarTextSecondary,
                     modifier = Modifier.size(16.dp)
                   )
@@ -330,7 +333,11 @@ fun PrivateCloudScreen(
                     onClick = {
                       showServerSwitcherMenu = false
                       onToggleServer(srv.id)
-                      toastMessage = "已切换私有云：${srv.name}"
+                      toastMessage = CarStrings.format(
+                        R.string.cloud_switched_server_toast,
+                        "Switched cloud server: %1\$s",
+                        srv.name
+                      )
                     }
                   )
                 }
@@ -359,7 +366,11 @@ fun PrivateCloudScreen(
               val mediaFiles = displayedResources.filter { it.isAudio || it.isVideo }
               if (mediaFiles.isNotEmpty()) {
                 onAddAllToPlaylist(mediaFiles)
-                toastMessage = "已将 ${mediaFiles.size} 首云端曲目加入播放队列"
+                toastMessage = CarStrings.format(
+                  R.string.cloud_queued_tracks_toast,
+                  "Added %1\$d cloud tracks to queue",
+                  mediaFiles.size
+                )
               }
             }
           )
@@ -398,7 +409,12 @@ fun PrivateCloudScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = "${cloudScanProgress.workerThreads}线程扫描中 · 已扫 ${cloudScanProgress.scannedFolders} 目录 · 发现 ${cloudScanProgress.totalSongsFound} 首",
+                      text = stringResource(
+                        R.string.cloud_scanning_bar,
+                        cloudScanProgress.workerThreads,
+                        cloudScanProgress.scannedFolders,
+                        cloudScanProgress.totalSongsFound
+                      ),
                       fontSize = 11.5.sp,
                       fontWeight = FontWeight.SemiBold,
                       color = CarCyan,
@@ -418,7 +434,7 @@ fun PrivateCloudScreen(
                   CloudSearchBar(
                     query = cloudSearchQuery,
                     onQueryChange = { cloudSearchQuery = it },
-                    placeholder = "搜索 ${filteredCloudList.size} 首云端曲目、歌手、专辑...",
+                    placeholder = stringResource(R.string.cloud_search_count_placeholder, filteredCloudList.size),
                     modifier = Modifier.weight(1f)
                   )
 
@@ -442,12 +458,16 @@ fun PrivateCloudScreen(
                     ) {
                       Icon(
                         imageVector = if (onlyOfflineCached) Icons.Default.CloudDone else Icons.Default.FilterList,
-                        contentDescription = "筛选云端曲目",
+                        contentDescription = stringResource(R.string.cloud_filter_tracks_cd),
                         tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
                         modifier = Modifier.size(15.dp)
                       )
                       Text(
-                        text = if (onlyOfflineCached) "已缓存 ($offlineCachedCount)" else "全部",
+                        text = if (onlyOfflineCached) {
+                          stringResource(R.string.cloud_filter_cached_pill, offlineCachedCount)
+                        } else {
+                          stringResource(R.string.cloud_filter_all)
+                        },
                         fontSize = 11.5.sp,
                         fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Medium,
                         color = if (onlyOfflineCached) CarGreen else CarTextPrimary,
@@ -469,7 +489,7 @@ fun PrivateCloudScreen(
                       DropdownMenuItem(
                         text = {
                           Text(
-                            text = "全部曲目 (${cloudMediaList.size})",
+                            text = stringResource(R.string.cloud_filter_all_tracks_item, cloudMediaList.size),
                             fontSize = 12.sp,
                             fontWeight = if (!onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
                             color = if (!onlyOfflineCached) CarCyan else CarTextPrimary
@@ -483,7 +503,7 @@ fun PrivateCloudScreen(
                       DropdownMenuItem(
                         text = {
                           Text(
-                            text = "仅看已缓存离线可播 ($offlineCachedCount)",
+                            text = stringResource(R.string.cloud_filter_only_cached_item, offlineCachedCount),
                             fontSize = 12.sp,
                             fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
                             color = if (onlyOfflineCached) CarGreen else CarTextPrimary
@@ -513,7 +533,7 @@ fun PrivateCloudScreen(
                       Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                           imageVector = Icons.Default.Storage,
-                          contentDescription = "缓存设置",
+                          contentDescription = stringResource(R.string.cloud_cache_card_cd),
                           tint = CarAmber,
                           modifier = Modifier.size(14.dp)
                         )
@@ -562,14 +582,14 @@ fun PrivateCloudScreen(
                       )
                       Spacer(modifier = Modifier.height(10.dp))
                       Text(
-                        text = "尚未同步私有云音乐库",
+                        text = stringResource(R.string.cloud_empty_not_synced),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = CarTextPrimary
                       )
                       Spacer(modifier = Modifier.height(5.dp))
                       Text(
-                        text = "自动深度扫描全盘目录，整理带封面与歌词的纯粹无损曲库。",
+                        text = stringResource(R.string.cloud_empty_not_synced_desc),
                         fontSize = 12.sp,
                         color = CarTextSecondary,
                         textAlign = TextAlign.Center
@@ -590,7 +610,12 @@ fun PrivateCloudScreen(
                         ) {
                           Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                           Spacer(modifier = Modifier.width(6.dp))
-                          Text("一键同步私有云曲库", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+                          Text(
+                            stringResource(R.string.cloud_empty_sync_now_btn),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF04141B)
+                          )
                         }
 
                         if (servers.isEmpty()) {
@@ -608,7 +633,12 @@ fun PrivateCloudScreen(
                           ) {
                             Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("先去配置与测速", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF140D04))
+                            Text(
+                              stringResource(R.string.cloud_empty_config_first_btn),
+                              fontSize = 12.5.sp,
+                              fontWeight = FontWeight.Bold,
+                              color = Color(0xFF140D04)
+                            )
                           }
                         }
                       }
@@ -625,7 +655,11 @@ fun PrivateCloudScreen(
                     contentAlignment = Alignment.Center
                   ) {
                     Text(
-                      text = if (onlyOfflineCached) "暂无已离线缓存的云端曲目" else "没有找到匹配 \"$cloudSearchQuery\" 的云端歌曲",
+                      text = if (onlyOfflineCached) {
+                        stringResource(R.string.cloud_empty_no_cached)
+                      } else {
+                        stringResource(R.string.cloud_empty_no_match, cloudSearchQuery)
+                      },
                       fontSize = 13.sp,
                       color = CarTextMuted
                     )
@@ -649,10 +683,18 @@ fun PrivateCloudScreen(
                         onDownloadClick = {
                           if (isCached) {
                             onRemoveTrackFromCache(item.id)
-                            toastMessage = "已移除《${item.title}》的本地离线缓存"
+                            toastMessage = CarStrings.format(
+                              R.string.cloud_toast_removed_cache,
+                              "Removed offline cache for \"%1\$s\"",
+                              item.title
+                            )
                           } else {
                             onDownloadTrackForOffline(item)
-                            toastMessage = "正在缓存《${item.title}》到本地离线空间..."
+                            toastMessage = CarStrings.format(
+                              R.string.cloud_toast_caching_track,
+                              "Caching \"%1\$s\" for offline playback…",
+                              item.title
+                            )
                           }
                         },
                         onRequestCover = { onRequestTrackCover(item) },
@@ -702,7 +744,7 @@ fun PrivateCloudScreen(
                       ) {
                         Icon(
                           imageVector = Icons.Default.ArrowUpward,
-                          contentDescription = "返回上级目录",
+                          contentDescription = stringResource(R.string.cloud_remote_up_cd),
                           tint = CarCyan,
                           modifier = Modifier.size(16.dp)
                         )
@@ -741,7 +783,7 @@ fun PrivateCloudScreen(
                       } else {
                         Icon(
                           imageVector = Icons.Default.Refresh,
-                          contentDescription = "刷新",
+                          contentDescription = stringResource(R.string.cloud_remote_refresh_cd),
                           tint = CarTextSecondary,
                           modifier = Modifier.size(16.dp)
                         )
@@ -777,7 +819,7 @@ fun PrivateCloudScreen(
                       )
                       Icon(
                         imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "类型筛选",
+                        contentDescription = stringResource(R.string.cloud_dir_type_filter_cd),
                         tint = CarTextSecondary,
                         modifier = Modifier.size(16.dp)
                       )
@@ -817,7 +859,7 @@ fun PrivateCloudScreen(
                     CloudSearchBar(
                       query = searchQuery,
                       onQueryChange = { searchQuery = it },
-                      placeholder = "过滤目录...",
+                      placeholder = stringResource(R.string.cloud_dir_filter_short),
                       modifier = Modifier
                         .width(168.dp)
                         .testTag("remote_search_input")
@@ -829,7 +871,7 @@ fun PrivateCloudScreen(
                   CloudSearchBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    placeholder = "过滤当前目录...",
+                    placeholder = stringResource(R.string.cloud_dir_filter_cur),
                     modifier = Modifier
                       .fillMaxWidth()
                       .testTag("remote_search_input")
@@ -864,7 +906,9 @@ fun PrivateCloudScreen(
                     contentAlignment = Alignment.Center
                   ) {
                     Text(
-                      text = if (isLoading) "正在解析远程媒体..." else "此目录下未找到符合条件的媒体文件",
+                      text = stringResource(
+                        if (isLoading) R.string.cloud_remote_loading else R.string.cloud_remote_empty_folder
+                      ),
                       fontSize = 13.sp,
                       color = CarTextMuted
                     )
@@ -889,7 +933,8 @@ fun PrivateCloudScreen(
                               ?: servers.firstOrNull { it.isConnected }
                               ?: servers.firstOrNull()
                             val serverUrl = activeCfg?.url ?: activeServer?.url ?: ""
-                            val serverName = activeCfg?.name ?: activeServer?.name ?: "私有云"
+                            val serverName = activeCfg?.name ?: activeServer?.name
+                              ?: CarStrings.get(R.string.private_cloud_default_name, "Private Cloud")
                             val siblings = directoryResult?.resources ?: emptyList()
                             val media = WebDavEngine.toMediaItem(res, serverUrl, serverName, siblings)
                             onPlayRemoteMedia(media)
@@ -918,7 +963,7 @@ fun PrivateCloudScreen(
                     verticalAlignment = Alignment.CenterVertically
                   ) {
                     Text(
-                      text = "已添加的私有云服务 (${servers.size})",
+                      text = stringResource(R.string.cloud_servers_added_header, servers.size),
                       fontSize = 12.5.sp,
                       color = CarTextSecondary,
                       fontWeight = FontWeight.Medium
@@ -928,7 +973,7 @@ fun PrivateCloudScreen(
                       contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                       modifier = Modifier.testTag("clear_all_servers_btn")
                     ) {
-                      Text("清空所有", fontSize = 11.5.sp, color = CarRed)
+                      Text(stringResource(R.string.cloud_servers_clear_all), fontSize = 11.5.sp, color = CarRed)
                     }
                   }
                 }
@@ -956,14 +1001,14 @@ fun PrivateCloudScreen(
                       )
                       Spacer(modifier = Modifier.height(10.dp))
                       Text(
-                        text = "当前未挂载任何私有云存储",
+                        text = stringResource(R.string.cloud_servers_empty_title),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = CarTextPrimary
                       )
                       Spacer(modifier = Modifier.height(5.dp))
                       Text(
-                        text = "添加群晖 NAS、Alist 或坚果云网盘，即可在车内畅听无损母带音乐。",
+                        text = stringResource(R.string.cloud_servers_empty_desc),
                         fontSize = 12.sp,
                         color = CarTextSecondary,
                         textAlign = TextAlign.Center
@@ -984,7 +1029,12 @@ fun PrivateCloudScreen(
                         ) {
                           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                           Spacer(modifier = Modifier.width(6.dp))
-                          Text("快速添加私有云", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+                          Text(
+                            stringResource(R.string.cloud_servers_quick_add_btn),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF04141B)
+                          )
                         }
 
                         Button(
@@ -998,7 +1048,12 @@ fun PrivateCloudScreen(
                         ) {
                           Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                           Spacer(modifier = Modifier.width(6.dp))
-                          Text("详细配置与测速", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF140D04))
+                          Text(
+                            stringResource(R.string.cloud_servers_detail_config_btn),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF140D04)
+                          )
                         }
                       }
                     }
@@ -1051,7 +1106,7 @@ fun PrivateCloudScreen(
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)) {
               CloudSidebarNavItem(
-                label = "云端音乐馆",
+                label = stringResource(R.string.cloud_tab_library),
                 icon = Icons.Default.LibraryMusic,
                 badgeText = if (cloudMediaList.isNotEmpty()) "${cloudMediaList.size}" else null,
                 isSelected = activeTab == 1,
@@ -1060,7 +1115,7 @@ fun PrivateCloudScreen(
                 testTag = "tab_cloud_music_library"
               )
               CloudSidebarNavItem(
-                label = "目录浏览",
+                label = stringResource(R.string.cloud_tab_browser),
                 icon = Icons.Default.Folder,
                 badgeText = null,
                 isSelected = activeTab == 2,
@@ -1069,7 +1124,7 @@ fun PrivateCloudScreen(
                 testTag = "tab_remote_browser"
               )
               CloudSidebarNavItem(
-                label = "服务管理",
+                label = stringResource(R.string.cloud_tab_servers),
                 icon = Icons.Default.Dns,
                 badgeText = if (servers.isNotEmpty()) "${servers.size}" else null,
                 isSelected = activeTab == 0,
@@ -1103,12 +1158,12 @@ fun PrivateCloudScreen(
                 ) {
                   Icon(
                     imageVector = Icons.Default.Storage,
-                    contentDescription = "离线缓存设置",
+                    contentDescription = stringResource(R.string.cloud_cache_card_cd),
                     tint = CarAmber,
                     modifier = Modifier.size(14.dp)
                   )
                   Text(
-                    text = "离线缓存",
+                    text = stringResource(R.string.cloud_cache_card_title),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = CarTextPrimary
@@ -1151,7 +1206,7 @@ fun PrivateCloudScreen(
                   color = CarAmber
                 )
                 Text(
-                  text = "${offlineCachedCount}首",
+                  text = stringResource(R.string.cloud_cache_tracks_short, offlineCachedCount),
                   fontSize = 10.sp,
                   color = CarTextSecondary
                 )
@@ -1178,21 +1233,21 @@ fun PrivateCloudScreen(
           horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
           CloudSegmentTab(
-            label = "曲库 (${cloudMediaList.size})",
+            label = stringResource(R.string.cloud_tab_library_compact, cloudMediaList.size),
             selected = activeTab == 1,
             onClick = { activeTab = 1 },
             testTag = "tab_cloud_music_library",
             modifier = Modifier.weight(1f)
           )
           CloudSegmentTab(
-            label = "目录",
+            label = stringResource(R.string.cloud_tab_browser_compact),
             selected = activeTab == 2,
             onClick = { activeTab = 2 },
             testTag = "tab_remote_browser",
             modifier = Modifier.weight(1f)
           )
           CloudSegmentTab(
-            label = "服务 (${servers.size})",
+            label = stringResource(R.string.cloud_tab_servers_compact, servers.size),
             selected = activeTab == 0,
             onClick = { activeTab = 0 },
             testTag = "tab_mount_manager",
@@ -1254,7 +1309,7 @@ fun PrivateCloudScreen(
       modifier = Modifier.testTag("confirm_delete_server_dialog"),
       title = {
         Text(
-          text = "确认删除私有云服务？",
+          text = stringResource(R.string.cloud_delete_server_title),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -1267,7 +1322,7 @@ fun PrivateCloudScreen(
             .heightIn(min = 44.dp)
             .testTag("cancel_delete_server_btn")
         ) {
-          Text("取消", color = CarTextSecondary, fontWeight = FontWeight.Medium)
+          Text(stringResource(R.string.common_cancel), color = CarTextSecondary, fontWeight = FontWeight.Medium)
         }
         Button(
           onClick = {
@@ -1284,19 +1339,19 @@ fun PrivateCloudScreen(
             .heightIn(min = 44.dp)
             .testTag("confirm_delete_server_btn")
         ) {
-          Text("确认删除", fontWeight = FontWeight.Bold, color = Color.White)
+          Text(stringResource(R.string.cloud_delete_server_confirm), fontWeight = FontWeight.Bold, color = Color.White)
         }
       }
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-          text = "确定要删除「${target.name}」吗？",
+          text = stringResource(R.string.cloud_delete_server_msg, target.name),
           fontSize = 14.sp,
           fontWeight = FontWeight.Medium,
           color = CarTextPrimary
         )
         Text(
-          text = "服务器地址：${target.url}\n删除后将移除该私有云挂载配置，此操作不可撤销。",
+          text = stringResource(R.string.cloud_delete_server_detail, target.url),
           fontSize = 12.sp,
           color = CarTextSecondary,
           lineHeight = 18.sp
@@ -1312,7 +1367,7 @@ fun PrivateCloudScreen(
       modifier = Modifier.testTag("confirm_clear_all_servers_dialog"),
       title = {
         Text(
-          text = "确认清空所有私有云服务？",
+          text = stringResource(R.string.cloud_clear_all_title),
           fontSize = 17.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
@@ -1325,7 +1380,7 @@ fun PrivateCloudScreen(
             .heightIn(min = 44.dp)
             .testTag("cancel_clear_all_servers_btn")
         ) {
-          Text("取消", color = CarTextSecondary, fontWeight = FontWeight.Medium)
+          Text(stringResource(R.string.common_cancel), color = CarTextSecondary, fontWeight = FontWeight.Medium)
         }
         Button(
           onClick = {
@@ -1341,12 +1396,12 @@ fun PrivateCloudScreen(
             .heightIn(min = 44.dp)
             .testTag("confirm_clear_all_servers_btn")
         ) {
-          Text("确认清空", fontWeight = FontWeight.Bold, color = Color.White)
+          Text(stringResource(R.string.cloud_clear_all_confirm), fontWeight = FontWeight.Bold, color = Color.White)
         }
       }
     ) {
       Text(
-        text = "清空后将移除所有已保存的 WebDAV 服务器配置及已同步的云端曲目列表，此操作不可恢复，确定继续吗？",
+        text = stringResource(R.string.cloud_clear_all_msg),
         fontSize = 13.sp,
         color = CarTextSecondary,
         lineHeight = 19.sp
@@ -1374,7 +1429,7 @@ fun PrivateCloudScreen(
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "WebDAV 离线缓存策略与容量设置",
+            text = stringResource(R.string.cloud_cache_dialog_title),
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = CarTextPrimary
@@ -1389,14 +1444,17 @@ fun PrivateCloudScreen(
               .heightIn(min = 44.dp)
               .testTag("cancel_cloud_clear_cache_btn")
           ) {
-            Text("取消清空", color = CarTextSecondary, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.cloud_cache_cancel_clear), color = CarTextSecondary, fontWeight = FontWeight.Medium)
           }
           Button(
             onClick = {
               confirmClearCache = false
               onClearAudioCache()
               showCacheConfigDialog = false
-              toastMessage = "已清空全部本地离线音频与歌词缓存"
+              toastMessage = CarStrings.get(
+                R.string.cloud_cache_cleared_toast,
+                "Cleared all local offline audio & lyric caches"
+              )
             },
             colors = ButtonDefaults.buttonColors(
               containerColor = CarRed,
@@ -1407,7 +1465,7 @@ fun PrivateCloudScreen(
               .heightIn(min = 44.dp)
               .testTag("confirm_cloud_clear_cache_btn")
           ) {
-            Text("确认清空缓存", fontWeight = FontWeight.Bold, color = Color.White)
+            Text(stringResource(R.string.cloud_cache_confirm_clear), fontWeight = FontWeight.Bold, color = Color.White)
           }
         } else {
           TextButton(
@@ -1416,7 +1474,7 @@ fun PrivateCloudScreen(
               .heightIn(min = 44.dp)
               .testTag("cloud_clear_cache_btn")
           ) {
-            Text("清空本地缓存", color = CarRed, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.cloud_cache_clear_btn), color = CarRed, fontWeight = FontWeight.Bold)
           }
           Button(
             onClick = { showCacheConfigDialog = false },
@@ -1429,7 +1487,7 @@ fun PrivateCloudScreen(
               .heightIn(min = 44.dp)
               .testTag("close_cloud_cache_config_btn")
           ) {
-            Text("完成设置", fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+            Text(stringResource(R.string.cloud_cache_done_btn), fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
           }
         }
       }
@@ -1447,13 +1505,13 @@ fun PrivateCloudScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "边播边存整首曲目 (弱网/隧道防断流)",
+              text = stringResource(R.string.cloud_cache_auto_title),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
             )
             Text(
-              text = "播放云端歌曲时自动将整首音频与歌词缓存在本机，无网或地库可直接播放",
+              text = stringResource(R.string.cloud_cache_auto_desc),
               fontSize = 11.sp,
               color = CarTextSecondary
             )
@@ -1488,13 +1546,18 @@ fun PrivateCloudScreen(
             verticalAlignment = Alignment.CenterVertically
           ) {
             Text(
-              text = "选择本地缓存空间上限",
+              text = stringResource(R.string.cloud_cache_limit_title),
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               color = CarTextPrimary
             )
             Text(
-              text = "已用 $cacheSizeMb MB / $formattedMax ($offlineCachedCount 首)",
+              text = stringResource(
+                R.string.cloud_cache_usage_format,
+                cacheSizeMb.toString(),
+                formattedMax,
+                offlineCachedCount
+              ),
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
               color = CarCyan
@@ -1533,7 +1596,7 @@ fun PrivateCloudScreen(
           }
 
           Text(
-            text = "当缓存占用超过设定上限时，系统将按 LRU (最近最少播放) 策略自动清理最早缓存的音频文件。",
+            text = stringResource(R.string.cloud_cache_lru_hint),
             fontSize = 10.sp,
             color = CarTextMuted,
             lineHeight = 15.sp
@@ -1625,7 +1688,7 @@ private fun HeaderActionButtons(
   when (activeTab) {
     0 -> {
       CarHeaderActionButton(
-        label = if (compactLabels) "新增" else "快速添加",
+        label = stringResource(if (compactLabels) R.string.cloud_action_add_short else R.string.cloud_action_quick_add),
         icon = Icons.Default.Add,
         containerColor = CarCyan,
         contentColor = Color(0xFF04141B),
@@ -1636,7 +1699,13 @@ private fun HeaderActionButtons(
 
     1 -> {
       CarHeaderActionButton(
-        label = if (cloudScanProgress.isScanning) "同步中" else if (compactLabels) "同步" else "同步曲库",
+        label = stringResource(
+          when {
+            cloudScanProgress.isScanning -> R.string.cloud_action_syncing
+            compactLabels -> R.string.cloud_action_sync_short
+            else -> R.string.cloud_action_sync
+          }
+        ),
         icon = Icons.Default.Sync,
         containerColor = CarCyan,
         contentColor = Color(0xFF04141B),
@@ -1650,7 +1719,7 @@ private fun HeaderActionButtons(
     else -> {
       val hasPlayable = displayedResources.any { it.isAudio || it.isVideo }
       CarHeaderActionButton(
-        label = if (compactLabels) "入队" else "批量入队",
+        label = stringResource(if (compactLabels) R.string.cloud_action_queue_short else R.string.cloud_action_queue_all),
         icon = Icons.Default.PlaylistAdd,
         containerColor = CarCyan,
         contentColor = Color(0xFF04141B),
@@ -1662,7 +1731,7 @@ private fun HeaderActionButtons(
   }
 
   CarHeaderActionButton(
-    label = if (compactLabels) "配置" else "配置测速",
+    label = stringResource(if (compactLabels) R.string.cloud_action_config_short else R.string.cloud_action_config),
     icon = Icons.Default.Settings,
     containerColor = CarAmber,
     contentColor = Color(0xFF140D04),
@@ -1753,7 +1822,7 @@ private fun CloudSearchBar(
       Spacer(modifier = Modifier.width(6.dp))
       Icon(
         imageVector = Icons.Default.Close,
-        contentDescription = "清除搜索",
+        contentDescription = stringResource(R.string.common_clear_search),
         tint = CarTextSecondary,
         modifier = Modifier
           .size(16.dp)
@@ -1777,7 +1846,7 @@ private fun PlayAllChip(onClick: () -> Unit) {
   ) {
     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = CarCyan, modifier = Modifier.size(15.dp))
     Spacer(modifier = Modifier.width(3.dp))
-    Text("播放全部", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = CarCyan)
+    Text(stringResource(R.string.common_play_all), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = CarCyan)
   }
 }
 
@@ -1825,7 +1894,7 @@ private fun CloudTrackCard(
         if (coverModel != null) {
           AsyncImage(
             model = coverModel,
-            contentDescription = "封面",
+            contentDescription = stringResource(R.string.common_cover_desc),
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
           )
@@ -1867,7 +1936,7 @@ private fun CloudTrackCard(
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .testTag("offline_cached_badge_${item.id}")
         ) {
-          Text("已缓存", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CarGreen)
+          Text(stringResource(R.string.cloud_track_cached_badge), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CarGreen)
         }
         Spacer(modifier = Modifier.width(6.dp))
       } else if (isDownloading) {
@@ -1889,7 +1958,7 @@ private fun CloudTrackCard(
         ) {
           Icon(
             imageVector = Icons.Default.CloudDownload,
-            contentDescription = "离线缓存到本地",
+            contentDescription = stringResource(R.string.cloud_track_download_cd),
             tint = CarTextSecondary,
             modifier = Modifier.size(16.dp)
           )
@@ -1904,7 +1973,7 @@ private fun CloudTrackCard(
             .background(CarAmber.copy(alpha = 0.16f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-          Text("词", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CarAmber)
+          Text(stringResource(R.string.cloud_track_lyric_badge), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = CarAmber)
         }
         Spacer(modifier = Modifier.width(6.dp))
       }
@@ -1924,7 +1993,12 @@ private fun CloudTrackCard(
           .background(CarCyan.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center
       ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = "播放", tint = CarCyan, modifier = Modifier.size(18.dp))
+        Icon(
+          Icons.Default.PlayArrow,
+          contentDescription = stringResource(R.string.common_play),
+          tint = CarCyan,
+          modifier = Modifier.size(18.dp)
+        )
       }
     }
   }
@@ -2023,7 +2097,11 @@ private fun RemoteResourceCard(
           }
 
           Text(
-            text = if (resource.isDirectory) "子目录 • 点击进入" else "${resource.formattedSize()} • 云端直连流播",
+            text = if (resource.isDirectory) {
+              stringResource(R.string.cloud_remote_subfolder_hint)
+            } else {
+              stringResource(R.string.cloud_remote_stream_hint, resource.formattedSize())
+            },
             fontSize = 11.sp,
             color = CarTextMuted,
             maxLines = 1,
@@ -2045,14 +2123,14 @@ private fun RemoteResourceCard(
       ) {
         Icon(
           imageVector = Icons.Default.PlayArrow,
-          contentDescription = "播放",
+          contentDescription = stringResource(R.string.common_play),
           tint = CarCyan,
           modifier = Modifier.size(18.dp)
         )
       }
     } else {
       Text(
-        text = "进入 >",
+        text = stringResource(R.string.cloud_remote_enter),
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         color = CarAmber
@@ -2111,10 +2189,10 @@ private fun WebDavServerCard(
         ) {
           Text(
             text = when {
-              server.isConnected && server.latencyMs > 0 -> "已挂载 (${server.latencyMs}ms)"
-              server.latencyMs == -1 -> "未测速"
-              server.isConnected -> "已连通"
-              else -> "未连接"
+              server.isConnected && server.latencyMs > 0 -> stringResource(R.string.cloud_server_status_mounted, server.latencyMs)
+              server.latencyMs == -1 -> stringResource(R.string.cloud_server_status_untested)
+              server.isConnected -> stringResource(R.string.cloud_server_status_connected)
+              else -> stringResource(R.string.cloud_server_status_disconnected)
             },
             fontSize = 10.sp,
             color = when {
@@ -2135,7 +2213,7 @@ private fun WebDavServerCard(
       ) {
         Icon(
           imageVector = Icons.Default.Delete,
-          contentDescription = "删除该服务器",
+          contentDescription = stringResource(R.string.cloud_server_delete_cd),
           tint = CarRed.copy(alpha = 0.85f),
           modifier = Modifier.size(18.dp)
         )
@@ -2168,8 +2246,12 @@ private fun WebDavServerCard(
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-          text = if (server.latencyMs > 0) "往返延迟 ${server.latencyMs}ms • 缓冲 ${server.prefetchBufferSeconds}秒"
-          else "账号: ${server.username.ifBlank { "公开访问" }} • 缓冲 ${server.prefetchBufferSeconds}秒",
+          text = if (server.latencyMs > 0) {
+            stringResource(R.string.cloud_server_latency_info, server.latencyMs, server.prefetchBufferSeconds)
+          } else {
+            val accountLabel = server.username.ifBlank { stringResource(R.string.webdav_public_access) }
+            stringResource(R.string.cloud_server_account_info, accountLabel, server.prefetchBufferSeconds)
+          },
           fontSize = 11.sp,
           color = CarTextMuted,
           maxLines = 1,
@@ -2193,7 +2275,7 @@ private fun WebDavServerCard(
             .testTag("edit_server_${server.id}")
         ) {
           Text(
-            text = "编辑",
+            text = stringResource(R.string.common_edit),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = CarAmber
@@ -2210,7 +2292,9 @@ private fun WebDavServerCard(
             .testTag("toggle_server_${server.id}")
         ) {
           Text(
-            text = if (server.isConnected) "重新测速" else "测试挂载",
+            text = stringResource(
+              if (server.isConnected) R.string.cloud_server_retest else R.string.cloud_server_test_mount
+            ),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = if (server.isConnected) CarGreen else CarCyan
@@ -2255,7 +2339,7 @@ private fun AddWebDavDialog(
     maxWidth = 500.dp,
     title = {
       Text(
-        text = if (isEditing) "编辑私有云存储" else "添加私有云存储",
+        text = stringResource(if (isEditing) R.string.cloud_dialog_edit_title else R.string.cloud_dialog_add_title),
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
         color = CarTextPrimary
@@ -2266,7 +2350,7 @@ private fun AddWebDavDialog(
         onClick = onDismiss,
         modifier = Modifier.heightIn(min = 48.dp)
       ) {
-        Text("取消", color = CarTextSecondary)
+        Text(stringResource(R.string.common_cancel), color = CarTextSecondary)
       }
       Button(
         onClick = { onConfirm(name, url, user, pass) },
@@ -2280,7 +2364,11 @@ private fun AddWebDavDialog(
           .heightIn(min = 48.dp)
           .testTag("submit_add_webdav_btn")
       ) {
-        Text(if (isEditing) "保存修改" else "连接并挂载", fontWeight = FontWeight.Bold, color = Color(0xFF04141B))
+        Text(
+          stringResource(if (isEditing) R.string.cloud_dialog_save_btn else R.string.cloud_dialog_connect_btn),
+          fontWeight = FontWeight.Bold,
+          color = Color(0xFF04141B)
+        )
       }
     }
   ) {
@@ -2293,8 +2381,8 @@ private fun AddWebDavDialog(
       OutlinedTextField(
         value = name,
         onValueChange = { name = it },
-        label = { Text("名称标识") },
-        placeholder = { Text("例如：我的群晖NAS / Alist音乐盘") },
+        label = { Text(stringResource(R.string.cloud_dialog_name_label)) },
+        placeholder = { Text(stringResource(R.string.cloud_dialog_name_hint)) },
         singleLine = true,
         textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
         colors = fieldColors,
@@ -2306,8 +2394,8 @@ private fun AddWebDavDialog(
       OutlinedTextField(
         value = url,
         onValueChange = { url = it },
-        label = { Text("服务器地址 (URL)") },
-        placeholder = { Text("例如：http://192.168.1.100:5006/music") },
+        label = { Text(stringResource(R.string.cloud_dialog_url_label)) },
+        placeholder = { Text(stringResource(R.string.cloud_dialog_url_hint)) },
         singleLine = true,
         textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
         colors = fieldColors,
@@ -2319,8 +2407,8 @@ private fun AddWebDavDialog(
       OutlinedTextField(
         value = user,
         onValueChange = { user = it },
-        label = { Text("账号 / 用户名") },
-        placeholder = { Text("公开网盘可留空") },
+        label = { Text(stringResource(R.string.cloud_dialog_user_label)) },
+        placeholder = { Text(stringResource(R.string.cloud_dialog_user_hint)) },
         singleLine = true,
         textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
         colors = fieldColors,
@@ -2332,8 +2420,8 @@ private fun AddWebDavDialog(
       OutlinedTextField(
         value = pass,
         onValueChange = { pass = it },
-        label = { Text("访问密码") },
-        placeholder = { Text("无密码请留空") },
+        label = { Text(stringResource(R.string.cloud_dialog_pass_label)) },
+        placeholder = { Text(stringResource(R.string.cloud_dialog_pass_hint)) },
         singleLine = true,
         textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
         colors = fieldColors,

@@ -2,9 +2,12 @@ package com.liuyuanjun.sonpick.viewmodel
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.liuyuanjun.sonpick.CarApplication
+import com.liuyuanjun.sonpick.R
+import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.data.CarAppBackupPayload
 import com.liuyuanjun.sonpick.data.CarBackupManager
 import com.liuyuanjun.sonpick.data.CustomPlaylistBackup
@@ -74,18 +77,31 @@ enum class ViewMode {
   HUD_DRIVING
 }
 
-enum class SettingsTab(val label: String, val subtitle: String) {
-  EQUALIZER("声学音效", "5段硬件均衡器与声场预设"),
-  THEME("座舱主题", "光学防眩光、封面随动与场景配色"),
-  PERFORMANCE("性能与缓存", "零感接力、离线缓存与老车机极速模式"),
-  DRIVING_TIMER("驾驶与定时", "睡眠自动淡出与倒车R档静音保护")
+enum class SettingsTab(
+  @StringRes val labelRes: Int,
+  @StringRes val subtitleRes: Int,
+  private val fallbackLabel: String,
+  private val fallbackSubtitle: String
+) {
+  EQUALIZER(R.string.settings_tab_audio, R.string.settings_tab_audio_subtitle, "Audio", "5-band hardware EQ & soundstage presets"),
+  THEME(R.string.settings_tab_theme, R.string.settings_tab_theme_subtitle, "Theme", "Anti-glare optics, cover ambience & palettes"),
+  PERFORMANCE(R.string.settings_tab_system, R.string.settings_tab_system_subtitle, "System", "Gapless preload, offline cache & legacy Lite mode"),
+  DRIVING_TIMER(R.string.settings_tab_driving, R.string.settings_tab_driving_subtitle, "Driving", "Sleep fade-out & reverse gear auto-mute");
+
+  val label: String get() = CarStrings.get(labelRes, fallbackLabel)
+  val subtitle: String get() = CarStrings.get(subtitleRes, fallbackSubtitle)
 }
 
-enum class RemoteMediaFilter(val label: String) {
-  ALL("全部媒体"),
-  AUDIO("音频"),
-  VIDEO("视频"),
-  FOLDER("文件夹")
+enum class RemoteMediaFilter(
+  @StringRes val labelRes: Int,
+  private val fallbackLabel: String
+) {
+  ALL(R.string.cloud_filter_all, "All"),
+  AUDIO(R.string.cloud_filter_audio, "Audio"),
+  VIDEO(R.string.cloud_filter_video, "Video"),
+  FOLDER(R.string.cloud_filter_folders, "Folders");
+
+  val label: String get() = CarStrings.get(labelRes, fallbackLabel)
 }
 
 sealed class WebDavTestState {
@@ -587,8 +603,8 @@ class CarPlayerViewModel(
         context = CarApplication.safeContext,
         state = PlaybackSessionState(
           mediaId = media.id,
-          title = media.title.ifBlank { "拾音 Sonpick" },
-          artist = media.artist.ifBlank { "车载 Hi-Fi 音乐" },
+          title = media.title.ifBlank { CarStrings.get(R.string.app_name, "Sonpick") },
+          artist = media.artist.ifBlank { CarStrings.get(R.string.service_notif_default_subtitle, "Lossless Automotive Audio") },
           album = media.album,
           durationMs = effectiveDurSec.coerceAtLeast(0) * 1000L,
           positionMs = (_currentPositionSec.value.coerceAtLeast(0f) * 1000f).toLong(),
@@ -604,7 +620,7 @@ class CarPlayerViewModel(
     viewModelScope.launch {
       try {
         _isScanningLocal.value = true
-        _scanMessage.value = "正在检索车载存储与U盘曲目..."
+        _scanMessage.value = CarStrings.get(R.string.scanner_local_scanning, "Scanning local storage & USB drive…")
         val scanned = scanner.scanLocalAndUsbMedia()
         val favs = _favoriteIds.value
         val existingById = _mediaList.value.associateBy { it.id }
@@ -642,12 +658,12 @@ class CarPlayerViewModel(
         }
 
         _scanMessage.value = if (scanned.isNotEmpty()) {
-          "扫描完成，发现 ${scanned.size} 首车载本地/U盘曲目"
+          CarStrings.format(R.string.vm_usb_scan_done, "Local & USB scan finished: %d audio tracks", scanned.size)
         } else {
-          "未发现本地或U盘媒体文件"
+          CarStrings.get(R.string.scanner_local_done_empty, "Scan finished. No local or USB media files found")
         }
       } catch (_: Throwable) {
-        _scanMessage.value = "本地媒体扫描完成"
+        _scanMessage.value = CarStrings.get(R.string.scanner_local_scan_complete, "Local media scan complete")
       } finally {
         _isScanningLocal.value = false
       }
@@ -729,11 +745,11 @@ class CarPlayerViewModel(
         !isTrackPreloaded(it.id)
     }
     if (candidates.isEmpty()) {
-      showUsbBanner("「$label」中的所有云端曲目均已离线缓存")
+      showUsbBanner(CarStrings.format(R.string.vm_batch_all_cached, "All cloud tracks in \"%s\" are already cached offline", label))
       return
     }
     if (engine == null) {
-      showUsbBanner("离线缓存引擎未就绪")
+      showUsbBanner(CarStrings.get(R.string.vm_batch_engine_not_ready, "Offline cache engine not ready"))
       return
     }
 
@@ -775,7 +791,15 @@ class CarPlayerViewModel(
             isActive = true
           )
         }
-        showUsbBanner("「$label」离线缓存完成：$completed / $total 首")
+        showUsbBanner(
+          CarStrings.format(
+            R.string.vm_batch_progress_finished,
+            "Offline cache complete for \"%s\": %d / %d tracks",
+            label,
+            completed,
+            total
+          )
+        )
       } finally {
         _batchDownloadProgress.value = null
       }
@@ -787,7 +811,7 @@ class CarPlayerViewModel(
     batchDownloadJob = null
     preloadEngine?.cancelActivePreload()
     _batchDownloadProgress.value = null
-    showUsbBanner("已取消批量离线缓存")
+    showUsbBanner(CarStrings.get(R.string.vm_batch_download_cancelled, "Cancelled batch offline caching"))
   }
 
   fun setMaxCacheSizeMb(sizeMb: Int) {
@@ -1057,7 +1081,13 @@ class CarPlayerViewModel(
       _isPlaying.value = false
       playerEngine?.pause()
       syncMediaSessionState()
-      setScanWarning("当前车载系统解码器暂不支持原生 DSD/DSF/DFF，建议使用 FLAC / WAV 无损格式")
+      setScanWarning(
+        CarStrings.format(
+          R.string.vm_unsupported_dsd_warning,
+          "Unsupported format: %s (Android MediaPlayer does not natively decode DSD/DFF)",
+          upperFmt.ifBlank { "DSD" }
+        )
+      )
       return
     }
 
@@ -1271,12 +1301,15 @@ class CarPlayerViewModel(
     }
     val customPreset = EqualizerPreset(
       id = CUSTOM_EQ_PRESET_ID,
-      name = "自定义调音",
-      description = "用户自定义 5 段硬件频响与低音增强参数，实时持久化生效",
+      name = CarStrings.get(R.string.eq_custom_default_name, "Custom EQ"),
+      description = CarStrings.get(R.string.eq_custom_live_desc, "Custom 5-band hardware EQ & bass boost saved live"),
       bassBoost = current.bassBoost,
       vocalClarity = current.vocalClarity,
       surroundStage = current.surroundStage,
-      bands = nextBands
+      bands = nextBands,
+      nameRes = R.string.eq_custom_default_name,
+      shortNameRes = R.string.eq_custom_default_name,
+      descriptionRes = R.string.eq_custom_live_desc
     )
     EqualizerPresetRepository.saveCustomPreset(customPreset)
     setEqualizerPreset(customPreset)
@@ -1287,12 +1320,15 @@ class CarPlayerViewModel(
     val current = _activeEqualizer.value
     val customPreset = EqualizerPreset(
       id = CUSTOM_EQ_PRESET_ID,
-      name = "自定义调音",
-      description = "用户自定义 5 段硬件频响与低音增强参数，实时持久化生效",
+      name = CarStrings.get(R.string.eq_custom_default_name, "Custom EQ"),
+      description = CarStrings.get(R.string.eq_custom_live_desc, "Custom 5-band hardware EQ & bass boost saved live"),
       bassBoost = clamped,
       vocalClarity = current.vocalClarity,
       surroundStage = current.surroundStage,
-      bands = if (current.bands.size >= 5) current.bands.take(5) else List(5) { idx -> current.bands.getOrElse(idx) { 0f } }
+      bands = if (current.bands.size >= 5) current.bands.take(5) else List(5) { idx -> current.bands.getOrElse(idx) { 0f } },
+      nameRes = R.string.eq_custom_default_name,
+      shortNameRes = R.string.eq_custom_default_name,
+      descriptionRes = R.string.eq_custom_live_desc
     )
     EqualizerPresetRepository.saveCustomPreset(customPreset)
     setEqualizerPreset(customPreset)
@@ -1371,7 +1407,7 @@ class CarPlayerViewModel(
   }
 
   fun onUsbStorageMounted(path: String? = null) {
-    showUsbBanner("检测到车载 U 盘/存储设备接入，正在自动扫描曲目...")
+    showUsbBanner(CarStrings.get(R.string.vm_usb_mounted_scanning, "USB drive mounted. Scanning lossless audio…"))
     scanLocalMedia()
   }
 
@@ -1383,9 +1419,9 @@ class CarPlayerViewModel(
       _isPlaying.value = false
       playerEngine?.pause()
       syncMediaSessionState()
-      showUsbBanner("车载 U 盘已拔出，已暂停 U 盘曲目播放")
+      showUsbBanner(CarStrings.get(R.string.vm_usb_ejected_paused, "Car USB drive removed. Paused USB track playback"))
     } else {
-      showUsbBanner("车载 U 盘已移除，正在刷新本地曲库...")
+      showUsbBanner(CarStrings.get(R.string.vm_usb_ejected, "USB drive removed. Updated local library"))
     }
     scanLocalMedia()
   }
@@ -1811,13 +1847,13 @@ class CarPlayerViewModel(
   fun addWebDavServer(name: String, url: String, user: String, pass: String = "") {
     val newConfig = WebDavConfig(
       id = "server_${System.currentTimeMillis()}",
-      name = name.ifBlank { "我的 WebDAV" },
+      name = name.ifBlank { CarStrings.get(R.string.webdav_my_server_default, "My WebDAV") },
       url = url.trim(),
       username = user.trim(),
       password = pass,
       isAutoConnect = true,
       lastTestedLatencyMs = -1,
-      lastTestedStatus = "待测试",
+      lastTestedStatus = CarStrings.get(R.string.webdav_not_tested, "Not Tested"),
       lastTestedSuccess = false
     )
     saveWebDavConfig(newConfig)
@@ -1828,14 +1864,14 @@ class CarPlayerViewModel(
     val existing = _savedWebDavConfigs.value.find { it.id == serverId } ?: repo?.getConfigById(serverId)
     val updatedConfig = WebDavConfig(
       id = serverId,
-      name = name.trim().ifBlank { existing?.name ?: "我的 WebDAV" },
+      name = name.trim().ifBlank { existing?.name ?: CarStrings.get(R.string.webdav_my_server_default, "My WebDAV") },
       url = url.trim(),
       username = user.trim(),
       password = pass,
       isAutoConnect = existing?.isAutoConnect ?: true,
       prefetchBufferSeconds = existing?.prefetchBufferSeconds ?: 15,
       lastTestedLatencyMs = existing?.lastTestedLatencyMs ?: -1,
-      lastTestedStatus = existing?.lastTestedStatus ?: "已修改",
+      lastTestedStatus = existing?.lastTestedStatus ?: CarStrings.get(R.string.webdav_modified_status, "Modified"),
       lastTestedSuccess = existing?.lastTestedSuccess ?: false,
       lastConnectedTime = existing?.lastConnectedTime ?: 0L,
       isDefault = existing?.isDefault ?: (_activeWebDavConfig.value?.id == serverId)
@@ -2096,7 +2132,7 @@ class CarPlayerViewModel(
   fun playRemoteResource(resource: WebDavResource) {
     val active = _activeWebDavConfig.value ?: _savedWebDavConfigs.value.firstOrNull() ?: return
     val serverUrl = active.url
-    val serverName = active.name.ifBlank { "私有云" }
+    val serverName = active.name.ifBlank { CarStrings.get(R.string.private_cloud_default_name, "Private Cloud") }
     val siblings = _remoteDirectoryResult.value?.resources ?: emptyList()
     val mediaItem = enrichItemWithLocalCache(
       WebDavEngine.toMediaItem(resource, serverUrl, serverName, siblings)
@@ -2113,7 +2149,7 @@ class CarPlayerViewModel(
   fun addAllRemoteMediaToPlaylist(resources: List<WebDavResource>) {
     val active = _activeWebDavConfig.value ?: _savedWebDavConfigs.value.firstOrNull() ?: return
     val serverUrl = active.url
-    val serverName = active.name.ifBlank { "私有云" }
+    val serverName = active.name.ifBlank { CarStrings.get(R.string.private_cloud_default_name, "Private Cloud") }
     val items = resources.filter { it.isAudio || it.isVideo }.map {
       WebDavEngine.toMediaItem(it, serverUrl, serverName, resources)
     }
@@ -2507,7 +2543,11 @@ class CarPlayerViewModel(
   fun importBackupJson(rawJson: String): Result<String> {
     val parsed = CarBackupManager.decodeFromJson(rawJson)
     val payload = parsed.getOrElse { err ->
-      val msg = "备份导入失败：${err.message ?: "JSON 格式无效"}"
+      val msg = CarStrings.format(
+        R.string.vm_backup_import_failed,
+        "Backup import failed: %s",
+        err.message ?: CarStrings.get(R.string.vm_backup_invalid_format, "Invalid backup file format")
+      )
       showUsbBanner(msg)
       return Result.failure(err)
     }
@@ -2605,7 +2645,13 @@ class CarPlayerViewModel(
       setLyricFontSize(it)
     }
 
-    val summary = "配置恢复成功：${payload.webDavConfigs.size}个云端源 · ${payload.favoriteTrackIds.size}首收藏 · ${payload.customPlaylists.size}个歌单"
+    val summary = CarStrings.format(
+      R.string.vm_backup_import_success,
+      "Backup restored (%d servers, %d favorites, %d playlists)",
+      payload.webDavConfigs.size,
+      payload.favoriteTrackIds.size,
+      payload.customPlaylists.size
+    )
     showUsbBanner(summary)
     return Result.success(summary)
   }
