@@ -2,6 +2,7 @@ package com.liuyuanjun.sonpick
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.liuyuanjun.sonpick.model.MediaItem
@@ -25,7 +26,7 @@ import java.io.FileOutputStream
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [Build.VERSION_CODES.R])
 class CoverThemeExtractorTest {
 
   @Test
