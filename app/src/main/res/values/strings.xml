@@ -466,10 +466,10 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
-    <string name="settings_tab_theme">Theme</string>
-    <string name="settings_tab_audio">Audio</string>
-    <string name="settings_tab_driving">Driving</string>
-    <string name="settings_tab_system">System</string>
+    <string name="settings_tab_theme">Display &amp; Theme</string>
+    <string name="settings_tab_audio">Car Audio</string>
+    <string name="settings_tab_driving">Driving &amp; Timer</string>
+    <string name="settings_tab_system">System &amp; Data</string>
     <string name="settings_badge_dark">Dark</string>
     <string name="settings_badge_auto_night">Auto</string>
     <string name="settings_badge_cover">Cover</string>
@@ -936,4 +936,23 @@
     <string name="webdav_lan_scan_retry_btn">Retry</string>
     <string name="webdav_lan_scan_received_toast">Received WebDAV config from phone. Tap Test or Save.</string>
     <string name="webdav_lan_scan_security_note">Offline LAN Only · Stops automatically when closed</string>
+
+    <!-- Settings Center Grouped UX & Telemetry -->
+    <string name="settings_tab_audio_compact">Audio</string>
+    <string name="settings_tab_theme_compact">Display</string>
+    <string name="settings_tab_system_compact">System</string>
+    <string name="settings_tab_driving_compact">Driving</string>
+    <string name="settings_section_optics">Night Optics &amp; Ambience</string>
+    <string name="settings_section_display_prefs">Display &amp; Lyrics</string>
+    <string name="settings_section_driving_prefs">Driving &amp; Safety</string>
+    <string name="settings_section_sleep_timer">Sleep Timer</string>
+    <string name="settings_section_system_cache">Preload &amp; Offline Cache</string>
+    <string name="settings_section_system_data">Language, Performance &amp; Backup</string>
+    <string name="settings_section_hw_telemetry">Hardware Telemetry</string>
+    <string name="settings_hw_ram_short">RAM Usage</string>
+    <string name="settings_hw_decoder_short">Decoder</string>
+    <string name="settings_hw_safety_short">Audio Focus</string>
+    <string name="settings_toast_theme_reset">Restored default cabin theme</string>
+    <string name="settings_toast_cache_cleared">Cleared local audio preload cache</string>
+    <string name="settings_toast_language_changed">Language updated: %1$s</string>
 </resources>

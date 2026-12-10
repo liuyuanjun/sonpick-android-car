@@ -96,8 +96,12 @@ import com.liuyuanjun.sonpick.ui.dialogs.CarPerformanceSettingsContent
 import com.liuyuanjun.sonpick.ui.dialogs.CarThemeDialog
 import com.liuyuanjun.sonpick.ui.dialogs.EqualizerSheet
 import com.liuyuanjun.sonpick.ui.dialogs.SleepTimerDialog
+import androidx.compose.ui.res.stringResource
+import com.liuyuanjun.sonpick.ui.screens.CarBackupSettingsCard
 import com.liuyuanjun.sonpick.ui.screens.CarLanguageSettingsCard
 import com.liuyuanjun.sonpick.ui.screens.CarSettingsScreen
+import com.liuyuanjun.sonpick.ui.components.SettingsSectionHeader
+import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.ui.screens.MusicLibraryScreen
 import com.liuyuanjun.sonpick.ui.screens.PrivateCloudScreen
 import com.liuyuanjun.sonpick.ui.screens.WebDavConfigScreen
@@ -746,8 +750,16 @@ private fun CarPlayerMainScreenContent(
               onCancelSleepTimer = { viewModel.cancelSleepTimer() },
               onToggleReverseGear = { viewModel.toggleReverseGearMute() },
               onClose = { viewModel.toggleSettingsCenter(false) },
-              performanceContent = {
-                CarPerformanceSettingsTabHost(viewModel = viewModel)
+              performanceContent = { scrollState, onShowToast ->
+                CarPerformanceSettingsTabHost(
+                  viewModel = viewModel,
+                  scrollState = scrollState,
+                  onExportBackup = { exportBackupLauncher.launch("sonpick_backup.json") },
+                  onImportBackup = {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                  },
+                  onShowToast = onShowToast
+                )
               },
               isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
               isKeepScreenOnEnabled = isKeepScreenOnEnabled,
@@ -1316,7 +1328,11 @@ private fun NavOrbProgressRingHost(
 
 @Composable
 private fun CarPerformanceSettingsTabHost(
-  viewModel: CarPlayerViewModel
+  viewModel: CarPlayerViewModel,
+  scrollState: androidx.compose.foundation.ScrollState,
+  onExportBackup: () -> Unit,
+  onImportBackup: () -> Unit,
+  onShowToast: (String) -> Unit
 ) {
   val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
   val carHealth by viewModel.carHealth.collectAsStateWithLifecycle()
@@ -1333,13 +1349,27 @@ private fun CarPerformanceSettingsTabHost(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .verticalScroll(rememberScrollState()),
+      .verticalScroll(scrollState),
     verticalArrangement = Arrangement.spacedBy(10.dp)
   ) {
+    SettingsSectionHeader(title = stringResource(R.string.settings_section_system_data))
+
     CarLanguageSettingsCard(
       selectedLanguage = appLanguage,
-      onSelectLanguage = { viewModel.setAppLanguage(it) }
+      onSelectLanguage = { lang ->
+        viewModel.setAppLanguage(lang)
+        val langLabel = when (lang) {
+          AppLanguage.SYSTEM -> CarStrings.get(R.string.settings_language_system, "Follow System")
+          AppLanguage.CHINESE -> CarStrings.get(R.string.settings_language_zh, "简体中文")
+          AppLanguage.ENGLISH -> CarStrings.get(R.string.settings_language_en, "English")
+        }
+        onShowToast(
+          CarStrings.format(R.string.settings_toast_language_changed, "Language updated: %1\$s", langLabel)
+        )
+      }
     )
+
+    SettingsSectionHeader(title = stringResource(R.string.settings_section_system_cache))
 
     CarPerformanceSettingsContent(
       health = carHealth,
@@ -1357,8 +1387,18 @@ private fun CarPerformanceSettingsTabHost(
       onToggleAutoCacheWhilePlaying = { viewModel.toggleAutoCacheWhilePlaying() },
       onToggleLitePerformanceMode = { viewModel.toggleLitePerformanceMode() },
       onSelectMaxCacheSizeMb = { viewModel.setMaxCacheSizeMb(it) },
-      onClearCache = { viewModel.clearAudioPreloadCache() },
+      onClearCache = {
+        viewModel.clearAudioPreloadCache()
+        onShowToast(
+          CarStrings.get(R.string.settings_toast_cache_cleared, "Cleared local audio preload cache")
+        )
+      },
       modifier = Modifier.fillMaxWidth()
+    )
+
+    CarBackupSettingsCard(
+      onExportBackup = onExportBackup,
+      onImportBackup = onImportBackup
     )
   }
 }

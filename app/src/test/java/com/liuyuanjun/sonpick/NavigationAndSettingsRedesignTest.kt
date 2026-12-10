@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.liuyuanjun.sonpick.ui.CarPlayerMainScreen
 import com.liuyuanjun.sonpick.ui.theme.MyApplicationTheme
@@ -86,26 +87,38 @@ class NavigationAndSettingsRedesignTest {
       composeTestRule.onNodeWithTag("eq_replay_gain_toggle").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("eq_audio_fade_toggle").performScrollTo().assertIsDisplayed()
 
-      // Switch to Theme tab
+      // Switch to Display & Theme tab -> verify grouped optics, display/lyric prefs, 2-col theme grid & reset toast
       composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
       assertEquals(SettingsTab.THEME, viewModel.activeSettingsTab.value)
       composeTestRule.onNodeWithText(context.getString(R.string.theme_stealth_night_title)).assertIsDisplayed()
       composeTestRule.onNodeWithTag("settings_auto_night_toggle").assertIsDisplayed()
       composeTestRule.onNodeWithTag("settings_reset_theme_btn").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_theme_list")
+        .performScrollToNode(androidx.compose.ui.test.hasTestTag("settings_auto_hide_bar_toggle"))
+      composeTestRule.onNodeWithTag("settings_auto_hide_bar_toggle").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_theme_list")
+        .performScrollToNode(androidx.compose.ui.test.hasTestTag("settings_lyric_font_large"))
+      composeTestRule.onNodeWithTag("settings_lyric_font_large").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_theme_list")
+        .performScrollToNode(androidx.compose.ui.test.hasTestTag("theme_preset_grid_row"))
+      composeTestRule.onAllNodesWithTag("theme_preset_grid_row")[0].assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_reset_theme_btn").performClick()
+      composeTestRule.onNodeWithTag("settings_feedback_toast").assertIsDisplayed()
 
-      // Switch to Performance & Cache tab
+      // Switch to System & Data tab -> verify language, cache, lite mode, compact telemetry strip & JSON backup
       composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
       assertEquals(SettingsTab.PERFORMANCE, viewModel.activeSettingsTab.value)
       composeTestRule.onNodeWithTag("settings_language_card").assertIsDisplayed()
       composeTestRule.onNodeWithText(context.getString(R.string.health_gapless_title)).assertIsDisplayed()
       composeTestRule.onNodeWithTag("lite_performance_mode_card").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("health_hw_telemetry_strip").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_export_backup_btn").performScrollTo().assertIsDisplayed()
 
-      // Switch to Driving & Timer tab -> verify Auto-Resume, Keep Screen On, Auto-Hide Bar, Sleep Timer & Reverse Gear Mute
+      // Switch to Driving & Timer tab -> verify grouped Auto-Resume, Keep Screen On, Reverse Mute & Sleep Timer
       composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
       assertEquals(SettingsTab.DRIVING_TIMER, viewModel.activeSettingsTab.value)
       composeTestRule.onNodeWithTag("settings_auto_resume_toggle").assertIsDisplayed()
       composeTestRule.onNodeWithTag("settings_keep_screen_on_toggle").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("settings_auto_hide_bar_toggle").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("sleep_timer_option_15").performScrollTo().performClick()
       assertTrue(viewModel.isSleepTimerActive.value)
       assertEquals(15, viewModel.sleepTimerRemainingMin.value)

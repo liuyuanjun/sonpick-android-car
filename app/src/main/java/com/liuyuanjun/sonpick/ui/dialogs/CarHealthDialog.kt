@@ -45,22 +45,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine
 import com.liuyuanjun.sonpick.engine.PreloadStatus
 import com.liuyuanjun.sonpick.model.CarSystemHealth
+import com.liuyuanjun.sonpick.ui.components.SettingsGroupCard
+import com.liuyuanjun.sonpick.ui.components.SettingsSectionHeader
+import com.liuyuanjun.sonpick.ui.components.SettingsToggleRow
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarCyan
 import com.liuyuanjun.sonpick.ui.theme.CarGreen
 import com.liuyuanjun.sonpick.ui.theme.CarRed
+import com.liuyuanjun.sonpick.ui.theme.CarSurface
 import com.liuyuanjun.sonpick.ui.theme.CarSurfaceVariant
 import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
+import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -472,158 +479,102 @@ fun CarPerformanceSettingsContent(
       }
     }
 
-    // 2. Legacy Android 5.x / Low-RAM Head-Unit Lite Performance Mode Card
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(10.dp))
-        .background(if (isLitePerformanceMode) CarAmber.copy(alpha = 0.09f) else CarSurfaceVariant)
-        .border(
-          width = 1.dp,
-          color = if (isLitePerformanceMode) CarAmber.copy(alpha = 0.55f) else CarBorder,
-          shape = RoundedCornerShape(10.dp)
-        )
-        .clickable { onToggleLitePerformanceMode() }
-        .padding(horizontal = 12.dp, vertical = 10.dp)
-        .testTag("lite_performance_mode_card"),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
+    // 2. Legacy Android 5.x / Low-RAM Head-Unit Lite Performance Mode Card (noise-free grouped row)
+    SettingsGroupCard(
+      borderColor = if (isLitePerformanceMode) CarAmber.copy(alpha = 0.55f) else CarBorder.copy(alpha = 0.85f)
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f)
-      ) {
-        Icon(
-          imageVector = Icons.Default.Speed,
-          contentDescription = null,
-          tint = if (isLitePerformanceMode) CarAmber else CarTextSecondary,
-          modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = stringResource(R.string.health_lite_mode_title),
-              fontSize = 13.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isLitePerformanceMode) CarAmber else CarTextPrimary
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            val badgeText = when {
-              isLitePerformanceMode -> stringResource(R.string.health_lite_badge_on)
-              isLegacyHardwareDetected -> stringResource(R.string.health_lite_badge_recommended)
-              else -> stringResource(R.string.health_lite_badge_standard)
-            }
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(3.dp))
-                .background(if (isLitePerformanceMode) CarAmber.copy(alpha = 0.2f) else CarBorder.copy(alpha = 0.45f))
-                .padding(horizontal = 5.dp, vertical = 1.5.dp)
-            ) {
-              Text(
-                text = badgeText,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isLitePerformanceMode) CarAmber else CarTextSecondary
-              )
-            }
-          }
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = stringResource(R.string.health_lite_mode_desc),
-            fontSize = 10.sp,
-            color = CarTextSecondary,
-            lineHeight = 14.sp
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(8.dp))
-
-      Switch(
+      SettingsToggleRow(
+        icon = Icons.Default.Speed,
+        title = stringResource(R.string.health_lite_mode_title),
+        description = stringResource(R.string.health_lite_mode_desc),
         checked = isLitePerformanceMode,
-        onCheckedChange = { onToggleLitePerformanceMode() },
-        colors = SwitchDefaults.colors(
-          checkedThumbColor = onPrimaryColor,
-          checkedTrackColor = CarAmber,
-          uncheckedThumbColor = CarTextSecondary,
-          uncheckedTrackColor = CarSurfaceVariant
-        ),
-        modifier = Modifier.testTag("lite_performance_mode_switch")
+        accentColor = CarAmber,
+        onToggle = onToggleLitePerformanceMode,
+        rowTestTag = "lite_performance_mode_card",
+        switchTestTag = "lite_performance_mode_switch",
+        inlineTag = if (!isLitePerformanceMode && isLegacyHardwareDetected) {
+          stringResource(R.string.health_lite_badge_recommended)
+        } else {
+          null
+        }
       )
     }
 
-    Text(
-      text = stringResource(R.string.health_hw_section_title),
-      fontSize = 11.sp,
-      color = CarTextSecondary
-    )
-
-    OptimizationItem(
-      title = stringResource(R.string.health_opt_ram_title),
-      value = stringResource(R.string.health_opt_ram_value, health.usedRamMb, health.totalRamMb),
-      detail = stringResource(R.string.health_opt_ram_detail),
-      color = CarGreen
-    )
-
-    OptimizationItem(
-      title = stringResource(R.string.health_opt_hw_title),
-      value = health.hwDecoder,
-      detail = stringResource(R.string.health_opt_hw_detail),
-      color = CarCyan
-    )
-
-    OptimizationItem(
-      title = stringResource(R.string.health_opt_safety_title),
-      value = stringResource(R.string.health_opt_safety_value),
-      detail = stringResource(R.string.health_opt_safety_detail),
-      color = CarTextPrimary
-    )
+    // 3. Compact 3-Column Hardware Telemetry Strip (replaces 3 bulky diagnostic cards)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      SettingsSectionHeader(title = stringResource(R.string.settings_section_hw_telemetry))
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(CarUiTokens.CardShape)
+          .background(CarSurfaceVariant.copy(alpha = 0.62f))
+          .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+          .padding(horizontal = 8.dp, vertical = 10.dp)
+          .testTag("health_hw_telemetry_strip"),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        CompactTelemetryCell(
+          label = stringResource(R.string.settings_hw_ram_short),
+          value = "${health.usedRamMb}/${health.totalRamMb} MB",
+          valueColor = CarGreen,
+          modifier = Modifier.weight(1f)
+        )
+        Box(
+          modifier = Modifier
+            .width(0.6.dp)
+            .height(28.dp)
+            .background(CarBorder)
+        )
+        CompactTelemetryCell(
+          label = stringResource(R.string.settings_hw_decoder_short),
+          value = health.hwDecoder,
+          valueColor = CarCyan,
+          modifier = Modifier.weight(1.35f)
+        )
+        Box(
+          modifier = Modifier
+            .width(0.6.dp)
+            .height(28.dp)
+            .background(CarBorder)
+        )
+        CompactTelemetryCell(
+          label = stringResource(R.string.settings_hw_safety_short),
+          value = stringResource(R.string.health_opt_safety_value),
+          valueColor = CarTextPrimary,
+          modifier = Modifier.weight(0.95f)
+        )
+      }
+    }
   }
 }
 
 @Composable
-private fun OptimizationItem(
-  title: String,
+private fun CompactTelemetryCell(
+  label: String,
   value: String,
-  detail: String,
-  color: Color
+  valueColor: Color,
+  modifier: Modifier = Modifier
 ) {
   Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(8.dp))
-      .background(CarSurfaceVariant)
-      .border(0.8.dp, CarBorder, RoundedCornerShape(8.dp))
-      .padding(10.dp)
+    modifier = modifier.padding(horizontal = 6.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(3.dp)
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        text = title,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        color = CarTextPrimary
-      )
-      Spacer(modifier = Modifier.width(8.dp))
-      Text(
-        text = value,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        color = color
-      )
-    }
-
-    Spacer(modifier = Modifier.height(3.dp))
-
     Text(
-      text = detail,
+      text = label,
       fontSize = 10.sp,
       color = CarTextMuted,
-      lineHeight = 14.sp
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+    Text(
+      text = value,
+      fontSize = 11.sp,
+      fontFamily = FontFamily.Monospace,
+      fontWeight = FontWeight.Bold,
+      color = valueColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
     )
   }
 }

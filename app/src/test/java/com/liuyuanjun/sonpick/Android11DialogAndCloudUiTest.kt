@@ -391,4 +391,43 @@ class Android11DialogAndCloudUiTest {
 
     repo.clearAllConfigs()
   }
+
+  @Test
+  fun portraitSettingsCenterShowsEqualWidthFourSegmentBarAndReorganizedTabs() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    composeTestRule.onNodeWithTag("nav_item_settings").performClick()
+    composeTestRule.onNodeWithTag("car_settings_screen").assertIsDisplayed()
+
+    // Portrait 360dp shows equal-width 4-segment tab bar with all 4 tabs visible without horizontal scroll
+    composeTestRule.onNodeWithTag("settings_portrait_tab_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_tab_equalizer").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_tab_theme").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_tab_performance").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_tab_driving_timer").assertIsDisplayed()
+
+    // Switch to Display & Theme -> optics & display preferences are grouped cleanly
+    composeTestRule.onNodeWithTag("settings_tab_theme").performClick()
+    composeTestRule.onNodeWithTag("stealth_night_switch").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_theme_list")
+      .performScrollToNode(hasTestTag("settings_lyric_font_large"))
+    composeTestRule.onNodeWithTag("settings_lyric_font_large").assertIsDisplayed()
+
+    // Switch to System & Data -> language, telemetry strip & backup card live together
+    composeTestRule.onNodeWithTag("settings_tab_performance").performClick()
+    composeTestRule.onNodeWithTag("settings_language_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("health_hw_telemetry_strip").assertExists()
+    composeTestRule.onNodeWithTag("settings_backup_card").assertExists()
+
+    // Switch to Driving & Timer -> focused driving switches & sleep timer
+    composeTestRule.onNodeWithTag("settings_tab_driving_timer").performClick()
+    composeTestRule.onNodeWithTag("settings_auto_resume_toggle").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_keep_screen_on_toggle").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_reverse_gear_toggle").assertIsDisplayed()
+  }
 }

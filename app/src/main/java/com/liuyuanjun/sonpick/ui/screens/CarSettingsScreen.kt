@@ -1,12 +1,19 @@
 package com.liuyuanjun.sonpick.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,12 +37,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BrightnessHigh
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
@@ -45,13 +51,15 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,8 +77,13 @@ import com.liuyuanjun.sonpick.engine.AudioDspHardwareStatus
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.model.EqualizerPreset
 import com.liuyuanjun.sonpick.model.LyricFontSize
+import com.liuyuanjun.sonpick.ui.components.CarAutoDismissToast
 import com.liuyuanjun.sonpick.ui.components.CarHeaderActionButton
 import com.liuyuanjun.sonpick.ui.components.CarSubScreenHeader
+import com.liuyuanjun.sonpick.ui.components.SettingsGroupCard
+import com.liuyuanjun.sonpick.ui.components.SettingsGroupDivider
+import com.liuyuanjun.sonpick.ui.components.SettingsSectionHeader
+import com.liuyuanjun.sonpick.ui.components.SettingsToggleRow
 import com.liuyuanjun.sonpick.ui.dialogs.CarThemeSettingsContent
 import com.liuyuanjun.sonpick.ui.dialogs.EqualizerSettingsContent
 import com.liuyuanjun.sonpick.ui.dialogs.SleepTimerSettingsContent
@@ -89,13 +102,13 @@ import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
 import com.liuyuanjun.sonpick.util.AppLanguage
+import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.viewmodel.SettingsTab
 
 /**
  * Embedded Automotive Settings Center hosted inside the main display stage.
- * Preserves the primary left navigation rail and bottom playback controls bar so
- * drivers/passengers can audition EQ presets, preview cabin themes, manage cache,
- * and configure sleep/reverse safety without leaving playback controls.
+ * Adapts cleanly between 1024x600 car landscape dual-pane and portrait mobile single-pane
+ * with equal-width collapsible segmented tabs, grouped Material 3 cards, and floating toast feedback.
  */
 @Composable
 fun CarSettingsScreen(
@@ -119,7 +132,7 @@ fun CarSettingsScreen(
   onCancelSleepTimer: () -> Unit,
   onToggleReverseGear: () -> Unit,
   onClose: () -> Unit,
-  performanceContent: @Composable () -> Unit,
+  performanceContent: @Composable (ScrollState, (String) -> Unit) -> Unit,
   isAutoResumeOnStartEnabled: Boolean = true,
   isKeepScreenOnEnabled: Boolean = true,
   isAutoHideControlsBarEnabled: Boolean = false,
@@ -158,8 +171,54 @@ fun CarSettingsScreen(
 ) {
   val carTheme = LocalCarTheme.current
   val themePrimary = carTheme.primary
+  var toastMessage by remember { mutableStateOf<String?>(null) }
+  var isPortraitTabsCollapsed by remember { mutableStateOf(false) }
 
-  Column(
+  val eqScrollState = rememberScrollState()
+  val themeListState = rememberLazyListState()
+  val systemScrollState = rememberScrollState()
+  val drivingScrollState = rememberScrollState()
+
+  // Observe active tab scroll direction on portrait phones to auto-collapse the top segmented tab strip
+  LaunchedEffect(activeTab) {
+    isPortraitTabsCollapsed = false
+    if (activeTab == SettingsTab.THEME) {
+      var prevIdx = themeListState.firstVisibleItemIndex
+      var prevOff = themeListState.firstVisibleItemScrollOffset
+      snapshotFlow { themeListState.firstVisibleItemIndex to themeListState.firstVisibleItemScrollOffset }
+        .collect { (idx, off) ->
+          if (idx == 0 && off < 24) {
+            isPortraitTabsCollapsed = false
+          } else if (idx > prevIdx || (idx == prevIdx && off - prevOff > 18)) {
+            if (idx > 0 || off > 48) isPortraitTabsCollapsed = true
+          } else if (idx < prevIdx || (idx == prevIdx && prevOff - off > 12)) {
+            isPortraitTabsCollapsed = false
+          }
+          prevIdx = idx
+          prevOff = off
+        }
+    } else {
+      val scrollState = when (activeTab) {
+        SettingsTab.EQUALIZER -> eqScrollState
+        SettingsTab.PERFORMANCE -> systemScrollState
+        SettingsTab.DRIVING_TIMER -> drivingScrollState
+        SettingsTab.THEME -> return@LaunchedEffect
+      }
+      var prevVal = scrollState.value
+      snapshotFlow { scrollState.value }.collect { cur ->
+        if (cur < 24) {
+          isPortraitTabsCollapsed = false
+        } else if (cur - prevVal > 18 && cur > 56) {
+          isPortraitTabsCollapsed = true
+        } else if (prevVal - cur > 12) {
+          isPortraitTabsCollapsed = false
+        }
+        prevVal = cur
+      }
+    }
+  }
+
+  BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
       .background(
@@ -170,55 +229,169 @@ fun CarSettingsScreen(
           )
         )
       )
-      .padding(
-        horizontal = CarUiTokens.PageHorizontalPaddingWide,
-        vertical = CarUiTokens.PageVerticalPadding
-      )
       .testTag("car_settings_screen")
   ) {
-    // Unified Single-Row Top Header Bar (44dp, no redundant subtitle row)
-    CarSubScreenHeader(
-      title = stringResource(R.string.settings_title),
-      icon = Icons.Default.Tune,
-      iconTint = themePrimary,
-      showBackArrow = false,
-      showCloseButton = true,
-      onClose = onClose,
-      closeButtonTestTag = "settings_close_btn",
-      closeContentDescription = stringResource(R.string.settings_close_cd),
-      actions = if (activeTab == SettingsTab.THEME) {
-        {
-          CarHeaderActionButton(
-            label = stringResource(R.string.theme_reset_default),
-            icon = Icons.Default.RestartAlt,
-            containerColor = CarSurfaceVariant.copy(alpha = 0.85f),
-            contentColor = CarTextSecondary,
-            borderColor = CarBorder,
-            onClick = onResetDefaultTheme,
-            testTag = "settings_reset_theme_btn"
-          )
-        }
-      } else {
-        null
-      }
-    )
+    val isWideSettings = maxWidth >= 520.dp
 
-    Spacer(modifier = Modifier.height(CarUiTokens.SectionSpacing))
-
-    // Responsive Body: Left Vertical Tab Rail (160dp Car Landscape) or Top Horizontal Tab Bar (Compact Phone)
-    BoxWithConstraints(
+    Column(
       modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth()
+        .fillMaxSize()
+        .padding(
+          horizontal = if (isWideSettings) CarUiTokens.PageHorizontalPaddingWide else CarUiTokens.PageHorizontalPaddingCompact,
+          vertical = CarUiTokens.PageVerticalPadding
+        )
     ) {
-      val isWideSettings = maxWidth >= 520.dp
+      // Unified Single-Row Top Header Bar (44dp)
+      CarSubScreenHeader(
+        title = stringResource(R.string.settings_title),
+        icon = Icons.Default.Tune,
+        iconTint = themePrimary,
+        showBackArrow = false,
+        showCloseButton = true,
+        onClose = onClose,
+        closeButtonTestTag = "settings_close_btn",
+        closeContentDescription = stringResource(R.string.settings_close_cd),
+        actions = {
+          if (!isWideSettings && isPortraitTabsCollapsed) {
+            Box(
+              modifier = Modifier
+                .size(CarUiTokens.HeaderActionVisualHeight)
+                .clip(CarUiTokens.ChipShape)
+                .background(CarSurfaceVariant)
+                .border(0.8.dp, themePrimary.copy(alpha = 0.55f), CarUiTokens.ChipShape)
+                .clickable { isPortraitTabsCollapsed = false }
+                .testTag("settings_tabs_expand_btn"),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.cloud_toolbar_expand_cd),
+                tint = themePrimary,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+          }
+          if (activeTab == SettingsTab.THEME) {
+            CarHeaderActionButton(
+              label = stringResource(R.string.theme_reset_default),
+              icon = Icons.Default.RestartAlt,
+              containerColor = CarSurfaceVariant.copy(alpha = 0.85f),
+              contentColor = CarTextSecondary,
+              borderColor = CarBorder,
+              onClick = {
+                onResetDefaultTheme()
+                toastMessage = CarStrings.get(R.string.settings_toast_theme_reset, "Restored default cabin theme")
+              },
+              testTag = "settings_reset_theme_btn"
+            )
+          }
+        }
+      )
+
+      Spacer(modifier = Modifier.height(if (isWideSettings) CarUiTokens.SectionSpacing else 8.dp))
+
+      val tabContentHost: @Composable () -> Unit = {
+        AnimatedContent(
+          targetState = activeTab,
+          transitionSpec = {
+            if (isLitePerformanceMode) {
+              fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+              fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+            }
+          },
+          label = "settings_tab_crossfade",
+          modifier = Modifier.fillMaxSize()
+        ) { targetTab ->
+          when (targetTab) {
+            SettingsTab.EQUALIZER -> {
+              EqualizerSettingsContent(
+                activePreset = activeEqualizer,
+                onSelectPreset = onSelectEqualizerPreset,
+                customPresets = customEqPresets,
+                isEqEnabled = isEqEnabled,
+                isAntiClippingEnabled = isAntiClippingEnabled,
+                dspHardwareStatus = audioDspStatus,
+                isAudioFadeEnabled = isAudioFadeEnabled,
+                isReplayGainEnabled = isReplayGainEnabled,
+                stereoBalance = stereoBalance,
+                galaSensitivity = galaSensitivity,
+                currentSpeedKmh = currentSpeedKmh,
+                onToggleEqEnabled = onToggleEqEnabled,
+                onToggleAntiClipping = onToggleAntiClipping,
+                onUpdateBand = onUpdateEqualizerBand,
+                onUpdateBassBoost = onUpdateEqualizerBassBoost,
+                onUpdateSurroundStage = onUpdateEqualizerSurround,
+                onUpdateLoudnessBoost = onUpdateEqualizerLoudness,
+                onSaveCustomPreset = onSaveCustomEqualizerPreset,
+                onDeleteCustomPreset = onDeleteCustomEqualizerPreset,
+                onResetEqualizer = onResetEqualizer,
+                onToggleAudioFade = onToggleAudioFade,
+                onToggleReplayGain = onToggleReplayGain,
+                onSetStereoBalance = onSetStereoBalance,
+                onSetGalaSensitivity = onSetGalaSensitivity,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .verticalScroll(eqScrollState)
+              )
+            }
+
+            SettingsTab.THEME -> {
+              CarThemeSettingsContent(
+                currentTheme = currentTheme,
+                isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
+                isCoverThemeApplied = isCoverThemeApplied,
+                isAutoNightModeEnabled = isAutoNightModeEnabled,
+                onToggleAutoCoverTheme = onToggleAutoCoverTheme,
+                onToggleAutoNightMode = onToggleAutoNightMode,
+                onSelectPreset = onSelectThemePreset,
+                onToggleStealthNightMode = onToggleStealthNightMode,
+                onSetCustomAccent = onSetCustomAccent,
+                showDisplayControls = true,
+                isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
+                lyricFontSize = lyricFontSize,
+                onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
+                onSelectLyricFontSize = onSelectLyricFontSize,
+                listState = themeListState,
+                modifier = Modifier.fillMaxSize()
+              )
+            }
+
+            SettingsTab.PERFORMANCE -> {
+              performanceContent(systemScrollState) { msg ->
+                toastMessage = msg
+              }
+            }
+
+            SettingsTab.DRIVING_TIMER -> {
+              DrivingAndTimerSettingsContent(
+                isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
+                isKeepScreenOnEnabled = isKeepScreenOnEnabled,
+                isReverseMuted = isReverseMuted,
+                isSleepTimerActive = isSleepTimerActive,
+                sleepTimerRemainingMin = sleepTimerRemainingMin,
+                onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
+                onToggleKeepScreenOn = onToggleKeepScreenOn,
+                onToggleReverseGear = onToggleReverseGear,
+                onSetSleepTimer = onSetSleepTimer,
+                onCancelSleepTimer = onCancelSleepTimer,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .verticalScroll(drivingScrollState)
+              )
+            }
+          }
+        }
+      }
 
       if (isWideSettings) {
+        // Landscape Car Unit: 160dp Left Tab Rail + Right Detail Pane
         Row(
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(CarUiTokens.PaneGap)
         ) {
-          // Left Group Tab Rail (unified 160dp width)
           Column(
             modifier = Modifier
               .width(CarUiTokens.SecondaryPaneWidth)
@@ -254,291 +427,89 @@ fun CarSettingsScreen(
             }
           }
 
-          // Right Settings Detail Pane
           Box(
             modifier = Modifier
               .weight(1f)
               .fillMaxHeight()
-              .clip(RoundedCornerShape(14.dp))
+              .clip(CarUiTokens.ContainerShape)
               .background(CarSurface.copy(alpha = 0.76f))
-              .border(1.dp, CarBorder.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+              .border(1.dp, CarBorder.copy(alpha = 0.65f), CarUiTokens.ContainerShape)
               .padding(14.dp)
           ) {
-            SettingsTabContentHost(
-              activeTab = activeTab,
-              activeEqualizer = activeEqualizer,
-              currentTheme = currentTheme,
-              isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
-              isCoverThemeApplied = isCoverThemeApplied,
-              isAutoNightModeEnabled = isAutoNightModeEnabled,
-              isSleepTimerActive = isSleepTimerActive,
-              sleepTimerRemainingMin = sleepTimerRemainingMin,
-              isReverseMuted = isReverseMuted,
-              isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
-              isKeepScreenOnEnabled = isKeepScreenOnEnabled,
-              isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
-              isAudioFadeEnabled = isAudioFadeEnabled,
-              isReplayGainEnabled = isReplayGainEnabled,
-              stereoBalance = stereoBalance,
-              galaSensitivity = galaSensitivity,
-              currentSpeedKmh = currentSpeedKmh,
-              onSelectEqualizerPreset = onSelectEqualizerPreset,
-              customEqPresets = customEqPresets,
-              isEqEnabled = isEqEnabled,
-              isAntiClippingEnabled = isAntiClippingEnabled,
-              audioDspStatus = audioDspStatus,
-              onToggleEqEnabled = onToggleEqEnabled,
-              onToggleAntiClipping = onToggleAntiClipping,
-              onUpdateEqualizerBand = onUpdateEqualizerBand,
-              onUpdateEqualizerBassBoost = onUpdateEqualizerBassBoost,
-              onUpdateEqualizerSurround = onUpdateEqualizerSurround,
-              onUpdateEqualizerLoudness = onUpdateEqualizerLoudness,
-              onSaveCustomEqualizerPreset = onSaveCustomEqualizerPreset,
-              onDeleteCustomEqualizerPreset = onDeleteCustomEqualizerPreset,
-              onResetEqualizer = onResetEqualizer,
-              onToggleAudioFade = onToggleAudioFade,
-              onToggleReplayGain = onToggleReplayGain,
-              onSetStereoBalance = onSetStereoBalance,
-              onSetGalaSensitivity = onSetGalaSensitivity,
-              onToggleAutoCoverTheme = onToggleAutoCoverTheme,
-              onToggleAutoNightMode = onToggleAutoNightMode,
-              onSelectThemePreset = onSelectThemePreset,
-              onToggleStealthNightMode = onToggleStealthNightMode,
-              onSetCustomAccent = onSetCustomAccent,
-              onSetSleepTimer = onSetSleepTimer,
-              onCancelSleepTimer = onCancelSleepTimer,
-              onToggleReverseGear = onToggleReverseGear,
-              onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
-              onToggleKeepScreenOn = onToggleKeepScreenOn,
-              onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
-              lyricFontSize = lyricFontSize,
-              onSelectLyricFontSize = onSelectLyricFontSize,
-              onExportBackup = onExportBackup,
-              onImportBackup = onImportBackup,
-              performanceContent = performanceContent
-            )
+            tabContentHost()
           }
         }
       } else {
-        Column(
-          modifier = Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.spacedBy(10.dp)
+        // Portrait Mobile / Vertical Unit: Zero-Nesting Edge-to-Edge Detail + Auto-Collapsible Equal-Width 4-Segment Bar
+        AnimatedVisibility(
+          visible = !isPortraitTabsCollapsed,
+          enter = expandVertically(tween(180)) + fadeIn(tween(140)),
+          exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
         ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-          ) {
-            SettingsTab.entries.forEach { tab ->
-              SettingsCompactTabChip(
-                tab = tab,
-                icon = tabIcon(tab),
-                isSelected = activeTab == tab,
-                activeColor = themePrimary,
-                onClick = { onSelectTab(tab) }
-              )
-            }
-          }
+          Column {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(CarUiTokens.CardShape)
+                .background(CarSurface)
+                .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+                .padding(3.dp)
+                .testTag("settings_portrait_tab_bar"),
+              horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+              SettingsTab.entries.forEach { tab ->
+                val hasStatusDot = tabBadgeText(
+                  tab = tab,
+                  activeEqualizer = activeEqualizer,
+                  isEqEnabled = isEqEnabled,
+                  currentTheme = currentTheme,
+                  isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
+                  isAutoNightModeEnabled = isAutoNightModeEnabled,
+                  isLitePerformanceMode = isLitePerformanceMode,
+                  isSleepTimerActive = isSleepTimerActive,
+                  sleepTimerRemainingMin = sleepTimerRemainingMin,
+                  isReverseMuted = isReverseMuted
+                ) != null && tab != SettingsTab.EQUALIZER
 
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(14.dp))
-              .background(CarSurface.copy(alpha = 0.76f))
-              .border(1.dp, CarBorder.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-              .padding(12.dp)
-          ) {
-            SettingsTabContentHost(
-              activeTab = activeTab,
-              activeEqualizer = activeEqualizer,
-              currentTheme = currentTheme,
-              isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
-              isCoverThemeApplied = isCoverThemeApplied,
-              isAutoNightModeEnabled = isAutoNightModeEnabled,
-              isSleepTimerActive = isSleepTimerActive,
-              sleepTimerRemainingMin = sleepTimerRemainingMin,
-              isReverseMuted = isReverseMuted,
-              isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
-              isKeepScreenOnEnabled = isKeepScreenOnEnabled,
-              isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
-              isAudioFadeEnabled = isAudioFadeEnabled,
-              isReplayGainEnabled = isReplayGainEnabled,
-              stereoBalance = stereoBalance,
-              galaSensitivity = galaSensitivity,
-              currentSpeedKmh = currentSpeedKmh,
-              onSelectEqualizerPreset = onSelectEqualizerPreset,
-              customEqPresets = customEqPresets,
-              isEqEnabled = isEqEnabled,
-              isAntiClippingEnabled = isAntiClippingEnabled,
-              audioDspStatus = audioDspStatus,
-              onToggleEqEnabled = onToggleEqEnabled,
-              onToggleAntiClipping = onToggleAntiClipping,
-              onUpdateEqualizerBand = onUpdateEqualizerBand,
-              onUpdateEqualizerBassBoost = onUpdateEqualizerBassBoost,
-              onUpdateEqualizerSurround = onUpdateEqualizerSurround,
-              onUpdateEqualizerLoudness = onUpdateEqualizerLoudness,
-              onSaveCustomEqualizerPreset = onSaveCustomEqualizerPreset,
-              onDeleteCustomEqualizerPreset = onDeleteCustomEqualizerPreset,
-              onResetEqualizer = onResetEqualizer,
-              onToggleAudioFade = onToggleAudioFade,
-              onToggleReplayGain = onToggleReplayGain,
-              onSetStereoBalance = onSetStereoBalance,
-              onSetGalaSensitivity = onSetGalaSensitivity,
-              onToggleAutoCoverTheme = onToggleAutoCoverTheme,
-              onToggleAutoNightMode = onToggleAutoNightMode,
-              onSelectThemePreset = onSelectThemePreset,
-              onToggleStealthNightMode = onToggleStealthNightMode,
-              onSetCustomAccent = onSetCustomAccent,
-              onSetSleepTimer = onSetSleepTimer,
-              onCancelSleepTimer = onCancelSleepTimer,
-              onToggleReverseGear = onToggleReverseGear,
-              onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
-              onToggleKeepScreenOn = onToggleKeepScreenOn,
-              onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
-              lyricFontSize = lyricFontSize,
-              onSelectLyricFontSize = onSelectLyricFontSize,
-              onExportBackup = onExportBackup,
-              onImportBackup = onImportBackup,
-              performanceContent = performanceContent
-            )
+                SettingsCompactSegmentTab(
+                  tab = tab,
+                  icon = tabIcon(tab),
+                  isSelected = activeTab == tab,
+                  activeColor = themePrimary,
+                  statusDotColor = if (hasStatusDot) {
+                    tabBadgeColor(tab, isReverseMuted, isSleepTimerActive, themePrimary)
+                  } else {
+                    null
+                  },
+                  onClick = { onSelectTab(tab) },
+                  modifier = Modifier.weight(1f)
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
           }
+        }
+
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+        ) {
+          tabContentHost()
         }
       }
     }
-  }
-}
 
-@Composable
-private fun SettingsTabContentHost(
-  activeTab: SettingsTab,
-  activeEqualizer: EqualizerPreset,
-  currentTheme: CarThemePreset,
-  isAutoCoverThemeEnabled: Boolean,
-  isCoverThemeApplied: Boolean,
-  isAutoNightModeEnabled: Boolean,
-  isSleepTimerActive: Boolean,
-  sleepTimerRemainingMin: Int,
-  isReverseMuted: Boolean,
-  isAutoResumeOnStartEnabled: Boolean,
-  isKeepScreenOnEnabled: Boolean,
-  isAutoHideControlsBarEnabled: Boolean,
-  isAudioFadeEnabled: Boolean,
-  isReplayGainEnabled: Boolean,
-  stereoBalance: Float,
-  galaSensitivity: GalaSensitivity,
-  currentSpeedKmh: Int,
-  onSelectEqualizerPreset: (EqualizerPreset) -> Unit,
-  customEqPresets: List<EqualizerPreset>,
-  isEqEnabled: Boolean,
-  isAntiClippingEnabled: Boolean,
-  audioDspStatus: AudioDspHardwareStatus,
-  onToggleEqEnabled: () -> Unit,
-  onToggleAntiClipping: () -> Unit,
-  onUpdateEqualizerBand: (Int, Float) -> Unit,
-  onUpdateEqualizerBassBoost: (Float) -> Unit,
-  onUpdateEqualizerSurround: (Float) -> Unit,
-  onUpdateEqualizerLoudness: (Float) -> Unit,
-  onSaveCustomEqualizerPreset: (String) -> Unit,
-  onDeleteCustomEqualizerPreset: (String) -> Unit,
-  onResetEqualizer: () -> Unit,
-  onToggleAudioFade: () -> Unit,
-  onToggleReplayGain: () -> Unit,
-  onSetStereoBalance: (Float) -> Unit,
-  onSetGalaSensitivity: (GalaSensitivity) -> Unit,
-  onToggleAutoCoverTheme: () -> Unit,
-  onToggleAutoNightMode: () -> Unit,
-  onSelectThemePreset: (CarThemePreset) -> Unit,
-  onToggleStealthNightMode: () -> Unit,
-  onSetCustomAccent: (CarAccentColor) -> Unit,
-  onSetSleepTimer: (Int) -> Unit,
-  onCancelSleepTimer: () -> Unit,
-  onToggleReverseGear: () -> Unit,
-  onToggleAutoResumeOnStart: () -> Unit,
-  onToggleKeepScreenOn: () -> Unit,
-  onToggleAutoHideControlsBar: () -> Unit,
-  lyricFontSize: LyricFontSize,
-  onSelectLyricFontSize: (LyricFontSize) -> Unit,
-  onExportBackup: () -> Unit,
-  onImportBackup: () -> Unit,
-  performanceContent: @Composable () -> Unit
-) {
-  when (activeTab) {
-    SettingsTab.EQUALIZER -> {
-      EqualizerSettingsContent(
-        activePreset = activeEqualizer,
-        onSelectPreset = onSelectEqualizerPreset,
-        customPresets = customEqPresets,
-        isEqEnabled = isEqEnabled,
-        isAntiClippingEnabled = isAntiClippingEnabled,
-        dspHardwareStatus = audioDspStatus,
-        isAudioFadeEnabled = isAudioFadeEnabled,
-        isReplayGainEnabled = isReplayGainEnabled,
-        stereoBalance = stereoBalance,
-        galaSensitivity = galaSensitivity,
-        currentSpeedKmh = currentSpeedKmh,
-        onToggleEqEnabled = onToggleEqEnabled,
-        onToggleAntiClipping = onToggleAntiClipping,
-        onUpdateBand = onUpdateEqualizerBand,
-        onUpdateBassBoost = onUpdateEqualizerBassBoost,
-        onUpdateSurroundStage = onUpdateEqualizerSurround,
-        onUpdateLoudnessBoost = onUpdateEqualizerLoudness,
-        onSaveCustomPreset = onSaveCustomEqualizerPreset,
-        onDeleteCustomPreset = onDeleteCustomEqualizerPreset,
-        onResetEqualizer = onResetEqualizer,
-        onToggleAudioFade = onToggleAudioFade,
-        onToggleReplayGain = onToggleReplayGain,
-        onSetStereoBalance = onSetStereoBalance,
-        onSetGalaSensitivity = onSetGalaSensitivity,
-        modifier = Modifier
-          .fillMaxSize()
-          .verticalScroll(rememberScrollState())
-      )
-    }
-
-    SettingsTab.THEME -> {
-      CarThemeSettingsContent(
-        currentTheme = currentTheme,
-        isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
-        isCoverThemeApplied = isCoverThemeApplied,
-        isAutoNightModeEnabled = isAutoNightModeEnabled,
-        onToggleAutoCoverTheme = onToggleAutoCoverTheme,
-        onToggleAutoNightMode = onToggleAutoNightMode,
-        onSelectPreset = onSelectThemePreset,
-        onToggleStealthNightMode = onToggleStealthNightMode,
-        onSetCustomAccent = onSetCustomAccent,
-        modifier = Modifier.fillMaxSize()
-      )
-    }
-
-    SettingsTab.PERFORMANCE -> {
-      performanceContent()
-    }
-
-    SettingsTab.DRIVING_TIMER -> {
-      DrivingAndTimerSettingsContent(
-        isAutoResumeOnStartEnabled = isAutoResumeOnStartEnabled,
-        isKeepScreenOnEnabled = isKeepScreenOnEnabled,
-        isAutoHideControlsBarEnabled = isAutoHideControlsBarEnabled,
-        isReverseMuted = isReverseMuted,
-        isSleepTimerActive = isSleepTimerActive,
-        sleepTimerRemainingMin = sleepTimerRemainingMin,
-        lyricFontSize = lyricFontSize,
-        onToggleAutoResumeOnStart = onToggleAutoResumeOnStart,
-        onToggleKeepScreenOn = onToggleKeepScreenOn,
-        onToggleAutoHideControlsBar = onToggleAutoHideControlsBar,
-        onToggleReverseGear = onToggleReverseGear,
-        onSetSleepTimer = onSetSleepTimer,
-        onCancelSleepTimer = onCancelSleepTimer,
-        onSelectLyricFontSize = onSelectLyricFontSize,
-        onExportBackup = onExportBackup,
-        onImportBackup = onImportBackup,
-        modifier = Modifier
-          .fillMaxSize()
-          .verticalScroll(rememberScrollState())
-      )
-    }
+    // Unified 3s Auto-Dismiss Feedback Toast
+    CarAutoDismissToast(
+      message = toastMessage,
+      accentColor = themePrimary,
+      onDismiss = { toastMessage = null },
+      testTag = "settings_feedback_toast",
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+    )
   }
 }
 
@@ -546,502 +517,130 @@ private fun SettingsTabContentHost(
 private fun DrivingAndTimerSettingsContent(
   isAutoResumeOnStartEnabled: Boolean,
   isKeepScreenOnEnabled: Boolean,
-  isAutoHideControlsBarEnabled: Boolean,
   isReverseMuted: Boolean,
   isSleepTimerActive: Boolean,
   sleepTimerRemainingMin: Int,
-  lyricFontSize: LyricFontSize,
   onToggleAutoResumeOnStart: () -> Unit,
   onToggleKeepScreenOn: () -> Unit,
-  onToggleAutoHideControlsBar: () -> Unit,
   onToggleReverseGear: () -> Unit,
   onSetSleepTimer: (Int) -> Unit,
   onCancelSleepTimer: () -> Unit,
-  onSelectLyricFontSize: (LyricFontSize) -> Unit,
-  onExportBackup: () -> Unit,
-  onImportBackup: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
   val themePrimary = LocalCarTheme.current.primary
 
   Column(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    // 0A. Auto-Resume on Startup Switch (上车自动续播)
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.12f) else CarSurfaceVariant.copy(alpha = 0.72f))
-        .border(
-          width = 1.dp,
-          color = if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.55f) else CarBorder,
-          shape = RoundedCornerShape(12.dp)
+    // 1. Grouped Driving & Safety Switches (noise-free single card with hairline dividers)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      SettingsSectionHeader(title = stringResource(R.string.settings_section_driving_prefs))
+      SettingsGroupCard {
+        SettingsToggleRow(
+          icon = Icons.Default.PlayCircle,
+          title = stringResource(R.string.settings_auto_resume_title),
+          description = stringResource(R.string.settings_auto_resume_desc),
+          checked = isAutoResumeOnStartEnabled,
+          accentColor = themePrimary,
+          onToggle = onToggleAutoResumeOnStart,
+          rowTestTag = "settings_auto_resume_card",
+          switchTestTag = "settings_auto_resume_toggle"
         )
-        .clickable { onToggleAutoResumeOnStart() }
-        .padding(14.dp)
-        .testTag("settings_auto_resume_card"),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f)
-      ) {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.22f) else CarSurface),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = Icons.Default.PlayCircle,
-            contentDescription = stringResource(R.string.settings_auto_resume_title),
-            tint = if (isAutoResumeOnStartEnabled) themePrimary else CarTextSecondary,
-            modifier = Modifier.size(20.dp)
-          )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = stringResource(R.string.settings_auto_resume_title),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isAutoResumeOnStartEnabled) themePrimary else CarTextPrimary
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (isAutoResumeOnStartEnabled) themePrimary.copy(alpha = 0.2f) else CarSurface)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-              Text(
-                text = stringResource(
-                  if (isAutoResumeOnStartEnabled) R.string.settings_auto_resume_badge_on else R.string.settings_auto_resume_badge_off
-                ),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isAutoResumeOnStartEnabled) themePrimary else CarTextSecondary
-              )
-            }
-          }
-          Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = stringResource(R.string.settings_auto_resume_desc),
-            fontSize = 11.sp,
-            color = CarTextSecondary,
-            lineHeight = 15.sp
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(10.dp))
-
-      Switch(
-        checked = isAutoResumeOnStartEnabled,
-        onCheckedChange = { onToggleAutoResumeOnStart() },
-        colors = SwitchDefaults.colors(
-          checkedThumbColor = onPrimaryColor,
-          checkedTrackColor = themePrimary,
-          uncheckedThumbColor = CarTextSecondary,
-          uncheckedTrackColor = CarSurface
-        ),
-        modifier = Modifier.testTag("settings_auto_resume_toggle")
-      )
-    }
-
-    // 0B. Keep Screen On While Driving Switch (行车屏幕常亮)
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.10f) else CarSurfaceVariant.copy(alpha = 0.72f))
-        .border(
-          width = 1.dp,
-          color = if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.55f) else CarBorder,
-          shape = RoundedCornerShape(12.dp)
+        SettingsGroupDivider()
+        SettingsToggleRow(
+          icon = Icons.Default.BrightnessHigh,
+          title = stringResource(R.string.settings_keep_screen_on_title),
+          description = stringResource(R.string.settings_keep_screen_on_desc),
+          checked = isKeepScreenOnEnabled,
+          accentColor = CarAmber,
+          onToggle = onToggleKeepScreenOn,
+          rowTestTag = "settings_keep_screen_on_card",
+          switchTestTag = "settings_keep_screen_on_toggle"
         )
-        .clickable { onToggleKeepScreenOn() }
-        .padding(14.dp)
-        .testTag("settings_keep_screen_on_card"),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f)
-      ) {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.22f) else CarSurface),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = Icons.Default.BrightnessHigh,
-            contentDescription = stringResource(R.string.settings_keep_screen_on_title),
-            tint = if (isKeepScreenOnEnabled) CarAmber else CarTextSecondary,
-            modifier = Modifier.size(20.dp)
-          )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = stringResource(R.string.settings_keep_screen_on_title),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isKeepScreenOnEnabled) CarAmber else CarTextPrimary
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (isKeepScreenOnEnabled) CarAmber.copy(alpha = 0.2f) else CarSurface)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-              Text(
-                text = stringResource(
-                  if (isKeepScreenOnEnabled) R.string.settings_keep_screen_badge_on else R.string.settings_keep_screen_badge_off
-                ),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isKeepScreenOnEnabled) CarAmber else CarTextSecondary
-              )
-            }
-          }
-          Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = stringResource(R.string.settings_keep_screen_on_desc),
-            fontSize = 11.sp,
-            color = CarTextSecondary,
-            lineHeight = 15.sp
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(10.dp))
-
-      Switch(
-        checked = isKeepScreenOnEnabled,
-        onCheckedChange = { onToggleKeepScreenOn() },
-        colors = SwitchDefaults.colors(
-          checkedThumbColor = onPrimaryColor,
-          checkedTrackColor = CarAmber,
-          uncheckedThumbColor = CarTextSecondary,
-          uncheckedTrackColor = CarSurface
-        ),
-        modifier = Modifier.testTag("settings_keep_screen_on_toggle")
-      )
-    }
-
-    // 0C. Immersive Auto-Hide Controls Bar Switch (沉浸播放自动隐藏底栏)
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.12f) else CarSurfaceVariant.copy(alpha = 0.72f))
-        .border(
-          width = 1.dp,
-          color = if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.55f) else CarBorder,
-          shape = RoundedCornerShape(12.dp)
-        )
-        .clickable { onToggleAutoHideControlsBar() }
-        .padding(14.dp)
-        .testTag("settings_auto_hide_bar_card"),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f)
-      ) {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.22f) else CarSurface),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = Icons.Default.Fullscreen,
-            contentDescription = stringResource(R.string.settings_auto_hide_bar_title),
-            tint = if (isAutoHideControlsBarEnabled) themePrimary else CarTextSecondary,
-            modifier = Modifier.size(20.dp)
-          )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = stringResource(R.string.settings_auto_hide_bar_title),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isAutoHideControlsBarEnabled) themePrimary else CarTextPrimary
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (isAutoHideControlsBarEnabled) themePrimary.copy(alpha = 0.2f) else CarSurface)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-              Text(
-                text = stringResource(
-                  if (isAutoHideControlsBarEnabled) R.string.settings_auto_hide_badge_on else R.string.settings_auto_hide_badge_off
-                ),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isAutoHideControlsBarEnabled) themePrimary else CarTextSecondary
-              )
-            }
-          }
-          Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = stringResource(R.string.settings_auto_hide_bar_desc),
-            fontSize = 11.sp,
-            color = CarTextSecondary,
-            lineHeight = 15.sp
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(10.dp))
-
-      Switch(
-        checked = isAutoHideControlsBarEnabled,
-        onCheckedChange = { onToggleAutoHideControlsBar() },
-        colors = SwitchDefaults.colors(
-          checkedThumbColor = onPrimaryColor,
-          checkedTrackColor = themePrimary,
-          uncheckedThumbColor = CarTextSecondary,
-          uncheckedTrackColor = CarSurface
-        ),
-        modifier = Modifier.testTag("settings_auto_hide_bar_toggle")
-      )
-    }
-
-    // 1. Reverse Gear Auto-Mute Safety & Simulation Control
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (isReverseMuted) CarRed.copy(alpha = 0.12f) else CarSurfaceVariant.copy(alpha = 0.72f))
-        .border(
-          width = 1.dp,
-          color = if (isReverseMuted) CarRed.copy(alpha = 0.55f) else CarBorder,
-          shape = RoundedCornerShape(12.dp)
-        )
-        .clickable { onToggleReverseGear() }
-        .padding(14.dp)
-        .testTag("settings_reverse_gear_card"),
-      verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f)
-        ) {
-          Box(
-            modifier = Modifier
-              .size(38.dp)
-              .clip(CircleShape)
-              .background(if (isReverseMuted) CarRed.copy(alpha = 0.22f) else CarGreen.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(
-              imageVector = if (isReverseMuted) Icons.Default.Warning else Icons.Default.DirectionsCar,
-              contentDescription = stringResource(R.string.settings_reverse_mute_title),
-              tint = if (isReverseMuted) CarRed else CarGreen,
-              modifier = Modifier.size(20.dp)
-            )
-          }
-          Spacer(modifier = Modifier.width(10.dp))
-          Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Text(
-                text = stringResource(R.string.settings_reverse_mute_title),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isReverseMuted) CarRed else CarTextPrimary
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Box(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(4.dp))
-                  .background(if (isReverseMuted) CarRed.copy(alpha = 0.22f) else CarGreen.copy(alpha = 0.16f))
-                  .padding(horizontal = 6.dp, vertical = 2.dp)
-              ) {
-                Text(
-                  text = stringResource(
-                    if (isReverseMuted) R.string.settings_reverse_badge_on else R.string.settings_reverse_badge_off
-                  ),
-                  fontSize = 9.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = if (isReverseMuted) CarRed else CarGreen
-                )
-              }
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-              text = stringResource(R.string.settings_reverse_mute_desc),
-              fontSize = 11.sp,
-              color = CarTextSecondary,
-              lineHeight = 15.sp
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Switch(
+        SettingsGroupDivider()
+        SettingsToggleRow(
+          icon = if (isReverseMuted) Icons.Default.Warning else Icons.Default.DirectionsCar,
+          title = stringResource(R.string.settings_reverse_mute_title),
+          description = stringResource(R.string.settings_reverse_mute_desc),
           checked = isReverseMuted,
-          onCheckedChange = { onToggleReverseGear() },
-          colors = SwitchDefaults.colors(
-            checkedThumbColor = onPrimaryColor,
-            checkedTrackColor = CarRed,
-            uncheckedThumbColor = CarTextSecondary,
-            uncheckedTrackColor = CarSurface
-          ),
-          modifier = Modifier.testTag("settings_reverse_gear_toggle")
+          accentColor = if (isReverseMuted) CarRed else CarGreen,
+          onToggle = onToggleReverseGear,
+          rowTestTag = "settings_reverse_gear_card",
+          switchTestTag = "settings_reverse_gear_toggle",
+          inlineTag = if (isReverseMuted) stringResource(R.string.settings_reverse_badge_on) else null
         )
       }
     }
 
     // 2. Sleep Timer Section
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(CarSurfaceVariant.copy(alpha = 0.55f))
-        .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
-        .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Default.Bedtime,
-          contentDescription = null,
-          tint = CarAmber,
-          modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = stringResource(R.string.settings_sleep_section_title),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Bold,
-          color = CarTextPrimary
-        )
-      }
-
-      SleepTimerSettingsContent(
-        remainingMinutes = sleepTimerRemainingMin,
-        isTimerActive = isSleepTimerActive,
-        onSetTimer = onSetSleepTimer,
-        onCancelTimer = onCancelSleepTimer,
-        modifier = Modifier.fillMaxWidth()
-      )
-    }
-
-    // 3. Lyric Font Size Selector
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(CarSurfaceVariant.copy(alpha = 0.55f))
-        .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
-        .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        Icon(
-          imageVector = Icons.Default.FormatSize,
-          contentDescription = stringResource(R.string.settings_lyric_font_title),
-          tint = themePrimary,
-          modifier = Modifier.size(18.dp)
-        )
-        Column {
-          Text(
-            text = stringResource(R.string.settings_lyric_font_title),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = CarTextPrimary
-          )
-          Text(
-            text = stringResource(R.string.settings_lyric_font_desc),
-            fontSize = 11.sp,
-            color = CarTextSecondary
-          )
-        }
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        LyricFontSize.entries.forEach { size ->
-          val isSelected = lyricFontSize == size
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .defaultMinSize(minHeight = 48.dp)
-              .clip(RoundedCornerShape(10.dp))
-              .background(if (isSelected) themePrimary.copy(alpha = 0.2f) else CarSurface)
-              .border(
-                width = 1.dp,
-                color = if (isSelected) themePrimary else CarBorder,
-                shape = RoundedCornerShape(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      SettingsSectionHeader(
+        title = stringResource(R.string.settings_section_sleep_timer),
+        trailing = if (isSleepTimerActive) {
+          {
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(CarAmber.copy(alpha = 0.2f))
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = "${sleepTimerRemainingMin}m",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = CarAmber
               )
-              .clickable { onSelectLyricFontSize(size) }
-              .testTag("settings_lyric_font_${size.name.lowercase()}"),
-            contentAlignment = Alignment.Center
-          ) {
-            Text(
-              text = stringResource(R.string.settings_lyric_font_option, stringResource(size.labelRes)),
-              fontSize = 13.sp,
-              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-              color = if (isSelected) themePrimary else CarTextSecondary
-            )
+            }
           }
+        } else {
+          null
+        }
+      )
+
+      SettingsGroupCard {
+        Column(modifier = Modifier.padding(12.dp)) {
+          SleepTimerSettingsContent(
+            remainingMinutes = sleepTimerRemainingMin,
+            isTimerActive = isSleepTimerActive,
+            onSetTimer = onSetSleepTimer,
+            onCancelTimer = onCancelSleepTimer,
+            modifier = Modifier.fillMaxWidth()
+          )
         }
       }
     }
+  }
+}
 
-    // 4. Local Config & Library JSON Backup / Restore (SAF)
+/**
+ * Local Config & Library JSON Backup / Restore Card (SAF), cleanly hosted in System & Data.
+ */
+@Composable
+fun CarBackupSettingsCard(
+  onExportBackup: () -> Unit,
+  onImportBackup: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val themePrimary = LocalCarTheme.current.primary
+
+  SettingsGroupCard(modifier = modifier.testTag("settings_backup_card")) {
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .background(CarSurfaceVariant.copy(alpha = 0.55f))
-        .border(1.dp, CarBorder, RoundedCornerShape(12.dp))
-        .padding(14.dp),
+      modifier = Modifier.padding(CarUiTokens.CardInnerPadding),
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = stringResource(R.string.settings_backup_section_title),
-          fontSize = 14.sp,
+          fontSize = 13.5.sp,
           fontWeight = FontWeight.Bold,
           color = CarTextPrimary
         )
         Text(
           text = stringResource(R.string.settings_backup_desc),
           fontSize = 11.sp,
-          color = CarTextSecondary,
-          lineHeight = 15.sp
+          color = CarTextMuted,
+          lineHeight = 14.5.sp
         )
       }
 
@@ -1051,7 +650,7 @@ private fun DrivingAndTimerSettingsContent(
       ) {
         OutlinedButton(
           onClick = onExportBackup,
-          shape = RoundedCornerShape(10.dp),
+          shape = CarUiTokens.ChipShape,
           border = BorderStroke(1.dp, themePrimary.copy(alpha = 0.65f)),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = themePrimary),
           modifier = Modifier
@@ -1076,7 +675,7 @@ private fun DrivingAndTimerSettingsContent(
 
         OutlinedButton(
           onClick = onImportBackup,
-          shape = RoundedCornerShape(10.dp),
+          shape = CarUiTokens.ChipShape,
           border = BorderStroke(1.dp, CarBorder),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = CarTextPrimary),
           modifier = Modifier
@@ -1185,43 +784,63 @@ private fun SettingsVerticalTabItem(
 }
 
 @Composable
-private fun SettingsCompactTabChip(
+private fun SettingsCompactSegmentTab(
   tab: SettingsTab,
   icon: ImageVector,
   isSelected: Boolean,
   activeColor: Color,
-  onClick: () -> Unit
+  statusDotColor: Color?,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
 ) {
-  val tabLabel = stringResource(tab.labelRes)
-  Row(
-    modifier = Modifier
-      .defaultMinSize(minHeight = 48.dp)
-      .clip(RoundedCornerShape(10.dp))
-      .background(if (isSelected) activeColor.copy(alpha = 0.2f) else CarSurfaceVariant.copy(alpha = 0.75f))
+  val fullLabel = stringResource(tab.labelRes)
+  val compactLabel = stringResource(compactTabLabelRes(tab))
+
+  Box(
+    modifier = modifier
+      .defaultMinSize(minHeight = 44.dp)
+      .clip(CarUiTokens.ChipShape)
+      .background(if (isSelected) activeColor.copy(alpha = 0.2f) else Color.Transparent)
       .border(
-        width = 1.dp,
-        color = if (isSelected) activeColor.copy(alpha = 0.55f) else CarBorder,
-        shape = RoundedCornerShape(10.dp)
+        width = if (isSelected) 0.9.dp else 0.dp,
+        color = if (isSelected) activeColor.copy(alpha = 0.55f) else Color.Transparent,
+        shape = CarUiTokens.ChipShape
       )
       .clickable { onClick() }
-      .padding(horizontal = 12.dp, vertical = 8.dp)
+      .padding(horizontal = 4.dp, vertical = 6.dp)
       .testTag(tabTestTag(tab)),
-    verticalAlignment = Alignment.CenterVertically
+    contentAlignment = Alignment.Center
   ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = tabLabel,
-      tint = if (isSelected) activeColor else CarTextSecondary,
-      modifier = Modifier.size(16.dp)
-    )
-    Spacer(modifier = Modifier.width(6.dp))
-    Text(
-      text = tabLabel,
-      fontSize = 12.sp,
-      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-      color = if (isSelected) CarTextPrimary else CarTextSecondary,
-      maxLines = 1
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = fullLabel,
+        tint = if (isSelected) activeColor else CarTextSecondary,
+        modifier = Modifier.size(15.dp)
+      )
+      Text(
+        text = compactLabel,
+        fontSize = 11.5.sp,
+        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+        color = if (isSelected) CarTextPrimary else CarTextSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+
+    if (statusDotColor != null) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(top = 4.dp, end = 4.dp)
+          .size(6.dp)
+          .clip(CircleShape)
+          .background(statusDotColor)
+      )
+    }
   }
 }
 
@@ -1230,6 +849,13 @@ private fun tabIcon(tab: SettingsTab): ImageVector = when (tab) {
   SettingsTab.THEME -> Icons.Default.Palette
   SettingsTab.PERFORMANCE -> Icons.Default.Memory
   SettingsTab.DRIVING_TIMER -> Icons.Default.Bedtime
+}
+
+private fun compactTabLabelRes(tab: SettingsTab): Int = when (tab) {
+  SettingsTab.EQUALIZER -> R.string.settings_tab_audio_compact
+  SettingsTab.THEME -> R.string.settings_tab_theme_compact
+  SettingsTab.PERFORMANCE -> R.string.settings_tab_system_compact
+  SettingsTab.DRIVING_TIMER -> R.string.settings_tab_driving_compact
 }
 
 private fun tabTestTag(tab: SettingsTab): String = when (tab) {
@@ -1285,7 +911,7 @@ private fun tabBadgeColor(
 
 /**
  * In-app Language Selector Card (Follow System / Simplified Chinese / English).
- * Hosted at the top of Settings -> System so users can switch UI language live
+ * Hosted at the top of Settings -> System & Data so users can switch UI language live
  * without restarting playback or impacting Android 5.x legacy head units.
  */
 @Composable
@@ -1296,82 +922,78 @@ fun CarLanguageSettingsCard(
 ) {
   val themePrimary = LocalCarTheme.current.primary
 
-  Column(
-    modifier = modifier
-      .fillMaxWidth()
-      .clip(CarUiTokens.CardShape)
-      .background(CarSurfaceVariant)
-      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
-      .padding(CarUiTokens.CardInnerPadding)
-      .testTag("settings_language_card"),
-    verticalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically
+  SettingsGroupCard(modifier = modifier.testTag("settings_language_card")) {
+    Column(
+      modifier = Modifier.padding(CarUiTokens.CardInnerPadding),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-      Icon(
-        imageVector = Icons.Default.Language,
-        contentDescription = null,
-        tint = themePrimary,
-        modifier = Modifier.size(20.dp)
-      )
-      Spacer(modifier = Modifier.width(8.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = stringResource(R.string.settings_language_title),
-          fontSize = 13.5.sp,
-          fontWeight = FontWeight.Bold,
-          color = CarTextPrimary
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Icon(
+          imageVector = Icons.Default.Language,
+          contentDescription = null,
+          tint = themePrimary,
+          modifier = Modifier.size(19.dp)
         )
-        Spacer(modifier = Modifier.height(1.dp))
-        Text(
-          text = stringResource(R.string.settings_language_desc),
-          fontSize = 10.5.sp,
-          color = CarTextSecondary,
-          lineHeight = 14.sp
-        )
-      }
-    }
-
-    val options = listOf(
-      Triple(AppLanguage.SYSTEM, R.string.settings_language_system, "settings_language_system"),
-      Triple(AppLanguage.CHINESE, R.string.settings_language_zh, "settings_language_zh"),
-      Triple(AppLanguage.ENGLISH, R.string.settings_language_en, "settings_language_en")
-    )
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      options.forEach { (language, labelRes, tag) ->
-        val isSelected = selectedLanguage == language
-        Box(
-          modifier = Modifier
-            .weight(1f)
-            .heightIn(min = CarUiTokens.MinTouchTarget)
-            .clip(CarUiTokens.ChipShape)
-            .background(
-              if (isSelected) themePrimary.copy(alpha = 0.16f) else CarBg.copy(alpha = 0.45f)
-            )
-            .border(
-              width = if (isSelected) 1.2.dp else 0.8.dp,
-              color = if (isSelected) themePrimary else CarBorder,
-              shape = CarUiTokens.ChipShape
-            )
-            .clickable { onSelectLanguage(language) }
-            .padding(horizontal = 8.dp, vertical = 10.dp)
-            .testTag(tag),
-          contentAlignment = Alignment.Center
-        ) {
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = stringResource(labelRes),
-            fontSize = 12.5.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) themePrimary else CarTextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            text = stringResource(R.string.settings_language_title),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = CarTextPrimary
           )
+          Spacer(modifier = Modifier.height(1.dp))
+          Text(
+            text = stringResource(R.string.settings_language_desc),
+            fontSize = 10.5.sp,
+            color = CarTextMuted,
+            lineHeight = 14.sp
+          )
+        }
+      }
+
+      val options = listOf(
+        Triple(AppLanguage.SYSTEM, R.string.settings_language_system, "settings_language_system"),
+        Triple(AppLanguage.CHINESE, R.string.settings_language_zh, "settings_language_zh"),
+        Triple(AppLanguage.ENGLISH, R.string.settings_language_en, "settings_language_en")
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        options.forEach { (language, labelRes, tag) ->
+          val isSelected = selectedLanguage == language
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = CarUiTokens.MinTouchTarget)
+              .clip(CarUiTokens.ChipShape)
+              .background(
+                if (isSelected) themePrimary.copy(alpha = 0.16f) else CarBg.copy(alpha = 0.45f)
+              )
+              .border(
+                width = if (isSelected) 1.2.dp else 0.8.dp,
+                color = if (isSelected) themePrimary else CarBorder,
+                shape = CarUiTokens.ChipShape
+              )
+              .clickable { onSelectLanguage(language) }
+              .padding(horizontal = 8.dp, vertical = 10.dp)
+              .testTag(tag),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = stringResource(labelRes),
+              fontSize = 12.5.sp,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+              color = if (isSelected) themePrimary else CarTextSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
         }
       }
     }

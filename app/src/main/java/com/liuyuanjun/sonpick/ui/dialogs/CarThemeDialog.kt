@@ -8,10 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
@@ -35,8 +41,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,19 +52,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liuyuanjun.sonpick.R
+import com.liuyuanjun.sonpick.model.LyricFontSize
+import com.liuyuanjun.sonpick.ui.components.SettingsGroupCard
+import com.liuyuanjun.sonpick.ui.components.SettingsGroupDivider
+import com.liuyuanjun.sonpick.ui.components.SettingsSectionHeader
+import com.liuyuanjun.sonpick.ui.components.SettingsToggleRow
 import com.liuyuanjun.sonpick.ui.theme.CarAccentColor
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarCyan
+import com.liuyuanjun.sonpick.ui.theme.CarSurface
 import com.liuyuanjun.sonpick.ui.theme.CarSurfaceVariant
 import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarThemePresets
+import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
+import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
 
 @Composable
 fun CarThemeDialog(
@@ -182,449 +195,317 @@ fun CarThemeSettingsContent(
   onSelectPreset: (CarThemePreset) -> Unit,
   onToggleStealthNightMode: () -> Unit,
   onSetCustomAccent: (CarAccentColor) -> Unit,
+  showDisplayControls: Boolean = false,
+  isAutoHideControlsBarEnabled: Boolean = false,
+  lyricFontSize: LyricFontSize = LyricFontSize.MEDIUM,
+  onToggleAutoHideControlsBar: () -> Unit = {},
+  onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
+  listState: LazyListState = rememberLazyListState(),
   modifier: Modifier = Modifier
 ) {
-  LazyColumn(
-    modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    contentPadding = PaddingValues(vertical = 4.dp)
-  ) {
-    // Section: Stealth Midnight Mode Toggle
-    item {
-      StealthNightModeCard(
-        isEnabled = currentTheme.isStealthNightMode,
-        onToggle = onToggleStealthNightMode
-      )
-    }
+  val themePrimary = LocalCarTheme.current.primary
 
-    // Section: Automatic Night Anti-Glare Scheduler
-    item {
-      AutoNightModeCard(
-        isEnabled = isAutoNightModeEnabled,
-        onToggle = onToggleAutoNightMode
-      )
-    }
+  BoxWithConstraints(modifier = modifier) {
+    val useTwoColumnPresets = maxWidth >= 460.dp
+    val presetRows = CarThemePresets.presets.chunked(if (useTwoColumnPresets) 2 else 1)
 
-    // Section: Album Cover Auto-Theme Toggle (Low-Overhead Automotive Engine)
-    item {
-      AutoCoverThemeCard(
-        isEnabled = isAutoCoverThemeEnabled,
-        isCoverThemeApplied = isCoverThemeApplied,
-        activeTheme = currentTheme,
-        onToggle = onToggleAutoCoverTheme
-      )
-    }
+    LazyColumn(
+      state = listState,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("settings_theme_list"),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+      contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+      // 1. Grouped Night Optics & Ambience Card (3 switches consolidated cleanly)
+      item(key = "optics_section") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          SettingsSectionHeader(title = stringResource(R.string.settings_section_optics))
+          SettingsGroupCard {
+            SettingsToggleRow(
+              icon = Icons.Default.DarkMode,
+              title = stringResource(R.string.theme_stealth_night_title),
+              description = stringResource(R.string.theme_stealth_night_desc),
+              checked = currentTheme.isStealthNightMode,
+              accentColor = CarAmber,
+              onToggle = onToggleStealthNightMode,
+              switchTestTag = "stealth_night_switch"
+            )
+            SettingsGroupDivider()
+            SettingsToggleRow(
+              icon = Icons.Default.NightsStay,
+              title = stringResource(R.string.theme_auto_night_title),
+              description = stringResource(R.string.theme_auto_night_desc),
+              checked = isAutoNightModeEnabled,
+              accentColor = CarAmber,
+              onToggle = onToggleAutoNightMode,
+              rowTestTag = "auto_night_mode_card",
+              switchTestTag = "settings_auto_night_toggle",
+              inlineTag = if (!isAutoNightModeEnabled) stringResource(R.string.theme_auto_night_badge_hours) else null
+            )
+            SettingsGroupDivider()
+            SettingsToggleRow(
+              icon = Icons.Default.AutoAwesome,
+              title = stringResource(R.string.theme_auto_cover_title),
+              description = stringResource(R.string.theme_auto_cover_desc),
+              checked = isAutoCoverThemeEnabled,
+              accentColor = CarCyan,
+              onToggle = onToggleAutoCoverTheme,
+              rowTestTag = "auto_cover_theme_card",
+              switchTestTag = "auto_cover_theme_switch",
+              titleAccessory = if (isAutoCoverThemeEnabled && isCoverThemeApplied) {
+                {
+                  Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Box(
+                      modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(currentTheme.primary)
+                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    )
+                    Box(
+                      modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(currentTheme.accent)
+                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    )
+                  }
+                }
+              } else {
+                null
+              }
+            )
+          }
+        }
+      }
 
-    // Section: Custom Ambient Hue Tuning
-    item {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(10.dp))
-          .background(CarSurfaceVariant)
-          .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
-          .padding(12.dp)
-      ) {
-        Text(
-          text = stringResource(R.string.theme_accents_header),
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold,
-          color = CarTextPrimary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = stringResource(R.string.theme_accent_subtitle),
-          fontSize = 10.sp,
-          color = CarTextMuted
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-
-        val scrollState = rememberScrollState()
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(scrollState),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          CarThemePresets.customAccents.forEach { accent ->
-            val isSelected = currentTheme.primary == accent.color
-            val accentLabel = stringResource(accent.nameRes)
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              modifier = Modifier
-                .clickable { onSetCustomAccent(accent) }
-                .padding(4.dp)
-                .testTag("accent_color_${accent.name}")
-            ) {
-              Box(
+      // 2. Display & Playback UI Preferences (auto-hide controls bar + lyric font size)
+      if (showDisplayControls) {
+        item(key = "display_prefs_section") {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SettingsSectionHeader(title = stringResource(R.string.settings_section_display_prefs))
+            SettingsGroupCard {
+              SettingsToggleRow(
+                icon = Icons.Default.Fullscreen,
+                title = stringResource(R.string.settings_auto_hide_bar_title),
+                description = stringResource(R.string.settings_auto_hide_bar_desc),
+                checked = isAutoHideControlsBarEnabled,
+                accentColor = themePrimary,
+                onToggle = onToggleAutoHideControlsBar,
+                rowTestTag = "settings_auto_hide_bar_card",
+                switchTestTag = "settings_auto_hide_bar_toggle"
+              )
+              SettingsGroupDivider()
+              Column(
                 modifier = Modifier
-                  .size(34.dp)
-                  .clip(CircleShape)
-                  .background(accent.color)
-                  .border(
-                    width = if (isSelected) 2.5.dp else 1.dp,
-                    color = if (isSelected) Color.White else Color(0x66FFFFFF),
-                    shape = CircleShape
-                  ),
-                contentAlignment = Alignment.Center
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
               ) {
-                if (isSelected) {
-                  Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = stringResource(R.string.common_selected),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(16.dp)
-                  )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(34.dp)
+                      .clip(CircleShape)
+                      .background(themePrimary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.FormatSize,
+                      contentDescription = stringResource(R.string.settings_lyric_font_title),
+                      tint = themePrimary,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = stringResource(R.string.settings_lyric_font_title),
+                      fontSize = 13.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = CarTextPrimary
+                    )
+                    Text(
+                      text = stringResource(R.string.settings_lyric_font_desc),
+                      fontSize = 11.sp,
+                      color = CarTextMuted,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  LyricFontSize.entries.forEach { size ->
+                    val isSelected = lyricFontSize == size
+                    Box(
+                      modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(CarUiTokens.ChipShape)
+                        .background(if (isSelected) themePrimary.copy(alpha = 0.2f) else CarSurface)
+                        .border(
+                          width = if (isSelected) 1.2.dp else 0.8.dp,
+                          color = if (isSelected) themePrimary else CarBorder,
+                          shape = CarUiTokens.ChipShape
+                        )
+                        .clickable { onSelectLyricFontSize(size) }
+                        .testTag("settings_lyric_font_${size.name.lowercase()}"),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Text(
+                        text = stringResource(R.string.settings_lyric_font_option, stringResource(size.labelRes)),
+                        fontSize = 12.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) themePrimary else CarTextSecondary,
+                        maxLines = 1
+                      )
+                    }
+                  }
                 }
               }
-              Spacer(modifier = Modifier.height(4.dp))
-              Text(
-                text = accentLabel,
-                fontSize = 10.sp,
-                color = if (isSelected) CarTextPrimary else CarTextSecondary,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-              )
             }
           }
         }
       }
-    }
 
-    // Section Title: Master Designer Presets
-    item {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-      ) {
-        Text(
-          text = stringResource(R.string.theme_presets_header),
-          fontSize = 13.sp,
-          fontWeight = FontWeight.Bold,
-          color = CarTextPrimary
+      // 3. Custom Ambient Hue Tuning Strip
+      item(key = "accent_hue_strip") {
+        SettingsGroupCard {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = stringResource(R.string.theme_accents_header),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = CarTextPrimary
+              )
+              Text(
+                text = stringResource(R.string.theme_accent_subtitle),
+                fontSize = 10.sp,
+                color = CarTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val scrollState = rememberScrollState()
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              CarThemePresets.customAccents.forEach { accent ->
+                val isSelected = currentTheme.primary == accent.color
+                val accentLabel = stringResource(accent.nameRes)
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .clickable { onSetCustomAccent(accent) }
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                    .testTag("accent_color_${accent.name}")
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(34.dp)
+                      .clip(CircleShape)
+                      .background(accent.color)
+                      .border(
+                        width = if (isSelected) 2.5.dp else 1.dp,
+                        color = if (isSelected) Color.White else Color(0x66FFFFFF),
+                        shape = CircleShape
+                      ),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    if (isSelected) {
+                      Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = stringResource(R.string.common_selected),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp)
+                      )
+                    }
+                  }
+                  Spacer(modifier = Modifier.height(3.dp))
+                  Text(
+                    text = accentLabel,
+                    fontSize = 10.sp,
+                    color = if (isSelected) CarTextPrimary else CarTextSecondary,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 4. Master Designer Presets Header
+      item(key = "presets_header") {
+        SettingsSectionHeader(
+          title = stringResource(R.string.theme_presets_header),
+          modifier = Modifier.padding(top = 2.dp),
+          trailing = {
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(CarCyan.copy(alpha = 0.15f))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+              Text(
+                text = stringResource(R.string.theme_preset_count_badge, CarThemePresets.presets.size),
+                fontSize = 10.sp,
+                color = CarCyan,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        Box(
+      }
+
+      // 5. Responsive 2-Column Theme Swatch Grid on Landscape Car Units (1-Column on Compact Phone)
+      items(
+        items = presetRows,
+        key = { row -> row.joinToString("_") { it.id } }
+      ) { rowPresets ->
+        Row(
           modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(CarCyan.copy(alpha = 0.15f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .then(if (useTwoColumnPresets) Modifier.testTag("theme_preset_grid_row") else Modifier),
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-          Text(
-            text = stringResource(R.string.theme_preset_count_badge, CarThemePresets.presets.size),
-            fontSize = 10.sp,
-            color = CarCyan,
-            fontWeight = FontWeight.Bold
-          )
-        }
-      }
-    }
-
-    // List of Presets
-    items(CarThemePresets.presets) { preset ->
-      val isSelected = !isAutoCoverThemeEnabled && currentTheme.id == preset.id
-      ThemePresetCard(
-        preset = preset,
-        isSelected = isSelected,
-        onClick = { onSelectPreset(preset) }
-      )
-    }
-  }
-}
-
-@Composable
-private fun StealthNightModeCard(
-  isEnabled: Boolean,
-  onToggle: () -> Unit
-) {
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(10.dp))
-      .background(if (isEnabled) Color(0xFF181014) else CarSurfaceVariant)
-      .border(
-        width = 1.dp,
-        color = if (isEnabled) CarAmber else CarBorder,
-        shape = RoundedCornerShape(10.dp)
-      )
-      .clickable { onToggle() }
-      .padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.weight(1f)
-    ) {
-      Box(
-        modifier = Modifier
-          .size(36.dp)
-          .clip(CircleShape)
-          .background(if (isEnabled) CarAmber.copy(alpha = 0.2f) else Color(0xFF0C0E14)),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = Icons.Default.DarkMode,
-          contentDescription = null,
-          tint = if (isEnabled) CarAmber else CarTextSecondary,
-          modifier = Modifier.size(20.dp)
-        )
-      }
-      Spacer(modifier = Modifier.width(12.dp))
-      Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = stringResource(R.string.theme_stealth_night_title),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isEnabled) CarAmber else CarTextPrimary
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(3.dp))
-              .background(if (isEnabled) CarAmber.copy(alpha = 0.2f) else Color(0xFF28344A))
-              .padding(horizontal = 5.dp, vertical = 1.5.dp)
-          ) {
-            Text(
-              text = stringResource(
-                if (isEnabled) R.string.theme_stealth_badge_on else R.string.theme_stealth_badge_rec
-              ),
-              fontSize = 9.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isEnabled) CarAmber else CarTextSecondary
+          rowPresets.forEach { preset ->
+            val isSelected = !isAutoCoverThemeEnabled && currentTheme.id == preset.id
+            ThemePresetCard(
+              preset = preset,
+              isSelected = isSelected,
+              compactGridMode = useTwoColumnPresets,
+              onClick = { onSelectPreset(preset) },
+              modifier = Modifier.weight(1f)
             )
           }
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = stringResource(R.string.theme_stealth_night_desc),
-          fontSize = 10.sp,
-          color = CarTextMuted,
-          lineHeight = 14.sp
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.width(10.dp))
-
-    Switch(
-      checked = isEnabled,
-      onCheckedChange = { onToggle() },
-      colors = SwitchDefaults.colors(
-        checkedThumbColor = CarAmber,
-        checkedTrackColor = CarAmber.copy(alpha = 0.3f),
-        uncheckedThumbColor = CarTextSecondary,
-        uncheckedTrackColor = Color(0xFF1E2838)
-      ),
-      modifier = Modifier.testTag("stealth_night_switch")
-    )
-  }
-}
-
-@Composable
-private fun AutoNightModeCard(
-  isEnabled: Boolean,
-  onToggle: () -> Unit
-) {
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(10.dp))
-      .background(if (isEnabled) CarAmber.copy(alpha = 0.08f) else CarSurfaceVariant)
-      .border(
-        width = 1.dp,
-        color = if (isEnabled) CarAmber.copy(alpha = 0.7f) else CarBorder,
-        shape = RoundedCornerShape(10.dp)
-      )
-      .clickable { onToggle() }
-      .padding(horizontal = 14.dp, vertical = 10.dp)
-      .testTag("auto_night_mode_card"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.weight(1f)
-    ) {
-      Box(
-        modifier = Modifier
-          .size(36.dp)
-          .clip(CircleShape)
-          .background(if (isEnabled) CarAmber.copy(alpha = 0.2f) else Color(0xFF0C0E14)),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = Icons.Default.NightsStay,
-          contentDescription = null,
-          tint = if (isEnabled) CarAmber else CarTextSecondary,
-          modifier = Modifier.size(20.dp)
-        )
-      }
-      Spacer(modifier = Modifier.width(12.dp))
-      Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = stringResource(R.string.theme_auto_night_title),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isEnabled) CarAmber else CarTextPrimary
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(3.dp))
-              .background(if (isEnabled) CarAmber.copy(alpha = 0.2f) else Color(0xFF28344A))
-              .padding(horizontal = 5.dp, vertical = 1.5.dp)
-          ) {
-            Text(
-              text = stringResource(
-                if (isEnabled) R.string.theme_auto_night_badge_on else R.string.theme_auto_night_badge_hours
-              ),
-              fontSize = 9.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isEnabled) CarAmber else CarTextSecondary
-            )
+          if (useTwoColumnPresets && rowPresets.size == 1) {
+            Spacer(modifier = Modifier.weight(1f))
           }
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = stringResource(R.string.theme_auto_night_desc),
-          fontSize = 10.sp,
-          color = CarTextMuted,
-          lineHeight = 14.sp
-        )
       }
     }
-
-    Spacer(modifier = Modifier.width(10.dp))
-
-    Switch(
-      checked = isEnabled,
-      onCheckedChange = { onToggle() },
-      colors = SwitchDefaults.colors(
-        checkedThumbColor = CarAmber,
-        checkedTrackColor = CarAmber.copy(alpha = 0.3f),
-        uncheckedThumbColor = CarTextSecondary,
-        uncheckedTrackColor = Color(0xFF1E2838)
-      ),
-      modifier = Modifier.testTag("settings_auto_night_toggle")
-    )
-  }
-}
-
-@Composable
-private fun AutoCoverThemeCard(
-  isEnabled: Boolean,
-  isCoverThemeApplied: Boolean,
-  activeTheme: CarThemePreset,
-  onToggle: () -> Unit
-) {
-  val statusBadgeText = when {
-    isEnabled && isCoverThemeApplied -> stringResource(R.string.theme_cover_badge_applied)
-    isEnabled -> stringResource(R.string.theme_cover_badge_waiting)
-    else -> stringResource(R.string.theme_cover_badge_lite)
-  }
-
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(10.dp))
-      .background(if (isEnabled) CarCyan.copy(alpha = 0.08f) else CarSurfaceVariant)
-      .border(
-        width = 1.dp,
-        color = if (isEnabled) CarCyan else CarBorder,
-        shape = RoundedCornerShape(10.dp)
-      )
-      .clickable { onToggle() }
-      .padding(horizontal = 14.dp, vertical = 10.dp)
-      .testTag("auto_cover_theme_card"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.weight(1f)
-    ) {
-      Box(
-        modifier = Modifier
-          .size(36.dp)
-          .clip(CircleShape)
-          .background(if (isEnabled) CarCyan.copy(alpha = 0.2f) else Color(0xFF0C0E14)),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = Icons.Default.AutoAwesome,
-          contentDescription = null,
-          tint = if (isEnabled) CarCyan else CarTextSecondary,
-          modifier = Modifier.size(20.dp)
-        )
-      }
-      Spacer(modifier = Modifier.width(12.dp))
-      Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = stringResource(R.string.theme_auto_cover_title),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isEnabled) CarCyan else CarTextPrimary
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(3.dp))
-              .background(if (isEnabled) CarCyan.copy(alpha = 0.2f) else Color(0xFF28344A))
-              .padding(horizontal = 5.dp, vertical = 1.5.dp)
-          ) {
-            Text(
-              text = statusBadgeText,
-              fontSize = 9.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isEnabled) CarCyan else CarTextSecondary
-            )
-          }
-          if (isEnabled && isCoverThemeApplied) {
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-              modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(activeTheme.primary)
-                .border(0.6.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Box(
-              modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(activeTheme.accent)
-                .border(0.6.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = stringResource(R.string.theme_auto_cover_desc),
-          fontSize = 10.sp,
-          color = CarTextMuted,
-          lineHeight = 14.sp
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.width(10.dp))
-
-    Switch(
-      checked = isEnabled,
-      onCheckedChange = { onToggle() },
-      colors = SwitchDefaults.colors(
-        checkedThumbColor = CarCyan,
-        checkedTrackColor = CarCyan.copy(alpha = 0.3f),
-        uncheckedThumbColor = CarTextSecondary,
-        uncheckedTrackColor = Color(0xFF1E2838)
-      ),
-      modifier = Modifier.testTag("auto_cover_theme_switch")
-    )
   }
 }
 
@@ -632,175 +513,149 @@ private fun AutoCoverThemeCard(
 private fun ThemePresetCard(
   preset: CarThemePreset,
   isSelected: Boolean,
-  onClick: () -> Unit
+  compactGridMode: Boolean = false,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
 ) {
   val borderColor by animateColorAsState(
     targetValue = if (isSelected) preset.primary else CarBorder,
     label = "card_border"
   )
 
+  val resolvedName = preset.nameRes?.let { stringResource(it) } ?: preset.name
+  val resolvedBestScene = preset.bestSceneRes?.let { stringResource(it) } ?: preset.bestScene
+  val resolvedScenarioTag = preset.scenarioTagRes?.let { stringResource(it) } ?: preset.scenarioTag
+  val resolvedConcept = preset.designerConceptRes?.let { stringResource(it) } ?: preset.designerConcept
+
   Column(
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
+      .clip(CarUiTokens.CardShape)
       .background(preset.surface)
       .border(
-        width = if (isSelected) 1.8.dp else 1.dp,
+        width = if (isSelected) 1.8.dp else 0.9.dp,
         color = borderColor,
-        shape = RoundedCornerShape(12.dp)
+        shape = CarUiTokens.CardShape
       )
       .clickable { onClick() }
-      .padding(14.dp)
       .testTag("theme_preset_${preset.id}")
   ) {
+    // Visual 4-color cockpit swatch ribbon across top of card
     Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(5.dp)
+    ) {
+      Box(modifier = Modifier.weight(1.4f).height(5.dp).background(preset.primary))
+      Box(modifier = Modifier.weight(1.0f).height(5.dp).background(preset.accent))
+      Box(modifier = Modifier.weight(0.8f).height(5.dp).background(preset.surfaceVariant))
+      Box(modifier = Modifier.weight(0.8f).height(5.dp).background(preset.background))
+    }
+
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
       Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.weight(1f)
+        horizontalArrangement = Arrangement.SpaceBetween
       ) {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(
-              Brush.radialGradient(
-                colors = listOf(preset.primary, preset.background)
-              )
-            )
-            .border(1.2.dp, preset.primary, CircleShape),
-          contentAlignment = Alignment.Center
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
         ) {
-          Icon(
-            imageVector = preset.icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp)
-          )
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        val resolvedName = preset.nameRes?.let { stringResource(it) } ?: preset.name
-        val resolvedBestScene = preset.bestSceneRes?.let { stringResource(it) } ?: preset.bestScene
-        val resolvedScenarioTag = preset.scenarioTagRes?.let { stringResource(it) } ?: preset.scenarioTag
-        val resolvedConcept = preset.designerConceptRes?.let { stringResource(it) } ?: preset.designerConcept
-
-        Column {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = resolvedName,
-              fontSize = 15.sp,
-              fontWeight = FontWeight.Bold,
-              color = preset.textPrimary
-            )
-            if (preset.englishName.isNotBlank() && !preset.englishName.equals(resolvedName, ignoreCase = true)) {
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = preset.englishName,
-                fontSize = 10.sp,
-                color = preset.textSecondary
-              )
-            }
-          }
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = stringResource(R.string.theme_recommended_scene, resolvedBestScene),
-            fontSize = 10.sp,
-            color = preset.primary,
-            fontWeight = FontWeight.Medium
-          )
-        }
-      }
-
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(preset.primaryGlow)
-            .border(0.8.dp, preset.primary.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-          Text(
-            text = preset.scenarioTagRes?.let { stringResource(it) } ?: preset.scenarioTag,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = preset.primary
-          )
-        }
-
-        if (isSelected) {
-          Spacer(modifier = Modifier.width(8.dp))
           Box(
             modifier = Modifier
-              .size(22.dp)
+              .size(34.dp)
               .clip(CircleShape)
-              .background(preset.primary),
+              .background(
+                Brush.radialGradient(
+                  colors = listOf(preset.primary, preset.background)
+                )
+              )
+              .border(1.2.dp, preset.primary, CircleShape),
             contentAlignment = Alignment.Center
           ) {
             Icon(
-              imageVector = Icons.Default.Check,
-              contentDescription = stringResource(R.string.theme_active_cd),
-              tint = MaterialTheme.colorScheme.onPrimary,
-              modifier = Modifier.size(14.dp)
+              imageVector = preset.icon,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(16.dp)
+            )
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = resolvedName,
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.Bold,
+              color = preset.textPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text(
+              text = resolvedBestScene,
+              fontSize = 10.sp,
+              color = preset.primary,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
             )
           }
         }
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(5.dp))
+              .background(preset.primaryGlow)
+              .border(0.7.dp, preset.primary.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+              .padding(horizontal = 6.dp, vertical = 2.5.dp)
+          ) {
+            Text(
+              text = resolvedScenarioTag,
+              fontSize = 9.5.sp,
+              fontWeight = FontWeight.Bold,
+              color = preset.primary,
+              maxLines = 1
+            )
+          }
+
+          if (isSelected) {
+            Box(
+              modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(preset.primary),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = stringResource(R.string.theme_active_cd),
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(13.dp)
+              )
+            }
+          }
+        }
       }
+
+      Text(
+        text = resolvedConcept,
+        fontSize = 10.5.sp,
+        color = preset.textSecondary,
+        lineHeight = 14.5.sp,
+        maxLines = if (compactGridMode) 2 else 3,
+        overflow = TextOverflow.Ellipsis
+      )
     }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    Text(
-      text = preset.designerConceptRes?.let { stringResource(it) } ?: preset.designerConcept,
-      fontSize = 11.sp,
-      color = preset.textSecondary,
-      lineHeight = 15.sp
-    )
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      ColorChip(label = stringResource(R.string.theme_swatch_primary), color = preset.primary)
-      ColorChip(label = stringResource(R.string.theme_swatch_accent), color = preset.accent)
-      ColorChip(label = stringResource(R.string.theme_swatch_surface), color = preset.surfaceVariant)
-      ColorChip(label = stringResource(R.string.theme_swatch_bg), color = preset.background)
-    }
-  }
-}
-
-@Composable
-private fun ColorChip(
-  label: String,
-  color: Color
-) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier
-      .clip(RoundedCornerShape(4.dp))
-      .background(Color(0x22000000))
-      .border(0.6.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp))
-      .padding(horizontal = 6.dp, vertical = 2.dp)
-  ) {
-    Box(
-      modifier = Modifier
-        .size(8.dp)
-        .clip(CircleShape)
-        .background(color)
-        .border(0.5.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-    )
-    Spacer(modifier = Modifier.width(4.dp))
-    Text(
-      text = label,
-      fontSize = 9.sp,
-      color = Color(0xFFCBD5E1)
-    )
   }
 }

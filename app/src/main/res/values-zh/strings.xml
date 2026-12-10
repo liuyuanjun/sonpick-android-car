@@ -466,10 +466,10 @@
 
     <!-- 设置中心 -->
     <string name="settings_title">设置中心</string>
-    <string name="settings_tab_theme">座舱氛围</string>
+    <string name="settings_tab_theme">显示与氛围</string>
     <string name="settings_tab_audio">车载音效</string>
     <string name="settings_tab_driving">行车与定时</string>
-    <string name="settings_tab_system">系统与缓存</string>
+    <string name="settings_tab_system">系统与数据</string>
     <string name="settings_badge_dark">极暗</string>
     <string name="settings_badge_auto_night">自动夜</string>
     <string name="settings_badge_cover">随动</string>
@@ -936,4 +936,23 @@
     <string name="webdav_lan_scan_retry_btn">重新检测</string>
     <string name="webdav_lan_scan_received_toast">已收到手机推送的 WebDAV 配置，请点击测速或保存</string>
     <string name="webdav_lan_scan_security_note">仅限局域网直传 · 关闭弹窗即自动停止服务</string>
+
+    <!-- 设置中心分组交互与硬件仪表条 -->
+    <string name="settings_tab_audio_compact">音效</string>
+    <string name="settings_tab_theme_compact">显示</string>
+    <string name="settings_tab_system_compact">系统</string>
+    <string name="settings_tab_driving_compact">行车</string>
+    <string name="settings_section_optics">夜间护眼与氛围</string>
+    <string name="settings_section_display_prefs">画面与歌词偏好</string>
+    <string name="settings_section_driving_prefs">行车联动与安全</string>
+    <string name="settings_section_sleep_timer">睡眠定时淡出</string>
+    <string name="settings_section_system_cache">无损预载与缓存</string>
+    <string name="settings_section_system_data">语言、性能与备份</string>
+    <string name="settings_section_hw_telemetry">运行状态仪表</string>
+    <string name="settings_hw_ram_short">内存占用</string>
+    <string name="settings_hw_decoder_short">硬解引擎</string>
+    <string name="settings_hw_safety_short">焦点保护</string>
+    <string name="settings_toast_theme_reset">已恢复默认座舱主题</string>
+    <string name="settings_toast_cache_cleared">已清空本地无损音频缓存</string>
+    <string name="settings_toast_language_changed">界面语言已切换：%1$s</string>
 </resources>
