@@ -380,7 +380,7 @@ internal fun shouldSpinNowPlayingOrb(
 ): Boolean = isPlaying && !isNowPlayingActive && !isLiteMode && hasTrack
 
 @Composable
-private fun NavRailNowPlayingOrb(
+internal fun NavRailNowPlayingOrb(
   currentMedia: MediaItem,
   isPlaying: Boolean,
   isNowPlayingActive: Boolean,
@@ -389,6 +389,7 @@ private fun NavRailNowPlayingOrb(
   activeColor: Color,
   outerSize: Dp = 54.dp,
   discSize: Dp = 48.dp,
+  expandIcon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
   tuckedProgressArc: (@Composable () -> Unit)? = null,
   onClick: () -> Unit
 ) {
@@ -555,7 +556,7 @@ private fun NavRailNowPlayingOrb(
     ) {
       Icon(
         imageVector = when {
-          isBarTucked -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+          isBarTucked -> expandIcon
           isPlaying -> Icons.Default.Pause
           else -> Icons.Default.PlayArrow
         },

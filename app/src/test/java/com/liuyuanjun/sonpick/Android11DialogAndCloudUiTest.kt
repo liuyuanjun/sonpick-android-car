@@ -299,4 +299,44 @@ class Android11DialogAndCloudUiTest {
     viewModel.setMaxCacheSizeMb(512)
     org.junit.Assert.assertEquals(512, viewModel.maxCacheSizeMb.value)
   }
+
+  @Test
+  fun portraitPhoneUsesAdaptiveBottomNavBarWithCenteredOrb() {
+    val viewModel = CarPlayerViewModel()
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // Portrait 360x780 must render bottom dock instead of left rail
+    composeTestRule.onNodeWithTag("car_bottom_nav_bar").assertIsDisplayed()
+    org.junit.Assert.assertEquals(
+      0,
+      composeTestRule.onAllNodes(hasTestTag("car_side_nav_bar")).fetchSemanticsNodes().size
+    )
+
+    // All 4 navigation destinations + centered Now-Playing orb must be visible
+    composeTestRule.onNodeWithTag("nav_item_library").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_webdav").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_hud").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_item_settings").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+
+    // Navigate to Settings -> bottom dock stays visible, playback controls bar hides
+    composeTestRule.onNodeWithTag("nav_item_settings").performClick()
+    composeTestRule.onNodeWithTag("car_settings_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("car_bottom_nav_bar").assertIsDisplayed()
+    org.junit.Assert.assertEquals(
+      0,
+      composeTestRule.onAllNodes(hasTestTag("car_controls_bar")).fetchSemanticsNodes().size
+    )
+
+    // Tap centered Now-Playing orb -> returns to Now Playing & restores controls bar
+    composeTestRule.onNodeWithTag("nav_now_playing_orb").performClick()
+    composeTestRule.waitForIdle()
+    org.junit.Assert.assertFalse(viewModel.showSettingsCenter.value)
+    composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
+  }
 }

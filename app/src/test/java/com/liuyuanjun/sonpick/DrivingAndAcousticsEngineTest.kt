@@ -17,7 +17,9 @@ import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.model.WebDavConfig
 import com.liuyuanjun.sonpick.scanner.CueSheetParser
 import com.liuyuanjun.sonpick.scanner.FilenameMetadataParser
+import androidx.compose.ui.unit.dp
 import com.liuyuanjun.sonpick.ui.components.computeLetterIndexForY
+import com.liuyuanjun.sonpick.ui.components.shouldUseBottomNavBar
 import com.liuyuanjun.sonpick.viewmodel.CarPlayerViewModel
 import com.liuyuanjun.sonpick.viewmodel.CarThemeController
 import com.liuyuanjun.sonpick.viewmodel.TrackMetadataResolver
@@ -664,6 +666,22 @@ class DrivingAndAcousticsEngineTest {
     vm.deleteCustomPreset(saved.id)
     assertTrue(vm.customEqPresets.value.none { it.id == saved.id })
     assertEquals("audiophile_flat", vm.activeEqualizer.value.id)
+  }
+
+  @Test
+  fun adaptiveNavBarSwitchesToBottomOnlyOnPortraitPhonesAndVerticalHeadUnits() {
+    // Portrait phones & vertical car head units -> Bottom Nav Bar
+    assertTrue(shouldUseBottomNavBar(maxWidth = 360.dp, maxHeight = 780.dp))
+    assertTrue(shouldUseBottomNavBar(maxWidth = 411.dp, maxHeight = 891.dp))
+    assertTrue(shouldUseBottomNavBar(maxWidth = 540.dp, maxHeight = 960.dp))
+    assertTrue(shouldUseBottomNavBar(maxWidth = 600.dp, maxHeight = 1024.dp))
+
+    // Landscape car head units, landscape phones, and wide portrait tablets -> Left Nav Rail
+    assertFalse(shouldUseBottomNavBar(maxWidth = 1024.dp, maxHeight = 600.dp))
+    assertFalse(shouldUseBottomNavBar(maxWidth = 800.dp, maxHeight = 480.dp))
+    assertFalse(shouldUseBottomNavBar(maxWidth = 780.dp, maxHeight = 360.dp))
+    assertFalse(shouldUseBottomNavBar(maxWidth = 640.dp, maxHeight = 360.dp))
+    assertFalse(shouldUseBottomNavBar(maxWidth = 800.dp, maxHeight = 1280.dp))
   }
 
   private fun ByteArrayOutputStream.writeLe32(value: Int) {

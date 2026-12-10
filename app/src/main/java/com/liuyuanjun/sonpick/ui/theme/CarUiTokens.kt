@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.sp
 object CarUiTokens {
   // Primary & Secondary Navigation Rails
   val PrimaryNavRailWidth = 76.dp
+  val PrimaryBottomNavHeight = 64.dp
   val SecondaryPaneWidth = 160.dp
 
   // Page Padding & Grid Spacing (4/8dp rhythm)

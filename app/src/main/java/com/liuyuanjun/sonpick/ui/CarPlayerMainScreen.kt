@@ -32,10 +32,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -80,6 +82,7 @@ import com.liuyuanjun.sonpick.model.LibraryQueueType
 import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.scanner.LocalMediaScanner
 import com.liuyuanjun.sonpick.ui.components.CarAmbientWaveBackground
+import com.liuyuanjun.sonpick.ui.components.CarBottomNavBar
 import com.liuyuanjun.sonpick.ui.components.CarControlsBar
 import com.liuyuanjun.sonpick.ui.components.CarSideNavBar
 import com.liuyuanjun.sonpick.ui.components.HudDrivingView
@@ -87,6 +90,7 @@ import com.liuyuanjun.sonpick.ui.components.LyricView
 import com.liuyuanjun.sonpick.ui.components.PlaylistDrawer
 import com.liuyuanjun.sonpick.ui.components.VideoPlayerView
 import com.liuyuanjun.sonpick.ui.components.VinylDiscView
+import com.liuyuanjun.sonpick.ui.components.shouldUseBottomNavBar
 import com.liuyuanjun.sonpick.ui.dialogs.CarHealthDialog
 import com.liuyuanjun.sonpick.ui.dialogs.CarPerformanceSettingsContent
 import com.liuyuanjun.sonpick.ui.dialogs.CarThemeDialog
@@ -431,65 +435,34 @@ private fun CarPlayerMainScreenContent(
     viewModel.dismissTopOverlay()
   }
 
-  // Full-bleed root Box with subtle layered automotive wave backdrop
-  Box(
+  // Full-bleed root BoxWithConstraints with adaptive Landscape Left-Rail / Portrait Bottom-Bar shell
+  BoxWithConstraints(
     modifier = modifier.fillMaxSize()
   ) {
+    val useBottomNav = shouldUseBottomNavBar(maxWidth = maxWidth, maxHeight = maxHeight)
+
+    val handleOrbClick: () -> Unit = {
+      if (!isNowPlayingStageActive) {
+        viewModel.returnToNowPlaying()
+        isControlsBarHidden = false
+        controlsInteractionToken++
+      } else if (isControlsBarHidden) {
+        isControlsBarHidden = false
+        controlsInteractionToken++
+      } else if (canManuallyTuckControlsBar) {
+        isControlsBarHidden = true
+      }
+    }
+
     CarAmbientWaveBackground(
       isPlaying = isPlaying,
       isLiteMode = isLitePerformanceMode
     )
 
-    Row(
-      modifier = Modifier
-        .fillMaxSize()
-        .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-      // 1. Streamlined Zero-Scroll Left Navigation Rail (76dp, 4 primary items + bottom Now-Playing Orb)
-      CarSideNavBar(
-        currentViewMode = viewMode,
-        isNowPlayingActive = isNowPlayingStageActive,
-        isMusicLibraryOpen = showMusicLibrary,
-        isWebDavOpen = showWebDavSheet || showWebDavConfigScreen,
-        isSettingsOpen = showSettingsCenter,
-        isReverseMuted = isReverseMuted,
-        isSleepTimerActive = isSleepTimerActive,
-        sleepTimerMinutes = sleepTimerRemainingMin,
-        currentMedia = currentMedia,
-        isPlaying = isPlaying,
-        isLiteMode = isLitePerformanceMode,
-        isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
-        tuckedProgressArc = {
-          NavOrbProgressRingHost(viewModel = viewModel)
-        },
-        onReturnToNowPlaying = {
-          viewModel.returnToNowPlaying()
-          isControlsBarHidden = false
-          controlsInteractionToken++
-        },
-        onOrbClick = {
-          if (!isNowPlayingStageActive) {
-            viewModel.returnToNowPlaying()
-            isControlsBarHidden = false
-            controlsInteractionToken++
-          } else if (isControlsBarHidden) {
-            isControlsBarHidden = false
-            controlsInteractionToken++
-          } else if (canManuallyTuckControlsBar) {
-            isControlsBarHidden = true
-          }
-        },
-        onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
-        onOpenWebDav = { viewModel.toggleWebDavSheet() },
-        onToggleHudDriving = { viewModel.toggleHudDrivingMode() },
-        onToggleSettings = { viewModel.toggleSettingsCenter() }
-      )
-
-      // 2. Main Display Area: Unified Stage (All sub-screens keep Left Rail & hide bottom controls bar)
+    val stageContent: @Composable (Modifier) -> Unit = { stageModifier ->
+      // 2. Main Display Area: Unified Stage (All sub-screens keep primary nav & hide bottom controls bar)
       Column(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxHeight()
+        modifier = stageModifier
       ) {
         BoxWithConstraints(
           modifier = Modifier
@@ -515,12 +488,21 @@ private fun CarPlayerMainScreenContent(
             )
           }
 
-          // Immersive Auto-Hide Overlay Controls Bar: slides smoothly LEFT into the bottom-left Now-Playing orb
+          // Immersive Auto-Hide Overlay Controls Bar: tucks LEFT into left-rail orb (landscape)
+          // or slides DOWN into centered bottom-dock orb (portrait)
           if (isAutoHideControlsBarEnabled && shouldHostControlsBar) {
             androidx.compose.animation.AnimatedVisibility(
               visible = !isControlsBarHidden,
-              enter = slideInHorizontally(tween(260)) { -it } + fadeIn(tween(180)),
-              exit = slideOutHorizontally(tween(260)) { -it } + fadeOut(tween(180)),
+              enter = if (useBottomNav) {
+                slideInVertically(tween(240)) { it } + fadeIn(tween(180))
+              } else {
+                slideInHorizontally(tween(260)) { -it } + fadeIn(tween(180))
+              },
+              exit = if (useBottomNav) {
+                slideOutVertically(tween(240)) { it } + fadeOut(tween(180))
+              } else {
+                slideOutHorizontally(tween(260)) { -it } + fadeOut(tween(180))
+              },
               modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -844,12 +826,20 @@ private fun CarPlayerMainScreenContent(
         }
 
         // Classic Persistent Bottom Controls Bar (stays shown by default when Auto-Hide is OFF,
-        // while still supporting smooth manual tuck-left into the bottom-left Now-Playing orb)
+        // while still supporting smooth manual tuck into the Now-Playing orb)
         if (!isAutoHideControlsBarEnabled && shouldHostControlsBar) {
           androidx.compose.animation.AnimatedVisibility(
             visible = !isControlsBarHidden,
-            enter = slideInHorizontally(tween(260)) { -it } + expandVertically(tween(240)) + fadeIn(tween(180)),
-            exit = slideOutHorizontally(tween(260)) { -it } + shrinkVertically(tween(240)) + fadeOut(tween(180))
+            enter = if (useBottomNav) {
+              expandVertically(tween(240)) + fadeIn(tween(180))
+            } else {
+              slideInHorizontally(tween(260)) { -it } + expandVertically(tween(240)) + fadeIn(tween(180))
+            },
+            exit = if (useBottomNav) {
+              shrinkVertically(tween(240)) + fadeOut(tween(180))
+            } else {
+              slideOutHorizontally(tween(260)) { -it } + shrinkVertically(tween(240)) + fadeOut(tween(180))
+            }
           ) {
             BottomControlsHost(
               viewModel = viewModel,
@@ -858,6 +848,86 @@ private fun CarPlayerMainScreenContent(
             )
           }
         }
+      }
+    }
+
+    if (useBottomNav) {
+      // Portrait Phone & Vertical Head-Unit Shell: Full-width stage above symmetrical 5-slot bottom dock
+      Column(
+        modifier = Modifier.fillMaxSize()
+      ) {
+        stageContent(
+          Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .windowInsetsPadding(
+              WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
+        )
+
+        CarBottomNavBar(
+          currentViewMode = viewMode,
+          isNowPlayingActive = isNowPlayingStageActive,
+          isMusicLibraryOpen = showMusicLibrary,
+          isWebDavOpen = showWebDavSheet || showWebDavConfigScreen,
+          isSettingsOpen = showSettingsCenter,
+          isReverseMuted = isReverseMuted,
+          isSleepTimerActive = isSleepTimerActive,
+          sleepTimerMinutes = sleepTimerRemainingMin,
+          currentMedia = currentMedia,
+          isPlaying = isPlaying,
+          isLiteMode = isLitePerformanceMode,
+          isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
+          tuckedProgressArc = {
+            NavOrbProgressRingHost(viewModel = viewModel)
+          },
+          onOrbClick = handleOrbClick,
+          onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
+          onOpenWebDav = { viewModel.toggleWebDavSheet() },
+          onToggleHudDriving = { viewModel.toggleHudDrivingMode() },
+          onToggleSettings = { viewModel.toggleSettingsCenter() }
+        )
+      }
+    } else {
+      // Landscape Car Head-Unit / Tablet / TV Shell: 76dp Left Navigation Rail + Unified Stage
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+      ) {
+        CarSideNavBar(
+          currentViewMode = viewMode,
+          isNowPlayingActive = isNowPlayingStageActive,
+          isMusicLibraryOpen = showMusicLibrary,
+          isWebDavOpen = showWebDavSheet || showWebDavConfigScreen,
+          isSettingsOpen = showSettingsCenter,
+          isReverseMuted = isReverseMuted,
+          isSleepTimerActive = isSleepTimerActive,
+          sleepTimerMinutes = sleepTimerRemainingMin,
+          currentMedia = currentMedia,
+          isPlaying = isPlaying,
+          isLiteMode = isLitePerformanceMode,
+          isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
+          tuckedProgressArc = {
+            NavOrbProgressRingHost(viewModel = viewModel)
+          },
+          onReturnToNowPlaying = {
+            viewModel.returnToNowPlaying()
+            isControlsBarHidden = false
+            controlsInteractionToken++
+          },
+          onOrbClick = handleOrbClick,
+          onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
+          onOpenWebDav = { viewModel.toggleWebDavSheet() },
+          onToggleHudDriving = { viewModel.toggleHudDrivingMode() },
+          onToggleSettings = { viewModel.toggleSettingsCenter() }
+        )
+
+        stageContent(
+          Modifier
+            .weight(1f)
+            .fillMaxHeight()
+        )
       }
     }
 
@@ -953,7 +1023,7 @@ private fun CarPlayerMainScreenContent(
       modifier = Modifier
         .align(Alignment.TopCenter)
         .windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(top = 8.dp, start = 92.dp, end = 16.dp)
+        .padding(top = 8.dp, start = if (useBottomNav) 16.dp else 92.dp, end = 16.dp)
     ) {
       val themePrimary = LocalCarTheme.current.primary
       Row(
