@@ -2,6 +2,11 @@ package com.liuyuanjun.sonpick.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +47,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
@@ -79,9 +86,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -185,9 +195,50 @@ fun PrivateCloudScreen(
   var showServerSwitcherMenu by remember { mutableStateOf(false) }
   var cloudSearchQuery by remember { mutableStateOf("") }
   var searchQuery by remember { mutableStateOf("") }
+  var isCloudSearchExpanded by remember { mutableStateOf(false) }
+  var isDirSearchExpanded by remember { mutableStateOf(false) }
+  var isChromeCollapsed by remember { mutableStateOf(false) }
   var toastMessage by remember { mutableStateOf<String?>(null) }
 
+  val cloudListState = rememberLazyListState()
+  val dirListState = rememberLazyListState()
+
   val themePrimary = LocalCarTheme.current.primary
+
+  // Scroll-aware auto-collapse: smoothly hide top controls while scrolling down, restore immediately on scroll up or top
+  LaunchedEffect(activeTab) {
+    isChromeCollapsed = false
+    val activeListState = when (activeTab) {
+      1 -> cloudListState
+      2 -> dirListState
+      else -> null
+    } ?: return@LaunchedEffect
+
+    var prevIndex = activeListState.firstVisibleItemIndex
+    var prevOffset = activeListState.firstVisibleItemScrollOffset
+    snapshotFlow { activeListState.firstVisibleItemIndex to activeListState.firstVisibleItemScrollOffset }
+      .collect { (index, offset) ->
+        if (index == 0 && offset < 24) {
+          isChromeCollapsed = false
+        } else if (index > prevIndex || (index == prevIndex && offset - prevOffset > 18)) {
+          if (index > 0 || offset > 48) {
+            isChromeCollapsed = true
+          }
+        } else if (index < prevIndex || (index == prevIndex && prevOffset - offset > 12)) {
+          isChromeCollapsed = false
+        }
+        prevIndex = index
+        prevOffset = offset
+      }
+  }
+
+  val isEffectiveChromeCollapsed = isChromeCollapsed &&
+    !isCloudSearchExpanded &&
+    cloudSearchQuery.isBlank() &&
+    !isDirSearchExpanded &&
+    searchQuery.isBlank() &&
+    !cloudScanProgress.isScanning &&
+    activeTab != 0
 
   // Show sync completion ONCE per genuine scan event (persisted via ViewModel event ID so re-entering never replays old toasts)
   LaunchedEffect(cloudScanProgress.isScanning, cloudScanProgress.completionEventId, announcedCloudSyncEventId) {
@@ -348,6 +399,25 @@ fun PrivateCloudScreen(
           null
         },
         actions = {
+          if (isEffectiveChromeCollapsed) {
+            Box(
+              modifier = Modifier
+                .size(CarUiTokens.HeaderActionVisualHeight)
+                .clip(CarUiTokens.ChipShape)
+                .background(CarSurfaceVariant)
+                .border(0.8.dp, CarCyan.copy(alpha = 0.55f), CarUiTokens.ChipShape)
+                .clickable { isChromeCollapsed = false }
+                .testTag("cloud_toolbar_expand_btn"),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.cloud_toolbar_expand_cd),
+                tint = CarCyan,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+          }
           HeaderActionButtons(
             activeTab = activeTab,
             cloudScanProgress = cloudScanProgress,
@@ -425,136 +495,186 @@ fun PrivateCloudScreen(
                   }
                 }
 
-                // Single 38dp Toolbar Row: Search (with live count placeholder) + Filter Dropdown + Play All (+ Compact Cache btn on narrow phone)
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Scroll-collapsible 38dp Toolbar Row: On-demand Search + Filter Dropdown + Count + Play All (+ Cache on narrow phone)
+                AnimatedVisibility(
+                  visible = !isEffectiveChromeCollapsed,
+                  enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(140)),
+                  exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
                 ) {
-                  CloudSearchBar(
-                    query = cloudSearchQuery,
-                    onQueryChange = { cloudSearchQuery = it },
-                    placeholder = stringResource(R.string.cloud_search_count_placeholder, filteredCloudList.size),
-                    modifier = Modifier.weight(1f)
-                  )
-
-                  // Filter Dropdown Pill (All vs Offline Cached Only)
-                  Box {
-                    Row(
-                      modifier = Modifier
-                        .height(CarUiTokens.ToolbarControlHeight)
-                        .clip(CarUiTokens.CardShape)
-                        .background(if (onlyOfflineCached) CarGreen.copy(alpha = 0.2f) else CarSurfaceVariant)
-                        .border(
-                          width = 0.9.dp,
-                          color = if (onlyOfflineCached) CarGreen else CarBorder,
-                          shape = CarUiTokens.CardShape
-                        )
-                        .clickable { showCloudFilterMenu = true }
-                        .padding(horizontal = 10.dp)
-                        .testTag("filter_offline_cached_chip"),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                      Icon(
-                        imageVector = if (onlyOfflineCached) Icons.Default.CloudDone else Icons.Default.FilterList,
-                        contentDescription = stringResource(R.string.cloud_filter_tracks_cd),
-                        tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
-                        modifier = Modifier.size(15.dp)
+                  val showExpandedCloudSearch = isCloudSearchExpanded || cloudSearchQuery.isNotBlank()
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                    if (showExpandedCloudSearch) {
+                      CloudSearchBar(
+                        query = cloudSearchQuery,
+                        onQueryChange = { cloudSearchQuery = it },
+                        placeholder = stringResource(R.string.cloud_search_count_placeholder, filteredCloudList.size),
+                        autoFocus = isCloudSearchExpanded,
+                        onClose = {
+                          cloudSearchQuery = ""
+                          isCloudSearchExpanded = false
+                        },
+                        closeButtonTestTag = "cloud_search_close_btn",
+                        modifier = Modifier
+                          .weight(1f)
+                          .testTag("cloud_search_input")
                       )
+                    } else {
+                      // Filter Dropdown Pill (All vs Offline Cached Only)
+                      Box {
+                        Row(
+                          modifier = Modifier
+                            .height(CarUiTokens.ToolbarControlHeight)
+                            .clip(CarUiTokens.CardShape)
+                            .background(if (onlyOfflineCached) CarGreen.copy(alpha = 0.2f) else CarSurfaceVariant)
+                            .border(
+                              width = 0.9.dp,
+                              color = if (onlyOfflineCached) CarGreen else CarBorder,
+                              shape = CarUiTokens.CardShape
+                            )
+                            .clickable { showCloudFilterMenu = true }
+                            .padding(horizontal = 10.dp)
+                            .testTag("filter_offline_cached_chip"),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                          Icon(
+                            imageVector = if (onlyOfflineCached) Icons.Default.CloudDone else Icons.Default.FilterList,
+                            contentDescription = stringResource(R.string.cloud_filter_tracks_cd),
+                            tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
+                            modifier = Modifier.size(15.dp)
+                          )
+                          Text(
+                            text = if (onlyOfflineCached) {
+                              stringResource(R.string.cloud_filter_cached_pill, offlineCachedCount)
+                            } else {
+                              stringResource(R.string.cloud_filter_all)
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Medium,
+                            color = if (onlyOfflineCached) CarGreen else CarTextPrimary,
+                            maxLines = 1
+                          )
+                          Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = null,
+                            tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
+                            modifier = Modifier.size(16.dp)
+                          )
+                        }
+
+                        DropdownMenu(
+                          expanded = showCloudFilterMenu,
+                          onDismissRequest = { showCloudFilterMenu = false },
+                          modifier = Modifier.background(CarSurface)
+                        ) {
+                          DropdownMenuItem(
+                            text = {
+                              Text(
+                                text = stringResource(R.string.cloud_filter_all_tracks_item, cloudMediaList.size),
+                                fontSize = 12.sp,
+                                fontWeight = if (!onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
+                                color = if (!onlyOfflineCached) CarCyan else CarTextPrimary
+                              )
+                            },
+                            onClick = {
+                              onlyOfflineCached = false
+                              showCloudFilterMenu = false
+                            }
+                          )
+                          DropdownMenuItem(
+                            text = {
+                              Text(
+                                text = stringResource(R.string.cloud_filter_only_cached_item, offlineCachedCount),
+                                fontSize = 12.sp,
+                                fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
+                                color = if (onlyOfflineCached) CarGreen else CarTextPrimary
+                              )
+                            },
+                            onClick = {
+                              onlyOfflineCached = true
+                              showCloudFilterMenu = false
+                            }
+                          )
+                        }
+                      }
+
+                      // Track Count Pill (clean monospace summary without wasting a permanent search field)
                       Text(
-                        text = if (onlyOfflineCached) {
-                          stringResource(R.string.cloud_filter_cached_pill, offlineCachedCount)
-                        } else {
-                          stringResource(R.string.cloud_filter_all)
-                        },
+                        text = stringResource(R.string.cloud_track_count_pill, filteredCloudList.size),
                         fontSize = 11.5.sp,
-                        fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Medium,
-                        color = if (onlyOfflineCached) CarGreen else CarTextPrimary,
-                        maxLines = 1
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CarTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                          .weight(1f)
+                          .testTag("cloud_track_count_pill")
                       )
-                      Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = null,
-                        tint = if (onlyOfflineCached) CarGreen else CarTextSecondary,
-                        modifier = Modifier.size(16.dp)
-                      )
-                    }
 
-                    DropdownMenu(
-                      expanded = showCloudFilterMenu,
-                      onDismissRequest = { showCloudFilterMenu = false },
-                      modifier = Modifier.background(CarSurface)
-                    ) {
-                      DropdownMenuItem(
-                        text = {
-                          Text(
-                            text = stringResource(R.string.cloud_filter_all_tracks_item, cloudMediaList.size),
-                            fontSize = 12.sp,
-                            fontWeight = if (!onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
-                            color = if (!onlyOfflineCached) CarCyan else CarTextPrimary
-                          )
-                        },
-                        onClick = {
-                          onlyOfflineCached = false
-                          showCloudFilterMenu = false
+                      if (!isWideDualPane) {
+                        // Compact Cache Quota trigger on narrow phone (wide mode puts this in left sidebar bottom)
+                        Box(
+                          modifier = Modifier
+                            .height(CarUiTokens.ToolbarControlHeight)
+                            .clip(CarUiTokens.CardShape)
+                            .background(CarAmber.copy(alpha = 0.14f))
+                            .border(0.9.dp, CarAmber.copy(alpha = 0.5f), CarUiTokens.CardShape)
+                            .clickable { showCacheConfigDialog = true }
+                            .padding(horizontal = 9.dp)
+                            .testTag("open_cloud_cache_config_btn"),
+                          contentAlignment = Alignment.Center
+                        ) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                              imageVector = Icons.Default.Storage,
+                              contentDescription = stringResource(R.string.cloud_cache_card_cd),
+                              tint = CarAmber,
+                              modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                              text = limitLabel,
+                              fontSize = 11.sp,
+                              fontWeight = FontWeight.Bold,
+                              color = CarAmber
+                            )
+                          }
                         }
-                      )
-                      DropdownMenuItem(
-                        text = {
-                          Text(
-                            text = stringResource(R.string.cloud_filter_only_cached_item, offlineCachedCount),
-                            fontSize = 12.sp,
-                            fontWeight = if (onlyOfflineCached) FontWeight.Bold else FontWeight.Normal,
-                            color = if (onlyOfflineCached) CarGreen else CarTextPrimary
-                          )
-                        },
-                        onClick = {
-                          onlyOfflineCached = true
-                          showCloudFilterMenu = false
-                        }
-                      )
-                    }
-                  }
+                      }
 
-                  if (!isWideDualPane) {
-                    // Compact Cache Quota trigger on narrow phone (wide mode puts this in left sidebar bottom)
-                    Box(
-                      modifier = Modifier
-                        .height(CarUiTokens.ToolbarControlHeight)
-                        .clip(CarUiTokens.CardShape)
-                        .background(CarAmber.copy(alpha = 0.14f))
-                        .border(0.9.dp, CarAmber.copy(alpha = 0.5f), CarUiTokens.CardShape)
-                        .clickable { showCacheConfigDialog = true }
-                        .padding(horizontal = 9.dp)
-                        .testTag("open_cloud_cache_config_btn"),
-                      contentAlignment = Alignment.Center
-                    ) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
+                      if (filteredCloudList.isNotEmpty() && isWideDualPane) {
+                        PlayAllChip(
+                          onClick = {
+                            onPlayRemoteMedia(filteredCloudList.first())
+                            onClose()
+                          }
+                        )
+                      }
+
+                      // On-demand Search Toggle Button (expands full-width search bar when tapped)
+                      Box(
+                        modifier = Modifier
+                          .size(CarUiTokens.ToolbarControlHeight)
+                          .clip(CarUiTokens.CardShape)
+                          .background(CarSurfaceVariant)
+                          .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+                          .clickable { isCloudSearchExpanded = true }
+                          .testTag("cloud_search_toggle_btn"),
+                        contentAlignment = Alignment.Center
+                      ) {
                         Icon(
-                          imageVector = Icons.Default.Storage,
-                          contentDescription = stringResource(R.string.cloud_cache_card_cd),
-                          tint = CarAmber,
-                          modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                          text = "$limitLabel",
-                          fontSize = 11.sp,
-                          fontWeight = FontWeight.Bold,
-                          color = CarAmber
+                          imageVector = Icons.Default.Search,
+                          contentDescription = stringResource(R.string.cloud_search_toggle_cd),
+                          tint = CarTextSecondary,
+                          modifier = Modifier.size(17.dp)
                         )
                       }
                     }
-                  }
-
-                  if (filteredCloudList.isNotEmpty() && isWideDualPane) {
-                    PlayAllChip(
-                      onClick = {
-                        onPlayRemoteMedia(filteredCloudList.first())
-                        onClose()
-                      }
-                    )
                   }
                 }
 
@@ -666,9 +786,11 @@ fun PrivateCloudScreen(
                   }
                 } else {
                   LazyColumn(
+                    state = cloudListState,
                     modifier = Modifier
                       .fillMaxWidth()
-                      .weight(1f),
+                      .weight(1f)
+                      .testTag("cloud_music_lazy_list"),
                     verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing),
                     contentPadding = PaddingValues(bottom = 8.dp)
                   ) {
@@ -715,167 +837,204 @@ fun PrivateCloudScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)
               ) {
-                // Single Compact Row: Path Breadcrumb + Search + Type Dropdown + Refresh
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Scroll-collapsible Single Row: Path Breadcrumb + Type Dropdown + On-demand Search Toggle
+                AnimatedVisibility(
+                  visible = !isEffectiveChromeCollapsed,
+                  enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(140)),
+                  exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
                 ) {
-                  // Path Bar
-                  Row(
-                    modifier = Modifier
-                      .weight(1f)
-                      .height(CarUiTokens.ToolbarControlHeight)
-                      .clip(CarUiTokens.CardShape)
-                      .background(CarSurface)
-                      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
-                      .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    if (currentPath != "/" && currentPath.isNotBlank()) {
+                  Column(verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                      // Path Bar
+                      Row(
+                        modifier = Modifier
+                          .weight(1f)
+                          .height(CarUiTokens.ToolbarControlHeight)
+                          .clip(CarUiTokens.CardShape)
+                          .background(CarSurface)
+                          .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+                          .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        if (currentPath != "/" && currentPath.isNotBlank()) {
+                          Box(
+                            modifier = Modifier
+                              .size(28.dp)
+                              .clip(CircleShape)
+                              .background(CarCyan.copy(alpha = 0.2f))
+                              .clickable(onClick = onNavigateUp)
+                              .testTag("navigate_up_btn"),
+                            contentAlignment = Alignment.Center
+                          ) {
+                            Icon(
+                              imageVector = Icons.Default.ArrowUpward,
+                              contentDescription = stringResource(R.string.cloud_remote_up_cd),
+                              tint = CarCyan,
+                              modifier = Modifier.size(16.dp)
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(6.dp))
+                        }
+
+                        Icon(
+                          imageVector = Icons.Default.Folder,
+                          contentDescription = null,
+                          tint = CarAmber,
+                          modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text = currentPath.ifEmpty { "/" },
+                          fontSize = 11.5.sp,
+                          fontFamily = FontFamily.Monospace,
+                          color = CarCyan,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.weight(1f)
+                        )
+
+                        Box(
+                          modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = !isLoading, onClick = onRefreshDirectory)
+                            .testTag("refresh_directory_btn"),
+                          contentAlignment = Alignment.Center
+                        ) {
+                          if (isLoading) {
+                            CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                          } else {
+                            Icon(
+                              imageVector = Icons.Default.Refresh,
+                              contentDescription = stringResource(R.string.cloud_remote_refresh_cd),
+                              tint = CarTextSecondary,
+                              modifier = Modifier.size(16.dp)
+                            )
+                          }
+                        }
+                      }
+
+                      // Compact Filter Dropdown (ALL / AUDIO / VIDEO / FOLDER)
+                      val currentFilterCount = when (filter) {
+                        RemoteMediaFilter.ALL -> rawResources.size
+                        RemoteMediaFilter.AUDIO -> directoryResult?.audioFiles?.size ?: 0
+                        RemoteMediaFilter.VIDEO -> directoryResult?.videoFiles?.size ?: 0
+                        RemoteMediaFilter.FOLDER -> directoryResult?.subDirectories?.size ?: 0
+                      }
+                      Box {
+                        Row(
+                          modifier = Modifier
+                            .height(CarUiTokens.ToolbarControlHeight)
+                            .clip(CarUiTokens.CardShape)
+                            .background(CarSurfaceVariant)
+                            .border(0.8.dp, if (filter != RemoteMediaFilter.ALL) CarCyan else CarBorder, CarUiTokens.CardShape)
+                            .clickable { showDirFilterMenu = true }
+                            .padding(horizontal = 9.dp)
+                            .testTag("filter_${filter.name}"),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                          Text(
+                            text = "${filter.label} ($currentFilterCount)",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (filter != RemoteMediaFilter.ALL) CarCyan else CarTextPrimary
+                          )
+                          Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = stringResource(R.string.cloud_dir_type_filter_cd),
+                            tint = CarTextSecondary,
+                            modifier = Modifier.size(16.dp)
+                          )
+                        }
+
+                        DropdownMenu(
+                          expanded = showDirFilterMenu,
+                          onDismissRequest = { showDirFilterMenu = false },
+                          modifier = Modifier.background(CarSurface)
+                        ) {
+                          RemoteMediaFilter.entries.forEach { itemFilter ->
+                            val count = when (itemFilter) {
+                              RemoteMediaFilter.ALL -> rawResources.size
+                              RemoteMediaFilter.AUDIO -> directoryResult?.audioFiles?.size ?: 0
+                              RemoteMediaFilter.VIDEO -> directoryResult?.videoFiles?.size ?: 0
+                              RemoteMediaFilter.FOLDER -> directoryResult?.subDirectories?.size ?: 0
+                            }
+                            DropdownMenuItem(
+                              text = {
+                                Text(
+                                  text = "${itemFilter.label} ($count)",
+                                  fontSize = 12.sp,
+                                  fontWeight = if (filter == itemFilter) FontWeight.Bold else FontWeight.Normal,
+                                  color = if (filter == itemFilter) CarCyan else CarTextPrimary
+                                )
+                              },
+                              onClick = {
+                                onSelectFilter(itemFilter)
+                                showDirFilterMenu = false
+                              }
+                            )
+                          }
+                        }
+                      }
+
+                      // On-demand Directory Search Toggle (replaces permanent second row on portrait phones)
+                      val dirSearchActive = isDirSearchExpanded || searchQuery.isNotBlank()
                       Box(
                         modifier = Modifier
-                          .size(28.dp)
-                          .clip(CircleShape)
-                          .background(CarCyan.copy(alpha = 0.2f))
-                          .clickable(onClick = onNavigateUp)
-                          .testTag("navigate_up_btn"),
+                          .size(CarUiTokens.ToolbarControlHeight)
+                          .clip(CarUiTokens.CardShape)
+                          .background(if (dirSearchActive) CarCyan.copy(alpha = 0.18f) else CarSurfaceVariant)
+                          .border(
+                            0.8.dp,
+                            if (dirSearchActive) CarCyan.copy(alpha = 0.7f) else CarBorder,
+                            CarUiTokens.CardShape
+                          )
+                          .clickable {
+                            if (dirSearchActive && searchQuery.isBlank()) {
+                              isDirSearchExpanded = false
+                            } else {
+                              isDirSearchExpanded = true
+                            }
+                          }
+                          .testTag("remote_search_toggle_btn"),
                         contentAlignment = Alignment.Center
                       ) {
                         Icon(
-                          imageVector = Icons.Default.ArrowUpward,
-                          contentDescription = stringResource(R.string.cloud_remote_up_cd),
-                          tint = CarCyan,
-                          modifier = Modifier.size(16.dp)
-                        )
-                      }
-                      Spacer(modifier = Modifier.width(6.dp))
-                    }
-
-                    Icon(
-                      imageVector = Icons.Default.Folder,
-                      contentDescription = null,
-                      tint = CarAmber,
-                      modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                      text = currentPath.ifEmpty { "/" },
-                      fontSize = 11.5.sp,
-                      fontFamily = FontFamily.Monospace,
-                      color = CarCyan,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      modifier = Modifier.weight(1f)
-                    )
-
-                    Box(
-                      modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = !isLoading, onClick = onRefreshDirectory)
-                        .testTag("refresh_directory_btn"),
-                      contentAlignment = Alignment.Center
-                    ) {
-                      if (isLoading) {
-                        CircularProgressIndicator(color = CarCyan, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-                      } else {
-                        Icon(
-                          imageVector = Icons.Default.Refresh,
-                          contentDescription = stringResource(R.string.cloud_remote_refresh_cd),
-                          tint = CarTextSecondary,
-                          modifier = Modifier.size(16.dp)
+                          imageVector = Icons.Default.Search,
+                          contentDescription = stringResource(R.string.cloud_search_toggle_cd),
+                          tint = if (dirSearchActive) CarCyan else CarTextSecondary,
+                          modifier = Modifier.size(17.dp)
                         )
                       }
                     }
-                  }
 
-                  // Compact Filter Dropdown (ALL / AUDIO / VIDEO / FOLDER)
-                  val currentFilterCount = when (filter) {
-                    RemoteMediaFilter.ALL -> rawResources.size
-                    RemoteMediaFilter.AUDIO -> directoryResult?.audioFiles?.size ?: 0
-                    RemoteMediaFilter.VIDEO -> directoryResult?.videoFiles?.size ?: 0
-                    RemoteMediaFilter.FOLDER -> directoryResult?.subDirectories?.size ?: 0
-                  }
-                  Box {
-                    Row(
-                      modifier = Modifier
-                        .height(CarUiTokens.ToolbarControlHeight)
-                        .clip(CarUiTokens.CardShape)
-                        .background(CarSurfaceVariant)
-                        .border(0.8.dp, if (filter != RemoteMediaFilter.ALL) CarCyan else CarBorder, CarUiTokens.CardShape)
-                        .clickable { showDirFilterMenu = true }
-                        .padding(horizontal = 9.dp)
-                        .testTag("filter_${filter.name}"),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    AnimatedVisibility(
+                      visible = isDirSearchExpanded || searchQuery.isNotBlank(),
+                      enter = expandVertically(animationSpec = tween(160)) + fadeIn(animationSpec = tween(120)),
+                      exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(animationSpec = tween(120))
                     ) {
-                      Text(
-                        text = "${filter.label} ($currentFilterCount)",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (filter != RemoteMediaFilter.ALL) CarCyan else CarTextPrimary
-                      )
-                      Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = stringResource(R.string.cloud_dir_type_filter_cd),
-                        tint = CarTextSecondary,
-                        modifier = Modifier.size(16.dp)
+                      CloudSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = stringResource(R.string.cloud_dir_filter_cur),
+                        autoFocus = isDirSearchExpanded,
+                        onClose = {
+                          searchQuery = ""
+                          isDirSearchExpanded = false
+                        },
+                        closeButtonTestTag = "remote_search_close_btn",
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .testTag("remote_search_input")
                       )
                     }
-
-                    DropdownMenu(
-                      expanded = showDirFilterMenu,
-                      onDismissRequest = { showDirFilterMenu = false },
-                      modifier = Modifier.background(CarSurface)
-                    ) {
-                      RemoteMediaFilter.entries.forEach { itemFilter ->
-                        val count = when (itemFilter) {
-                          RemoteMediaFilter.ALL -> rawResources.size
-                          RemoteMediaFilter.AUDIO -> directoryResult?.audioFiles?.size ?: 0
-                          RemoteMediaFilter.VIDEO -> directoryResult?.videoFiles?.size ?: 0
-                          RemoteMediaFilter.FOLDER -> directoryResult?.subDirectories?.size ?: 0
-                        }
-                        DropdownMenuItem(
-                          text = {
-                            Text(
-                              text = "${itemFilter.label} ($count)",
-                              fontSize = 12.sp,
-                              fontWeight = if (filter == itemFilter) FontWeight.Bold else FontWeight.Normal,
-                              color = if (filter == itemFilter) CarCyan else CarTextPrimary
-                            )
-                          },
-                          onClick = {
-                            onSelectFilter(itemFilter)
-                            showDirFilterMenu = false
-                          }
-                        )
-                      }
-                    }
                   }
-
-                  if (isWideDualPane) {
-                    CloudSearchBar(
-                      query = searchQuery,
-                      onQueryChange = { searchQuery = it },
-                      placeholder = stringResource(R.string.cloud_dir_filter_short),
-                      modifier = Modifier
-                        .width(168.dp)
-                        .testTag("remote_search_input")
-                    )
-                  }
-                }
-
-                if (!isWideDualPane) {
-                  CloudSearchBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    placeholder = stringResource(R.string.cloud_dir_filter_cur),
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .testTag("remote_search_input")
-                  )
                 }
 
                 if (directoryResult != null && !directoryResult.isSuccess && !directoryResult.errorMessage.isNullOrBlank()) {
@@ -915,9 +1074,11 @@ fun PrivateCloudScreen(
                   }
                 } else {
                   LazyColumn(
+                    state = dirListState,
                     modifier = Modifier
                       .fillMaxWidth()
-                      .weight(1f),
+                      .weight(1f)
+                      .testTag("remote_directory_lazy_list"),
                     verticalArrangement = Arrangement.spacedBy(CarUiTokens.ListItemSpacing),
                     contentPadding = PaddingValues(bottom = 8.dp)
                   ) {
@@ -1222,40 +1383,48 @@ fun PrivateCloudScreen(
           )
         }
       } else {
-        // Compact Portrait Phone Fallback: Slim Top Tab Bar + Full Content
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(CarUiTokens.CardShape)
-            .background(CarSurface)
-            .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
-            .padding(3.dp),
-          horizontalArrangement = Arrangement.spacedBy(4.dp)
+        // Compact Portrait Phone Fallback: Auto-Collapsible Slim Top Tab Bar + Maximum List Height
+        AnimatedVisibility(
+          visible = !isEffectiveChromeCollapsed,
+          enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(140)),
+          exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
         ) {
-          CloudSegmentTab(
-            label = stringResource(R.string.cloud_tab_library_compact, cloudMediaList.size),
-            selected = activeTab == 1,
-            onClick = { activeTab = 1 },
-            testTag = "tab_cloud_music_library",
-            modifier = Modifier.weight(1f)
-          )
-          CloudSegmentTab(
-            label = stringResource(R.string.cloud_tab_browser_compact),
-            selected = activeTab == 2,
-            onClick = { activeTab = 2 },
-            testTag = "tab_remote_browser",
-            modifier = Modifier.weight(1f)
-          )
-          CloudSegmentTab(
-            label = stringResource(R.string.cloud_tab_servers_compact, servers.size),
-            selected = activeTab == 0,
-            onClick = { activeTab = 0 },
-            testTag = "tab_mount_manager",
-            modifier = Modifier.weight(1f)
-          )
-        }
+          Column {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(CarUiTokens.CardShape)
+                .background(CarSurface)
+                .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+                .padding(3.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              CloudSegmentTab(
+                label = stringResource(R.string.cloud_tab_library_compact, cloudMediaList.size),
+                selected = activeTab == 1,
+                onClick = { activeTab = 1 },
+                testTag = "tab_cloud_music_library",
+                modifier = Modifier.weight(1f)
+              )
+              CloudSegmentTab(
+                label = stringResource(R.string.cloud_tab_browser_compact),
+                selected = activeTab == 2,
+                onClick = { activeTab = 2 },
+                testTag = "tab_remote_browser",
+                modifier = Modifier.weight(1f)
+              )
+              CloudSegmentTab(
+                label = stringResource(R.string.cloud_tab_servers_compact, servers.size),
+                selected = activeTab == 0,
+                onClick = { activeTab = 0 },
+                testTag = "tab_mount_manager",
+                modifier = Modifier.weight(1f)
+              )
+            }
 
-        Spacer(modifier = Modifier.height(CarUiTokens.ListItemSpacing))
+            Spacer(modifier = Modifier.height(CarUiTokens.ListItemSpacing))
+          }
+        }
 
         tabContentBody(
           Modifier
@@ -1774,21 +1943,31 @@ private fun CloudSearchBar(
   query: String,
   onQueryChange: (String) -> Unit,
   placeholder: String,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  autoFocus: Boolean = false,
+  onClose: (() -> Unit)? = null,
+  closeButtonTestTag: String? = null
 ) {
+  val focusRequester = remember { FocusRequester() }
+  LaunchedEffect(autoFocus) {
+    if (autoFocus) {
+      runCatching { focusRequester.requestFocus() }
+    }
+  }
+
   Row(
     modifier = modifier
       .height(CarUiTokens.ToolbarControlHeight)
       .clip(CarUiTokens.CardShape)
       .background(CarSurfaceVariant)
-      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+      .border(0.8.dp, CarCyan.copy(alpha = 0.55f), CarUiTokens.CardShape)
       .padding(horizontal = 10.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
     Icon(
       imageVector = Icons.Default.Search,
       contentDescription = null,
-      tint = CarTextMuted,
+      tint = CarCyan,
       modifier = Modifier.size(15.dp)
     )
     Spacer(modifier = Modifier.width(6.dp))
@@ -1815,19 +1994,34 @@ private fun CloudSearchBar(
           fontWeight = FontWeight.Normal
         ),
         cursorBrush = SolidColor(CarCyan),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+          .fillMaxWidth()
+          .focusRequester(focusRequester)
       )
     }
-    if (query.isNotEmpty()) {
+    if (query.isNotEmpty() || onClose != null) {
       Spacer(modifier = Modifier.width(6.dp))
-      Icon(
-        imageVector = Icons.Default.Close,
-        contentDescription = stringResource(R.string.common_clear_search),
-        tint = CarTextSecondary,
+      Box(
         modifier = Modifier
-          .size(16.dp)
-          .clickable { onQueryChange("") }
-      )
+          .size(26.dp)
+          .clip(CircleShape)
+          .clickable {
+            if (query.isNotEmpty()) {
+              onQueryChange("")
+            } else {
+              onClose?.invoke()
+            }
+          }
+          .then(if (closeButtonTestTag != null) Modifier.testTag(closeButtonTestTag) else Modifier),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.Close,
+          contentDescription = stringResource(R.string.common_clear_search),
+          tint = CarTextSecondary,
+          modifier = Modifier.size(16.dp)
+        )
+      }
     }
   }
 }

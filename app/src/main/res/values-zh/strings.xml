@@ -918,4 +918,22 @@
     <string name="settings_language_system">跟随系统</string>
     <string name="settings_language_zh">简体中文</string>
     <string name="settings_language_en">English</string>
+
+    <!-- 私有云紧凑工具栏与 WebDAV 智能配网 -->
+    <string name="cloud_search_toggle_cd">展开或收起搜索</string>
+    <string name="cloud_toolbar_expand_cd">展开顶部操作区</string>
+    <string name="cloud_track_count_pill">%1$d 首</string>
+    <string name="webdav_smart_paste_btn">智能粘贴</string>
+    <string name="webdav_smart_paste_success_toast">已从剪贴板智能识别并填入表单</string>
+    <string name="webdav_smart_paste_empty_toast">剪贴板中未识别到有效的 WebDAV 地址或账号信息</string>
+    <string name="webdav_url_help_cd">查看常见地址格式</string>
+    <string name="webdav_url_help_title">点击一键补全常见端口与路径</string>
+    <string name="webdav_lan_scan_btn">扫码传配置</string>
+    <string name="webdav_lan_scan_dialog_title">手机扫码输入 WebDAV 配置</string>
+    <string name="webdav_lan_scan_desc">将手机与车机连到同一 Wi-Fi 或热点，手机扫码或浏览器打开下方地址，填好后一键推送至本机表单（全程离线局域网）。</string>
+    <string name="webdav_lan_scan_listening">正在局域网等待手机推送…</string>
+    <string name="webdav_lan_scan_no_wifi">未检测到局域网 Wi-Fi 地址，请先连接同一 Wi-Fi 或手机热点后重试。</string>
+    <string name="webdav_lan_scan_retry_btn">重新检测</string>
+    <string name="webdav_lan_scan_received_toast">已收到手机推送的 WebDAV 配置，请点击测速或保存</string>
+    <string name="webdav_lan_scan_security_note">仅限局域网直传 · 关闭弹窗即自动停止服务</string>
 </resources>

@@ -918,4 +918,22 @@
     <string name="settings_language_system">Follow System</string>
     <string name="settings_language_zh">简体中文</string>
     <string name="settings_language_en">English</string>
+
+    <!-- Private Cloud Compact Toolbar & Smart WebDAV Pairing -->
+    <string name="cloud_search_toggle_cd">Toggle search</string>
+    <string name="cloud_toolbar_expand_cd">Expand controls</string>
+    <string name="cloud_track_count_pill">%1$d tracks</string>
+    <string name="webdav_smart_paste_btn">Smart Paste</string>
+    <string name="webdav_smart_paste_success_toast">Auto-filled WebDAV fields from clipboard</string>
+    <string name="webdav_smart_paste_empty_toast">No valid WebDAV address found in clipboard</string>
+    <string name="webdav_url_help_cd">Common URL formats</string>
+    <string name="webdav_url_help_title">Tap to Apply Format / Port</string>
+    <string name="webdav_lan_scan_btn">Phone Scan</string>
+    <string name="webdav_lan_scan_dialog_title">Scan with Phone (Local Wi-Fi)</string>
+    <string name="webdav_lan_scan_desc">Connect your phone and head unit to the same Wi-Fi or hotspot, scan the QR code or open the address below to type on your phone and push directly.</string>
+    <string name="webdav_lan_scan_listening">Waiting for phone submission…</string>
+    <string name="webdav_lan_scan_no_wifi">No local Wi-Fi address detected. Connect both devices to the same Wi-Fi or hotspot and retry.</string>
+    <string name="webdav_lan_scan_retry_btn">Retry</string>
+    <string name="webdav_lan_scan_received_toast">Received WebDAV config from phone. Tap Test or Save.</string>
+    <string name="webdav_lan_scan_security_note">Offline LAN Only · Stops automatically when closed</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.liuyuanjun.sonpick.ui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -8,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,32 +34,36 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -75,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -94,6 +102,7 @@ import com.liuyuanjun.sonpick.ui.components.CarAutoDismissToast
 import com.liuyuanjun.sonpick.ui.components.CarHeaderActionButton
 import com.liuyuanjun.sonpick.ui.components.CarSubScreenHeader
 import com.liuyuanjun.sonpick.ui.dialogs.CarDialogContainer
+import com.liuyuanjun.sonpick.ui.dialogs.LanWebDavPairingDialog
 import com.liuyuanjun.sonpick.ui.theme.CarAmber
 import com.liuyuanjun.sonpick.ui.theme.CarBg
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
@@ -108,13 +117,15 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.viewmodel.WebDavTestState
+import com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser
 
 /**
- * Reference format hints for common WebDAV server URLs (read-only guide, zero fake credentials).
+ * Interactive WebDAV URL format template (on-demand via URL `?` button; clicking applies token).
  */
-private data class WebDavFormatGuide(
+private data class WebDavFormatAction(
   val label: String,
-  val hint: String
+  val hint: String,
+  val token: String
 )
 
 /**
@@ -139,6 +150,7 @@ fun WebDavConfigScreen(
 ) {
   BackHandler(onBack = onClose)
 
+  val context = LocalContext.current
   val focusManager = LocalFocusManager.current
 
   val initialTarget = activeConfig ?: savedConfigs.firstOrNull()
@@ -150,6 +162,8 @@ fun WebDavConfigScreen(
   var password by remember { mutableStateOf(initialTarget?.password ?: "") }
   var isAutoConnect by remember { mutableStateOf(initialTarget?.isAutoConnect ?: true) }
   var passwordVisible by remember { mutableStateOf(false) }
+  var showUrlFormatHelp by remember { mutableStateOf(false) }
+  var showLanPairingDialog by remember { mutableStateOf(false) }
 
   LaunchedEffect(activeConfig, savedConfigs) {
     if (!isCreatingNew) {
@@ -230,6 +244,7 @@ fun WebDavConfigScreen(
         actions = if (isWideScreen) {
           {
             ConfigHeaderActions(
+              onLanPhoneScan = { showLanPairingDialog = true },
               onBrowseRemoteFiles = onBrowseRemoteFiles,
               onNewServer = onResetForNewServer
             )
@@ -247,6 +262,7 @@ fun WebDavConfigScreen(
           verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
           ConfigHeaderActions(
+            onLanPhoneScan = { showLanPairingDialog = true },
             onBrowseRemoteFiles = onBrowseRemoteFiles,
             onNewServer = onResetForNewServer
           )
@@ -255,67 +271,57 @@ fun WebDavConfigScreen(
 
       Spacer(modifier = Modifier.height(CarUiTokens.SectionSpacing))
 
-      val formSection: LazyListScope.() -> Unit = {
-        // URL Format Reference Guide (read-only)
-        item {
-          val formatGuides = listOf(
-            WebDavFormatGuide(
-              stringResource(R.string.webdav_guide_synology_label),
-              stringResource(R.string.webdav_guide_synology_hint)
-            ),
-            WebDavFormatGuide("Alist", stringResource(R.string.webdav_guide_alist_hint)),
-            WebDavFormatGuide(
-              stringResource(R.string.webdav_guide_jianguoyun_label),
-              "https://dav.jianguoyun.com/dav/"
-            ),
-            WebDavFormatGuide("Nextcloud", stringResource(R.string.webdav_guide_nextcloud_hint))
+      val onSmartPasteFromClipboard: () -> Unit = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clipText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+          ?.getItemAt(0)?.coerceToText(context)?.toString()
+        val parsed = WebDavSmartInputParser.parseClipboardText(clipText)
+        if (!parsed.hasAnyField) {
+          feedbackMessage = CarStrings.get(
+            R.string.webdav_smart_paste_empty_toast,
+            "No valid WebDAV address found in clipboard"
           )
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(10.dp))
-              .background(CarSurface)
-              .border(1.dp, CarBorder, RoundedCornerShape(10.dp))
-              .padding(12.dp)
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Default.Speed, contentDescription = null, tint = CarAmber, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                stringResource(R.string.webdav_guide_header),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = CarTextPrimary
-              )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              formatGuides.forEach { guide ->
-                Box(
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(CarSurfaceVariant)
-                    .border(1.dp, CarBorder, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = guide.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CarCyan)
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(text = guide.hint, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = CarTextMuted)
-                  }
-                }
-              }
-            }
+        } else {
+          if (parsed.url.isNotBlank()) serverUrl = parsed.url
+          if (parsed.username.isNotBlank()) username = parsed.username
+          if (parsed.password.isNotBlank()) password = parsed.password
+          if ((serverName.isBlank() || isCreatingNew) && parsed.suggestedName.isNotBlank()) {
+            serverName = parsed.suggestedName
           }
+          onResetTestState()
+          feedbackMessage = CarStrings.get(
+            R.string.webdav_smart_paste_success_toast,
+            "Auto-filled WebDAV fields from clipboard"
+          )
         }
+      }
 
-        // Configuration Form Card
+      val formSection: LazyListScope.() -> Unit = {
+        // Configuration Form Card (starts directly at top — zero static guide card clutter)
         item {
+          val formatActions = listOf(
+            WebDavFormatAction(
+              label = stringResource(R.string.webdav_guide_synology_label),
+              hint = stringResource(R.string.webdav_guide_synology_hint),
+              token = ":5006/"
+            ),
+            WebDavFormatAction(
+              label = "Alist",
+              hint = stringResource(R.string.webdav_guide_alist_hint),
+              token = ":5244/dav"
+            ),
+            WebDavFormatAction(
+              label = stringResource(R.string.webdav_guide_jianguoyun_label),
+              hint = "https://dav.jianguoyun.com/dav/",
+              token = "https://dav.jianguoyun.com/dav/"
+            ),
+            WebDavFormatAction(
+              label = "Nextcloud",
+              hint = stringResource(R.string.webdav_guide_nextcloud_hint),
+              token = "/remote.php/dav/files/"
+            )
+          )
+
           Column(
             modifier = Modifier
               .fillMaxWidth()
@@ -325,14 +331,47 @@ fun WebDavConfigScreen(
               .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            Text(
-              text = stringResource(
-                if (!isCreatingNew && editingId != null) R.string.webdav_form_edit_title else R.string.webdav_form_new_title
-              ),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              color = CarTextPrimary
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = stringResource(
+                  if (!isCreatingNew && editingId != null) R.string.webdav_form_edit_title else R.string.webdav_form_new_title
+                ),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = CarTextPrimary,
+                modifier = Modifier.weight(1f)
+              )
+
+              Row(
+                modifier = Modifier
+                  .height(34.dp)
+                  .clip(CarUiTokens.ChipShape)
+                  .background(CarCyan.copy(alpha = 0.16f))
+                  .border(0.9.dp, CarCyan.copy(alpha = 0.55f), CarUiTokens.ChipShape)
+                  .clickable(onClick = onSmartPasteFromClipboard)
+                  .padding(horizontal = 10.dp)
+                  .testTag("webdav_smart_paste_btn"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.ContentPaste,
+                  contentDescription = null,
+                  tint = CarCyan,
+                  modifier = Modifier.size(14.dp)
+                )
+                Text(
+                  text = stringResource(R.string.webdav_smart_paste_btn),
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = CarCyan
+                )
+              }
+            }
 
             OutlinedTextField(
               value = serverName,
@@ -350,22 +389,110 @@ fun WebDavConfigScreen(
                 .testTag("webdav_config_name_input")
             )
 
-            OutlinedTextField(
-              value = serverUrl,
-              onValueChange = { serverUrl = it },
-              label = { Text(stringResource(R.string.webdav_form_url_label)) },
-              placeholder = { Text(stringResource(R.string.webdav_form_url_hint)) },
-              leadingIcon = {
-                Icon(Icons.Default.Cloud, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
-              },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-              singleLine = true,
-              textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
-              colors = textFieldColors,
+            Box(modifier = Modifier.fillMaxWidth()) {
+              OutlinedTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it },
+                label = { Text(stringResource(R.string.webdav_form_url_label)) },
+                placeholder = { Text(stringResource(R.string.webdav_form_url_hint)) },
+                leadingIcon = {
+                  Icon(Icons.Default.Cloud, contentDescription = null, tint = CarCyan, modifier = Modifier.size(18.dp))
+                },
+                trailingIcon = {
+                  Box {
+                    IconButton(
+                      onClick = { showUrlFormatHelp = true },
+                      modifier = Modifier.testTag("webdav_url_help_btn")
+                    ) {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = stringResource(R.string.webdav_url_help_cd),
+                        tint = CarAmber,
+                        modifier = Modifier.size(18.dp)
+                      )
+                    }
+                    DropdownMenu(
+                      expanded = showUrlFormatHelp,
+                      onDismissRequest = { showUrlFormatHelp = false },
+                      modifier = Modifier.background(CarSurface)
+                    ) {
+                      Text(
+                        text = stringResource(R.string.webdav_url_help_title),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CarAmber,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                      )
+                      formatActions.forEach { action ->
+                        DropdownMenuItem(
+                          text = {
+                            Column {
+                              Text(
+                                text = action.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CarCyan
+                              )
+                              Text(
+                                text = action.hint,
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = CarTextMuted
+                              )
+                            }
+                          },
+                          onClick = {
+                            serverUrl = WebDavSmartInputParser.applyQuickToken(serverUrl, action.token)
+                            if (serverName.isBlank()) {
+                              serverName = action.label
+                            }
+                            showUrlFormatHelp = false
+                          }
+                        )
+                      }
+                    }
+                  }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                singleLine = true,
+                textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
+                colors = textFieldColors,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("webdav_config_url_input")
+              )
+            }
+
+            // Compact Quick URL Prefix / Port Completion Chips (eliminates painful symbol typing on car head units)
+            Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .testTag("webdav_config_url_input")
-            )
+                .horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              listOf("https://", "http://192.168.", ":5006/", ":5244/dav").forEach { token ->
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(CarSurfaceVariant)
+                    .border(0.8.dp, CarBorder, RoundedCornerShape(7.dp))
+                    .clickable {
+                      serverUrl = WebDavSmartInputParser.applyQuickToken(serverUrl, token)
+                    }
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                    .testTag("webdav_quick_token_$token")
+                ) {
+                  Text(
+                    text = token,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CarCyan
+                  )
+                }
+              }
+            }
 
             // Username & Password: side-by-side on wide screens, stacked on narrow portrait phones
             if (isNarrowPhone) {
@@ -520,7 +647,9 @@ fun WebDavConfigScreen(
               Button(
                 onClick = {
                   focusManager.clearFocus()
-                  onVerifyConnectivity(serverUrl, username, password)
+                  val normalized = WebDavSmartInputParser.normalizeUrl(serverUrl)
+                  if (normalized.isNotBlank()) serverUrl = normalized
+                  onVerifyConnectivity(normalized.ifBlank { serverUrl.trim() }, username.trim(), password)
                 },
                 enabled = testState !is WebDavTestState.Testing && serverUrl.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
@@ -561,6 +690,8 @@ fun WebDavConfigScreen(
               Button(
                 onClick = {
                   focusManager.clearFocus()
+                  val normalized = WebDavSmartInputParser.normalizeUrl(serverUrl).ifBlank { serverUrl.trim() }
+                  serverUrl = normalized
                   val targetId = editingId
                     ?: if (!isCreatingNew) (activeConfig?.id ?: savedConfigs.firstOrNull()?.id) else null
                   val existingConfig = targetId?.let { id -> savedConfigs.find { it.id == id } }
@@ -572,7 +703,7 @@ fun WebDavConfigScreen(
                     name = serverName.trim().ifBlank {
                       existingConfig?.name ?: CarStrings.get(R.string.webdav_default_server_name, "WebDAV Music Server")
                     },
-                    url = serverUrl.trim(),
+                    url = normalized,
                     username = username.trim(),
                     password = password,
                     isAutoConnect = isAutoConnect,
@@ -753,7 +884,7 @@ fun WebDavConfigScreen(
                   Text(res.detailMessage, fontSize = 12.sp, color = CarTextPrimary)
 
                   Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.HelpOutline, contentDescription = null, tint = CarAmber, modifier = Modifier.size(14.dp))
+                    Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = CarAmber, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                       stringResource(R.string.webdav_test_troubleshoot_tip),
@@ -981,13 +1112,42 @@ fun WebDavConfigScreen(
       }
     }
   }
+
+  if (showLanPairingDialog) {
+    LanWebDavPairingDialog(
+      onConfigReceived = { payload ->
+        serverUrl = payload.url
+        if (payload.name.isNotBlank()) serverName = payload.name
+        if (payload.username.isNotBlank()) username = payload.username
+        if (payload.password.isNotBlank()) password = payload.password
+        onResetTestState()
+        showLanPairingDialog = false
+        feedbackMessage = CarStrings.get(
+          R.string.webdav_lan_scan_received_toast,
+          "Received WebDAV config from phone. Tap Test or Save."
+        )
+      },
+      onDismiss = { showLanPairingDialog = false }
+    )
+  }
 }
 
 @Composable
 private fun ConfigHeaderActions(
+  onLanPhoneScan: () -> Unit,
   onBrowseRemoteFiles: () -> Unit,
   onNewServer: () -> Unit
 ) {
+  CarHeaderActionButton(
+    label = stringResource(R.string.webdav_lan_scan_btn),
+    icon = Icons.Default.QrCode2,
+    containerColor = CarAmber.copy(alpha = 0.20f),
+    contentColor = CarAmber,
+    borderColor = CarAmber.copy(alpha = 0.65f),
+    onClick = onLanPhoneScan,
+    testTag = "webdav_lan_scan_btn"
+  )
+
   CarHeaderActionButton(
     label = stringResource(R.string.webdav_action_cloud_library),
     icon = Icons.Default.Folder,

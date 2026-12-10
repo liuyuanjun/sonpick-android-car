@@ -684,6 +684,131 @@ class DrivingAndAcousticsEngineTest {
     assertFalse(shouldUseBottomNavBar(maxWidth = 800.dp, maxHeight = 1280.dp))
   }
 
+  @Test
+  fun webDavSmartInputParserHandlesEmbeddedCredsMultilineNotesAndSecurity() {
+    // 1. Embedded credentials URL with percent encoding
+    val embedded = com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.parseClipboardText(
+      "https://music%2Buser:s3cr%40t@nas.home.local:5006/music"
+    )
+    assertEquals("https://nas.home.local:5006/music", embedded.url)
+    assertEquals("music+user", embedded.username)
+    assertEquals("s3cr@t", embedded.password)
+    assertEquals("NAS (nas.home.local)", embedded.suggestedName)
+
+    // 2. Multi-line Chinese note with bare IP:port
+    val note = com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.parseClipboardText(
+      """
+      名称：家用Alist
+      地址：192.168.1.18:5244/dav
+      账号：admin
+      密码：pass123
+      """.trimIndent()
+    )
+    assertEquals("http://192.168.1.18:5244/dav", note.url)
+    assertEquals("家用Alist", note.suggestedName)
+    assertEquals("admin", note.username)
+    assertEquals("pass123", note.password)
+
+    // 3. Rejects unsafe non-HTTP(S) schemes
+    assertEquals("", com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.normalizeUrl("javascript:alert(1)"))
+    assertEquals("", com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.normalizeUrl("file:///etc/passwd"))
+    assertEquals("", com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.normalizeUrl("ftp://192.168.1.2/music"))
+    assertEquals("http://192.168.1.8:5005/music", com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.normalizeUrl("192.168.1.8:5005/music"))
+
+    // 4. Quick token completion & scheme switching
+    assertEquals(
+      "https://192.168.1.8:5006/",
+      com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.applyQuickToken("http://192.168.1.8:5006/", "https://")
+    )
+    assertEquals(
+      "http://192.168.1.8:5244/dav",
+      com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.applyQuickToken("http://192.168.1.8", ":5244/dav")
+    )
+    assertEquals(
+      "http://192.168.1.8:5244/dav",
+      com.liuyuanjun.sonpick.webdav.WebDavSmartInputParser.applyQuickToken("http://192.168.1.8:5244/dav", ":5244/dav")
+    )
+  }
+
+  @Test
+  fun qrCodeMatrixGeneratorProducesValidIso18004MatrixAndFormatBits() {
+    // ISO/IEC 18004 Level M format bits verification (mask 0 = 0x5412, mask 1 = 0x5125)
+    assertEquals(0x5412, com.liuyuanjun.sonpick.ui.components.QrCodeMatrixGenerator.computeFormatBitsLevelM(0))
+    assertEquals(0x5125, com.liuyuanjun.sonpick.ui.components.QrCodeMatrixGenerator.computeFormatBitsLevelM(1))
+
+    val matrix = com.liuyuanjun.sonpick.ui.components.QrCodeMatrixGenerator.encode(
+      "http://192.168.1.25:43210/?t=ab3cd5ef7gh9"
+    )
+    assertNotNull(matrix)
+    val qr = matrix!!
+    // 41-byte URL fits Version 3 (29x29) at ECC Level M (capacity 42 bytes)
+    assertEquals(29, qr.size)
+    // Top-left, top-right, bottom-left finder centers must be dark
+    assertTrue(qr.get(3, 3))
+    assertTrue(qr.get(qr.size - 4, 3))
+    assertTrue(qr.get(3, qr.size - 4))
+    // Fixed dark module at (8, size - 8)
+    assertTrue(qr.get(8, qr.size - 8))
+  }
+
+  @Test
+  fun lanWebDavPairingServerEnforcesTokenAndDeliversNormalizedConfig() {
+    val latch = java.util.concurrent.CountDownLatch(1)
+    var received: com.liuyuanjun.sonpick.webdav.LanPairingConfigPayload? = null
+    val server = com.liuyuanjun.sonpick.webdav.LanWebDavPairingServer { payload ->
+      received = payload
+      latch.countDown()
+    }
+    try {
+      val pairingUrl = server.start(hostOverride = "127.0.0.1")
+      assertNotNull(pairingUrl)
+      val port = server.boundPort
+      assertTrue(port > 0)
+
+      // 1. GET without token -> 403 Forbidden
+      val connNoToken = java.net.URL("http://127.0.0.1:$port/").openConnection() as java.net.HttpURLConnection
+      connNoToken.connectTimeout = 2000
+      connNoToken.readTimeout = 2000
+      assertEquals(403, connNoToken.responseCode)
+      connNoToken.disconnect()
+
+      // 2. GET with valid token -> 200 OK with security headers
+      val connValid = java.net.URL(pairingUrl!!).openConnection() as java.net.HttpURLConnection
+      connValid.connectTimeout = 2000
+      connValid.readTimeout = 2000
+      assertEquals(200, connValid.responseCode)
+      assertEquals("DENY", connValid.getHeaderField("X-Frame-Options"))
+      assertEquals("nosniff", connValid.getHeaderField("X-Content-Type-Options"))
+      connValid.disconnect()
+
+      // 3. POST with wrong token -> 403 Forbidden
+      val badPost = java.net.URL("http://127.0.0.1:$port/submit").openConnection() as java.net.HttpURLConnection
+      badPost.requestMethod = "POST"
+      badPost.doOutput = true
+      badPost.outputStream.use { it.write("t=wrongtoken12&url=http%3A%2F%2F192.168.1.9%3A5005".toByteArray()) }
+      assertEquals(403, badPost.responseCode)
+      badPost.disconnect()
+
+      // 4. POST with valid token + quick_paste -> 200 OK and parsed payload delivered
+      val goodPost = java.net.URL("http://127.0.0.1:$port/submit").openConnection() as java.net.HttpURLConnection
+      goodPost.requestMethod = "POST"
+      goodPost.doOutput = true
+      val body = "t=${server.sessionToken}&quick_paste=" +
+        java.net.URLEncoder.encode("https://alice:pw99@192.168.1.10:5006/music", "UTF-8")
+      goodPost.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+      assertEquals(200, goodPost.responseCode)
+      goodPost.disconnect()
+
+      assertTrue("Expected pairing callback within 2s", latch.await(2, java.util.concurrent.TimeUnit.SECONDS))
+      assertNotNull(received)
+      assertEquals("https://192.168.1.10:5006/music", received!!.url)
+      assertEquals("alice", received!!.username)
+      assertEquals("pw99", received!!.password)
+    } finally {
+      server.stop()
+    }
+  }
+
   private fun ByteArrayOutputStream.writeLe32(value: Int) {
     write(value and 0xFF)
     write((value shr 8) and 0xFF)

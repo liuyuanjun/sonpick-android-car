@@ -339,4 +339,56 @@ class Android11DialogAndCloudUiTest {
     org.junit.Assert.assertFalse(viewModel.showSettingsCenter.value)
     composeTestRule.onNodeWithTag("car_controls_bar").assertIsDisplayed()
   }
+
+  @Test
+  fun privateCloudOnDemandSearchAndWebDavSmartConfigWorkOnPhone() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = com.liuyuanjun.sonpick.data.WebDavConfigRepository(context)
+    repo.clearAllConfigs()
+    val viewModel = CarPlayerViewModel(repo)
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        CarPlayerMainScreen(viewModel = viewModel)
+      }
+    }
+
+    // 1. Open PrivateCloudScreen -> compact toolbar shows filter + count + on-demand search icon
+    composeTestRule.onNodeWithTag("nav_item_webdav").performClick()
+    composeTestRule.onNodeWithTag("private_cloud_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cloud_search_toggle_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cloud_track_count_pill").assertIsDisplayed()
+
+    // Tap search icon -> expands inline search bar; tap close -> collapses back
+    composeTestRule.onNodeWithTag("cloud_search_toggle_btn").performClick()
+    composeTestRule.onNodeWithTag("cloud_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cloud_search_close_btn").performClick()
+    composeTestRule.onNodeWithTag("cloud_search_toggle_btn").assertIsDisplayed()
+
+    // 2. Switch to Directory Browser -> single-row toolbar with on-demand search toggle
+    composeTestRule.onNodeWithTag("tab_remote_browser").performClick()
+    composeTestRule.onNodeWithTag("remote_search_toggle_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("remote_search_toggle_btn").performClick()
+    composeTestRule.onNodeWithTag("remote_search_input").assertIsDisplayed()
+
+    // 3. Open WebDAV Config Screen -> form starts directly at top with Smart Paste, URL Help, Quick Chips & Phone Scan
+    composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").performClick()
+    composeTestRule.onNodeWithTag("webdav_config_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("webdav_smart_paste_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("webdav_url_help_btn").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("webdav_lan_scan_btn").assertIsDisplayed()
+
+    // Tap quick URL token chips to build address cleanly without manual typing
+    composeTestRule.onNodeWithTag("webdav_config_url_input").performTextReplacement("http://192.168.1.9")
+    composeTestRule.onNodeWithTag("webdav_quick_token_:5244/dav").performClick()
+    composeTestRule.onNodeWithText("http://192.168.1.9:5244/dav", substring = true).assertIsDisplayed()
+
+    // Open Phone Scan LAN Pairing dialog and close it cleanly
+    composeTestRule.onNodeWithTag("webdav_lan_scan_btn").performClick()
+    composeTestRule.onNodeWithTag("lan_pairing_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("lan_pairing_close_btn").performClick()
+    composeTestRule.waitForIdle()
+
+    repo.clearAllConfigs()
+  }
 }
