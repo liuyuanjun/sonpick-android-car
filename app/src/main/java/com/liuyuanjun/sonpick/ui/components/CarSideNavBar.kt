@@ -126,7 +126,9 @@ fun CarSideNavBar(
   val carTheme = LocalCarTheme.current
   val themePrimary = carTheme.primary
 
-  var currentTimeString by remember { mutableStateOf("12:00") }
+  var currentTimeString by remember {
+    mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+  }
 
   LaunchedEffect(Unit) {
     val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())

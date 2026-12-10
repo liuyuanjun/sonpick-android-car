@@ -90,10 +90,22 @@ object WebDavEngine {
   fun parsePropfindXml(xmlContent: String, baseUrl: String): List<WebDavResource> {
     val resources = mutableListOf<WebDavResource>()
     if (xmlContent.isBlank()) return resources
+    // Reject untrusted XML documents containing DTD or entity declarations
+    if (xmlContent.contains("<!DOCTYPE", ignoreCase = true) ||
+      xmlContent.contains("<!ENTITY", ignoreCase = true)
+    ) {
+      return resources
+    }
 
     try {
       val factory = DocumentBuilderFactory.newInstance()
       factory.isNamespaceAware = true
+      runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+      runCatching { factory.setFeature("http://xml.org/sax/features/external-general-entities", false) }
+      runCatching { factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+      runCatching { factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+      runCatching { factory.isXIncludeAware = false }
+      runCatching { factory.isExpandEntityReferences = false }
       val builder = factory.newDocumentBuilder()
       val input = ByteArrayInputStream(xmlContent.toByteArray(Charsets.UTF_8))
       val doc = builder.parse(input)

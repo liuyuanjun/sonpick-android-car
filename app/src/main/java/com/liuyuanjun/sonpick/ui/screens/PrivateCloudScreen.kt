@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -66,6 +67,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -101,8 +104,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import java.util.Locale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -150,6 +157,7 @@ fun PrivateCloudScreen(
   onDeleteServer: (String) -> Unit = {},
   onClearAllServers: () -> Unit = {},
   onPlayRemoteMedia: (MediaItem) -> Unit,
+  onPlayCloudTrackList: ((List<MediaItem>, MediaItem?, String) -> Unit)? = null,
   currentPath: String = "/",
   directoryResult: WebDavDirectoryResult? = null,
   isLoading: Boolean = false,
@@ -648,9 +656,15 @@ fun PrivateCloudScreen(
                       }
 
                       if (filteredCloudList.isNotEmpty() && isWideDualPane) {
+                        val cloudQueueLabel = activeServerName?.ifBlank { null }
+                          ?: stringResource(R.string.cloud_queue_label)
                         PlayAllChip(
                           onClick = {
-                            onPlayRemoteMedia(filteredCloudList.first())
+                            if (onPlayCloudTrackList != null) {
+                              onPlayCloudTrackList(filteredCloudList, filteredCloudList.first(), cloudQueueLabel)
+                            } else {
+                              onPlayRemoteMedia(filteredCloudList.first())
+                            }
                             onClose()
                           }
                         )
@@ -1723,7 +1737,7 @@ fun PrivateCloudScreen(
             Text(
               text = stringResource(
                 R.string.cloud_cache_usage_format,
-                cacheSizeMb.toString(),
+                String.format(Locale.US, "%.1f", cacheSizeMb),
                 formattedMax,
                 offlineCachedCount
               ),
@@ -2513,6 +2527,7 @@ private fun AddWebDavDialog(
   var url by remember(initialUrl) { mutableStateOf(initialUrl) }
   var user by remember(initialUser) { mutableStateOf(initialUser) }
   var pass by remember(initialPassword) { mutableStateOf(initialPassword) }
+  var passwordVisible by remember { mutableStateOf(false) }
 
   val fieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = CarTextPrimary,
@@ -2617,6 +2632,17 @@ private fun AddWebDavDialog(
         label = { Text(stringResource(R.string.cloud_dialog_pass_label)) },
         placeholder = { Text(stringResource(R.string.cloud_dialog_pass_hint)) },
         singleLine = true,
+        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+          IconButton(onClick = { passwordVisible = !passwordVisible }) {
+            Icon(
+              imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+              contentDescription = stringResource(R.string.cloud_toggle_password_cd),
+              tint = CarTextSecondary
+            )
+          }
+        },
         textStyle = TextStyle(color = CarTextPrimary, fontSize = 14.sp),
         colors = fieldColors,
         modifier = Modifier

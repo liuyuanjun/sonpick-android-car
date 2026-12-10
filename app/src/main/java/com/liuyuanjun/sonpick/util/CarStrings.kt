@@ -1,6 +1,9 @@
 package com.liuyuanjun.sonpick.util
 
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import com.liuyuanjun.sonpick.CarApplication
 import java.util.Locale
@@ -95,8 +98,8 @@ object CarStrings {
     val locale = try {
       val config = ctx?.resources?.configuration
       if (config != null) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-          config.locales[0] ?: Locale.getDefault()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+          primaryLocaleApi24(config) ?: Locale.getDefault()
         } else {
           @Suppress("DEPRECATION")
           config.locale ?: Locale.getDefault()
@@ -108,6 +111,12 @@ object CarStrings {
       Locale.getDefault()
     }
     return locale.language.equals("zh", ignoreCase = true)
+  }
+
+  @RequiresApi(Build.VERSION_CODES.N)
+  private fun primaryLocaleApi24(config: Configuration): Locale? {
+    val locales = config.locales
+    return if (!locales.isEmpty) locales[0] else null
   }
 
   private fun formatFallback(fallback: String, vararg args: Any): String {

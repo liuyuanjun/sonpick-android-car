@@ -473,27 +473,35 @@ class LocalMediaScanner(private val context: Context) {
         while (c.moveToNext()) {
           val id = c.getLong(idCol)
           val path = c.getString(dataCol) ?: ""
-          if (path.isBlank() || !scannedPaths.add(path)) continue
+          val contentUri = ContentUris.withAppendedId(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            id
+          ).toString()
+          val dedupKey = if (path.isNotBlank()) path else contentUri
+          if (!scannedPaths.add(dedupKey)) continue
 
-          val file = File(path)
-          val title = c.getString(titleCol)?.ifBlank { null } ?: file.nameWithoutExtension
+          val file = if (path.isNotBlank()) File(path) else null
+          val playableUrl = if (file != null && file.exists() && file.canRead()) path else contentUri
+          val title = c.getString(titleCol)?.ifBlank { null }
+            ?: file?.nameWithoutExtension?.ifBlank { null }
+            ?: "Video $id"
           val durationMs = c.getLong(durationCol)
-          val ext = path.substringAfterLast('.', "MP4").uppercase()
-          val isUDisk = isUDiskPath(path, file)
+          val ext = path.substringAfterLast('.', "MP4").ifBlank { "MP4" }.uppercase()
+          val isUDisk = file != null && isUDiskPath(path, file)
 
           items.add(
             MediaItem(
-              id = "video_${id}_${sha256Hex16(path)}",
+              id = "video_${id}_${sha256Hex16(dedupKey)}",
               title = title,
               artist = if (isUDisk) CarStrings.get(R.string.car_video_usb, "Car USB Video") else CarStrings.get(R.string.car_video_local, "Local Video"),
-              album = file.parentFile?.name ?: CarStrings.get(R.string.car_cinema_album, "Car Cinema"),
+              album = file?.parentFile?.name ?: CarStrings.get(R.string.car_cinema_album, "Car Cinema"),
               durationSec = (durationMs / 1000L).toInt().coerceAtLeast(1),
               source = if (isUDisk) MediaSource.U_DISK else MediaSource.LOCAL,
               format = ext,
               audioSpecs = CarStrings.get(R.string.spec_hw_video, "Hardware Video Decode"),
-              mediaUrl = path,
+              mediaUrl = playableUrl,
               isVideo = true,
-              coverUrl = resolveSiblingCoverArtOnly(file),
+              coverUrl = file?.let { resolveSiblingCoverArtOnly(it) },
               lyrics = emptyList(),
               gradientStart = if (isUDisk) 0xFF422800 else 0xFF142C44,
               gradientEnd = if (isUDisk) 0xFFB36B00 else 0xFF0288D1

@@ -16,6 +16,7 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -443,13 +444,18 @@ class CarPlaybackService : Service() {
   }
 
   private fun buildMediaNotification(state: PlaybackSessionState, albumArt: Bitmap?): Notification {
+    val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    } else {
+      PendingIntent.FLAG_UPDATE_CURRENT
+    }
     val contentIntent = PendingIntent.getActivity(
       this,
       0,
       Intent(this, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
       },
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      pendingFlags
     )
 
     val prevAction = Notification.Action.Builder(
@@ -524,11 +530,16 @@ class CarPlaybackService : Service() {
     val intent = Intent(this, CarPlaybackService::class.java).apply {
       this.action = action
     }
+    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    } else {
+      PendingIntent.FLAG_UPDATE_CURRENT
+    }
     return PendingIntent.getService(
       this,
       requestCode,
       intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      flags
     )
   }
 
@@ -593,10 +604,33 @@ class CarPlaybackService : Service() {
 
   private fun decodeLocalCoverBitmap(coverPath: String): Bitmap? {
     if (coverPath.startsWith("http://", ignoreCase = true) ||
-      coverPath.startsWith("https://", ignoreCase = true) ||
-      coverPath.startsWith("content://", ignoreCase = true)
+      coverPath.startsWith("https://", ignoreCase = true)
     ) {
       return null
+    }
+    if (coverPath.startsWith("content://", ignoreCase = true)) {
+      return try {
+        val uri = Uri.parse(coverPath)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { stream ->
+          BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        if (maxDim <= 0) return null
+        var sampleSize = 1
+        while (maxDim / sampleSize > 512) {
+          sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+          inSampleSize = sampleSize
+          inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        contentResolver.openInputStream(uri)?.use { stream ->
+          BitmapFactory.decodeStream(stream, null, opts)
+        }
+      } catch (_: Throwable) {
+        null
+      }
     }
     return try {
       val file = File(coverPath.removePrefix("file://"))
@@ -608,7 +642,10 @@ class CarPlaybackService : Service() {
       while (maxDim / sampleSize > 512) {
         sampleSize *= 2
       }
-      val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+      val opts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.RGB_565
+      }
       BitmapFactory.decodeFile(file.absolutePath, opts)
     } catch (_: Throwable) {
       null

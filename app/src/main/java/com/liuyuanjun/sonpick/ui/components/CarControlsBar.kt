@@ -142,7 +142,7 @@ fun CarControlsBar(
     }
 
     // Top progress row: Elapsed Time, Dual-Layer Progress Slider, Total Time
-    var draggingPosition by remember { mutableStateOf<Float?>(null) }
+    var draggingPosition by remember(currentMedia.id) { mutableStateOf<Float?>(null) }
     val safeDuration = if (durationSec > 0) durationSec.toFloat() else 1f
     val displayPositionSec = (draggingPosition ?: currentPositionSec).coerceIn(0f, safeDuration)
 

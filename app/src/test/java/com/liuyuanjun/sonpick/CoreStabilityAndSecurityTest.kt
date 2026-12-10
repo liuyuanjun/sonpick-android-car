@@ -9,17 +9,20 @@ import com.liuyuanjun.sonpick.data.WebDavConfigRepository
 import com.liuyuanjun.sonpick.data.db.CarMusicDatabase
 import com.liuyuanjun.sonpick.data.db.CloudMusicRepository
 import com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine
+import com.liuyuanjun.sonpick.engine.CarMediaPlayerEngine
 import com.liuyuanjun.sonpick.engine.PreloadStatus
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.model.WebDavConfig
 import com.liuyuanjun.sonpick.scanner.CloudScanProgress
+import com.liuyuanjun.sonpick.scanner.CueSheetParser
 import com.liuyuanjun.sonpick.scanner.WebDavRecursiveScanner
 import com.liuyuanjun.sonpick.service.CarPlaybackService
 import com.liuyuanjun.sonpick.service.CarPlaybackSessionBridge
 import com.liuyuanjun.sonpick.service.PlaybackCommandDelegate
 import com.liuyuanjun.sonpick.service.PlaybackSessionState
 import com.liuyuanjun.sonpick.webdav.WebDavDirectoryResult
+import com.liuyuanjun.sonpick.webdav.WebDavEngine
 import com.liuyuanjun.sonpick.webdav.WebDavResource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -364,5 +367,87 @@ class CoreStabilityAndSecurityTest {
     assertTrue(fakeCachedFile.exists())
 
     fakeCachedFile.delete()
+  }
+
+  @Test
+  fun testCueSheetParser_rejectsPathTraversalOutsideCueDirectory() {
+    val rootDir = File(context.cacheDir, "cue_security_test_${System.currentTimeMillis()}").apply { mkdirs() }
+    val albumDir = File(rootDir, "album").apply { mkdirs() }
+    val outsideAudio = File(rootDir, "outside.flac").apply { writeBytes(ByteArray(32) { 1 }) }
+    val insideAudio = File(albumDir, "inside.flac").apply { writeBytes(ByteArray(32) { 2 }) }
+    val cueFile = File(albumDir, "album.cue").apply { writeText("REM TEST") }
+
+    try {
+      // Traversal to parent directory must be blocked
+      val escaped = CueSheetParser.resolveAudioFile(cueFile, "../outside.flac")
+      assertEquals("CUE directive must not resolve files outside parent directory", null, escaped)
+
+      // Valid sibling audio inside the same directory must still resolve
+      val resolved = CueSheetParser.resolveAudioFile(cueFile, "inside.flac")
+      assertNotNull(resolved)
+      assertEquals(insideAudio.canonicalPath, resolved?.canonicalPath)
+    } finally {
+      outsideAudio.delete()
+      insideAudio.delete()
+      cueFile.delete()
+      albumDir.delete()
+      rootDir.delete()
+    }
+  }
+
+  @Test
+  fun testWebDavEngine_rejectsXmlWithDoctypeOrEntityDeclarations() {
+    val maliciousXml = """
+      <?xml version="1.0" encoding="utf-8"?>
+      <!DOCTYPE d [ <!ENTITY xxe SYSTEM "file:///etc/hosts"> ]>
+      <D:multistatus xmlns:D="DAV:">
+        <D:response>
+          <D:href>/music/test.flac</D:href>
+          <D:propstat><D:prop><D:displayname>&xxe;</D:displayname></D:prop></D:propstat>
+        </D:response>
+      </D:multistatus>
+    """.trimIndent()
+
+    val blocked = WebDavEngine.parsePropfindXml(maliciousXml, "https://nas.local/dav")
+    assertTrue("XML with DOCTYPE/ENTITY declarations must be rejected", blocked.isEmpty())
+
+    val validXml = """
+      <?xml version="1.0" encoding="utf-8"?>
+      <D:multistatus xmlns:D="DAV:">
+        <D:response>
+          <D:href>/music/track01.flac</D:href>
+          <D:propstat>
+            <D:prop>
+              <D:displayname>track01.flac</D:displayname>
+              <D:getcontentlength>1048576</D:getcontentlength>
+            </D:prop>
+          </D:propstat>
+        </D:response>
+      </D:multistatus>
+    """.trimIndent()
+
+    val parsed = WebDavEngine.parsePropfindXml(validXml, "https://nas.local/dav")
+    assertEquals(1, parsed.size)
+    assertEquals("track01.flac", parsed.first().name)
+    assertTrue(parsed.first().isAudio)
+  }
+
+  @Test
+  fun testMediaPlayerEngine_reportsUnsupportedFormatErrorAndResetsPlayingState() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val engine = CarMediaPlayerEngine(context, scope)
+    var reportedError: String? = null
+    try {
+      engine.setDataSource(
+        mediaUrl = "/storage/emulated/0/Music/master.dsd",
+        autoPlay = true,
+        onError = { reportedError = it }
+      )
+      assertFalse("Unsupported format must reset isPlaying to false", engine.isPlaying.value)
+      assertNotNull("Unsupported format must invoke onError callback", reportedError)
+    } finally {
+      engine.release()
+      scope.cancel()
+    }
   }
 }

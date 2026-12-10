@@ -164,6 +164,7 @@ class CarMediaPlayerEngine(
   private var activeCueEndSec: Float? = null
   private var onCompletionCallback: (() -> Unit)? = null
   private var onGaplessTransitionCallback: ((handedOffTrackId: String) -> Unit)? = null
+  private var onErrorCallback: ((String) -> Unit)? = null
   private var positionTickerJob: Job? = null
   private var volumeFadeJob: Job? = null
 
@@ -299,11 +300,13 @@ class CarMediaPlayerEngine(
     cueEndSec: Float? = null,
     replayGainDb: Float? = null,
     onCompleted: (() -> Unit)? = null,
-    onGaplessTransition: ((handedOffTrackId: String) -> Unit)? = null
+    onGaplessTransition: ((handedOffTrackId: String) -> Unit)? = null,
+    onError: ((String) -> Unit)? = null
   ) {
     releasePlayer()
     onCompletionCallback = onCompleted
     onGaplessTransitionCallback = onGaplessTransition
+    onErrorCallback = onError
     playWhenReady = autoPlay
     pausedByTransientFocusLoss = false
     activeCueStartSec = cueStartSec.coerceAtLeast(0f)
@@ -341,6 +344,7 @@ class CarMediaPlayerEngine(
       _durationSec.value = 0
       playWhenReady = false
       _isPlaying.value = false
+      onErrorCallback?.invoke("Unsupported format: .${ext.uppercase()}")
       return
     }
 
@@ -434,6 +438,11 @@ class CarMediaPlayerEngine(
       }
     } catch (e: Exception) {
       Log.w(TAG, "Failed to initialize media player for $mediaUrl: ${e.message}")
+      isMainPlayerPrepared = false
+      playWhenReady = false
+      _isPlaying.value = false
+      stopPositionTicker()
+      onErrorCallback?.invoke(e.message ?: "Playback initialization failed")
     }
   }
 
@@ -476,6 +485,7 @@ class CarMediaPlayerEngine(
       playWhenReady = false
       _isPlaying.value = false
       stopPositionTicker()
+      onErrorCallback?.invoke("MediaPlayer error ($what/$extra)")
       true
     }
   }
@@ -794,6 +804,7 @@ class CarMediaPlayerEngine(
               if (cueEnd != null && absoluteSec >= cueEnd - 0.15f) {
                 playWhenReady = false
                 _isPlaying.value = false
+                runCatching { if (mp.isPlaying) mp.pause() }
                 stopPositionTicker()
                 onCompletionCallback?.invoke()
                 return@launch
@@ -966,7 +977,7 @@ class CarMediaPlayerEngine(
         setOnPreparedListener { preparedNext ->
           if (preparedNext !== nextMediaPlayer) return@setOnPreparedListener
           isNextPlayerPrepared = true
-          if (isMainPlayerPrepared) {
+          if (isMainPlayerPrepared && activeCueEndSec == null) {
             try {
               mediaPlayer?.setNextMediaPlayer(preparedNext)
               Log.d(TAG, "已绑定下一首硬件无缝接力 (setNextMediaPlayer): ${file.name}")

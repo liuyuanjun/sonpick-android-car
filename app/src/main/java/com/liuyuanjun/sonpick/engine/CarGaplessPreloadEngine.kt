@@ -718,7 +718,25 @@ class CarGaplessPreloadEngine(
       if (old.ExistsAndDifferent(targetFile)) old.delete()
     }
     if (targetFile.exists()) targetFile.delete()
-    tempFile.renameTo(targetFile)
+    val moved = tempFile.renameTo(targetFile) || run {
+      try {
+        tempFile.copyTo(targetFile, overwrite = true)
+        tempFile.delete()
+        true
+      } catch (_: Throwable) {
+        false
+      }
+    }
+    if (!moved || !targetFile.exists() || targetFile.length() <= 0L) {
+      runCatching { targetFile.delete() }
+      runCatching { tempFile.delete() }
+      _downloadProgressPercent.value = 0
+      _preloadStatus.value = PreloadStatus.Error(
+        trackTitle = mediaItem.title,
+        reason = CarStrings.get(R.string.preload_err_incomplete_write, "Incomplete cache write", context)
+      )
+      return
+    }
     targetFile.setLastModified(System.currentTimeMillis())
     recordIndexedTrack(targetFile.name, mediaItem.id)
     cachedTrackPathMap[mediaItem.id] = targetFile.absolutePath
@@ -731,14 +749,15 @@ class CarGaplessPreloadEngine(
       onEvictedTrackIds(evicted)
     }
 
+    val finalSize = targetFile.length()
     _currentPreloadedTrackId.value = mediaItem.id
     _downloadProgressPercent.value = 100
     _preloadStatus.value = PreloadStatus.Ready(
       trackTitle = mediaItem.title,
-      cachedBytes = targetFile.length(),
+      cachedBytes = finalSize,
       isInstantReady = true
     )
-    onTrackCached(mediaItem.id, targetFile.absolutePath, targetFile.length())
+    onTrackCached(mediaItem.id, targetFile.absolutePath, finalSize)
   }
 
   private fun File.ExistsAndDifferent(other: File): Boolean {

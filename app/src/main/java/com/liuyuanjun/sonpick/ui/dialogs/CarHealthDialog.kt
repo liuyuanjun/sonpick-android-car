@@ -91,7 +91,6 @@ fun CarHealthDialog(
   onClearCache: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
-  var confirmClearCache by remember { mutableStateOf(false) }
   val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
 
   CarDialogContainer(
@@ -363,7 +362,7 @@ fun CarPerformanceSettingsContent(
           Text(
             text = stringResource(
               R.string.health_cache_usage_value,
-              cacheSizeMb.toString(),
+              String.format(Locale.US, "%.1f", cacheSizeMb),
               formattedLimit,
               cachedTracksCount
             ),

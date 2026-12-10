@@ -2189,7 +2189,7 @@ private fun SourceMiniBadge(source: MediaSource) {
       .padding(horizontal = 6.dp, vertical = 2.dp)
   ) {
     Text(
-      text = source.label,
+      text = stringResource(source.labelRes),
       fontSize = 10.sp,
       color = when (source) {
         MediaSource.WEBDAV -> CarCyan
@@ -2240,7 +2240,7 @@ private fun LibraryEmptyState(
       )
       Text(
         text = when {
-          isSearchEmpty -> stringResource(R.string.library_empty_search, tab.label)
+          isSearchEmpty -> stringResource(R.string.library_empty_search, stringResource(tab.labelRes))
           tab == LibraryTab.FAVORITES -> stringResource(R.string.library_empty_favorites)
           tab == LibraryTab.FOLDERS -> stringResource(R.string.library_empty_folders)
           tab == LibraryTab.RECENT -> stringResource(R.string.library_empty_recent)

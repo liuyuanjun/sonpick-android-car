@@ -155,19 +155,37 @@ object CueSheetParser {
    */
   fun resolveAudioFile(cueFile: File, referencedAudioFile: String): File? {
     val parent = cueFile.parentFile ?: return null
+    val parentCanonical = try {
+      parent.canonicalPath
+    } catch (_: Throwable) {
+      return null
+    }
+
+    fun isContainedReadableFile(candidate: File): Boolean {
+      return try {
+        val candidateCanonical = candidate.canonicalPath
+        val insideParent = candidateCanonical.startsWith(parentCanonical + File.separator)
+        insideParent && candidate.exists() && candidate.isFile && candidate.canRead()
+      } catch (_: Throwable) {
+        false
+      }
+    }
+
     val direct = File(parent, referencedAudioFile)
-    if (direct.exists() && direct.isFile && direct.canRead()) return direct
+    if (isContainedReadableFile(direct)) return direct
 
     val cleanName = referencedAudioFile.substringAfterLast('/').substringAfterLast('\\')
+    if (cleanName.isBlank() || cleanName == "." || cleanName == "..") return null
     val byName = File(parent, cleanName)
-    if (byName.exists() && byName.isFile && byName.canRead()) return byName
+    if (isContainedReadableFile(byName)) return byName
 
     // Fallback: common case where CUE says `.wav` but user transcoded image to `.flac`
     val baseNoExt = cleanName.substringBeforeLast('.')
+    if (baseNoExt.isBlank()) return null
     val candidateExts = listOf("flac", "wav", "ape", "m4a", "mp3", "alac")
     for (ext in candidateExts) {
       val sibling = File(parent, "$baseNoExt.$ext")
-      if (sibling.exists() && sibling.isFile && sibling.canRead()) return sibling
+      if (isContainedReadableFile(sibling)) return sibling
     }
     return null
   }

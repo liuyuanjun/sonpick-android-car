@@ -955,8 +955,12 @@ class CarPlayerViewModel(
       selectMedia(first)
       return
     }
+    if (current.mediaUrl.isBlank()) {
+      _isPlaying.value = false
+      return
+    }
     val nextPlaying = !_isPlaying.value
-    if (nextPlaying && playerEngine?.hasPreparedSource() == false && current.mediaUrl.isNotBlank()) {
+    if (nextPlaying && playerEngine?.hasPreparedSource() == false) {
       // Restored track wasn't prepared yet — prepare and play seamlessly from saved position
       selectMedia(current, initialSeekSec = _currentPositionSec.value)
       return
@@ -1159,7 +1163,19 @@ class CarPlayerViewModel(
         cueEndSec = itemWithCache.cueEndSec,
         replayGainDb = itemWithCache.replayGainDb,
         onCompleted = { playNext() },
-        onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) }
+        onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) },
+        onError = { errDetail ->
+          _isPlaying.value = false
+          syncMediaSessionState()
+          setScanWarning(
+            CarStrings.format(
+              R.string.vm_playback_failed_warning,
+              "Unable to play \"%s\" (%s)",
+              itemWithCache.title,
+              errDetail
+            )
+          )
+        }
       )
       resolveTrackReplayGainAsync(itemWithCache, effectiveUrl)
     }
@@ -2503,7 +2519,19 @@ class CarPlayerViewModel(
                 cueEndSec = media.cueEndSec,
                 replayGainDb = media.replayGainDb,
                 onCompleted = { playNext() },
-                onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) }
+                onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) },
+                onError = { errDetail ->
+                  _isPlaying.value = false
+                  syncMediaSessionState()
+                  setScanWarning(
+                    CarStrings.format(
+                      R.string.vm_playback_failed_warning,
+                      "Unable to play \"%s\" (%s)",
+                      media.title,
+                      errDetail
+                    )
+                  )
+                }
               )
               resolveTrackReplayGainAsync(media, effectiveUrl)
             }
@@ -2705,6 +2733,10 @@ class CarPlayerViewModel(
       }
       if (repo != null) {
         loadPersistedWebDavConfigs()
+        if (_activeWebDavConfig.value != null) {
+          loadRemoteDirectory("/")
+          syncCloudMusicLibrary(fullRescan = false)
+        }
       } else {
         _savedWebDavConfigs.value = payload.webDavConfigs
         _activeWebDavConfig.value = payload.webDavConfigs.firstOrNull { it.isDefault } ?: payload.webDavConfigs.first()

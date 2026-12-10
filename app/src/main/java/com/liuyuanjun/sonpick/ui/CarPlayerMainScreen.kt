@@ -684,6 +684,15 @@ private fun CarPlayerMainScreenContent(
                 viewModel.toggleWebDavConfigScreen(true)
               },
               onRequestTrackCover = { viewModel.requestTrackCoverIfMissing(it) },
+              onPlayCloudTrackList = { tracks, startTrack, label ->
+                viewModel.playFromQueue(
+                  tracks = tracks,
+                  startTrack = startTrack,
+                  label = label,
+                  groupType = LibraryQueueType.FOLDER,
+                  groupId = "cloud_library"
+                )
+              },
               onClose = { viewModel.toggleWebDavSheet(false) },
               embeddedInStage = true
             )

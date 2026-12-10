@@ -955,4 +955,7 @@
     <string name="settings_toast_theme_reset">已恢复默认座舱主题</string>
     <string name="settings_toast_cache_cleared">已清空本地无损音频缓存</string>
     <string name="settings_toast_language_changed">界面语言已切换：%1$s</string>
+    <string name="vm_playback_failed_warning">无法播放《%1$s》（%2$s）</string>
+    <string name="cloud_queue_label">私有云曲库</string>
+    <string name="cloud_toggle_password_cd">切换密码显示状态</string>
 </resources>
