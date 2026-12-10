@@ -958,4 +958,9 @@
     <string name="vm_playback_failed_warning">无法播放《%1$s》（%2$s）</string>
     <string name="cloud_queue_label">私有云曲库</string>
     <string name="cloud_toggle_password_cd">切换密码显示状态</string>
+    <string name="webdav_back_to_list_btn">返回列表</string>
+    <string name="webdav_card_autoconnect_on">自动连接</string>
+    <string name="webdav_card_autoconnect_off">手动连接</string>
+    <string name="webdav_dismiss_test_cd">关闭测速结果</string>
+    <string name="webdav_testing_server_prefix">正在测速：%1$s</string>
 </resources>

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -214,26 +215,49 @@ class Android11DialogAndCloudUiTest {
     composeTestRule.onNodeWithTag("open_webdav_config_screen_btn").performClick()
     composeTestRule.onNodeWithTag("webdav_config_screen").assertIsDisplayed()
 
-    // Modify name directly on the pre-loaded active config and save
+    // List-First UX: when saved configs exist, show saved server list and hide the form
+    composeTestRule.onNodeWithTag("saved_server_srv_1").assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag("webdav_config_form_card").assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag("webdav_config_name_input").assertCountEquals(0)
+
+    // Tap Edit on srv_1 -> opens form pre-filled; modify name and save -> updates in-place and returns to list
+    composeTestRule.onNodeWithTag("edit_saved_server_srv_1").performClick()
+    composeTestRule.onNodeWithTag("webdav_config_form_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("webdav_config_name_input").performTextReplacement("新名称V1")
+    composeTestRule.onNodeWithTag("webdav_config_form_list")
+      .performScrollToNode(hasTestTag("webdav_save_config_btn"))
     composeTestRule.onNodeWithTag("webdav_save_config_btn").performClick()
     composeTestRule.waitForIdle()
 
-    // Verify it updated srv_1 in-place and did NOT create a second config
+    // Verify it updated srv_1 in-place, did NOT create a second config, and returned to list mode
     org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
     org.junit.Assert.assertEquals("srv_1", repo.getAllConfigs()[0].id)
     org.junit.Assert.assertEquals("新名称V1", repo.getAllConfigs()[0].name)
+    composeTestRule.onAllNodesWithTag("webdav_config_form_card").assertCountEquals(0)
+    composeTestRule.onNodeWithTag("saved_server_srv_1").assertIsDisplayed()
 
-    // Modify name a second time without clicking the card again -> should STILL update srv_1 in-place
+    // Edit srv_1 a second time -> should STILL update srv_1 in-place and return to list
+    composeTestRule.onNodeWithTag("edit_saved_server_srv_1").performClick()
     composeTestRule.onNodeWithTag("webdav_config_name_input").performTextReplacement("新名称V2")
+    composeTestRule.onNodeWithTag("webdav_config_form_list")
+      .performScrollToNode(hasTestTag("webdav_save_config_btn"))
     composeTestRule.onNodeWithTag("webdav_save_config_btn").performClick()
     composeTestRule.waitForIdle()
 
     org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
     org.junit.Assert.assertEquals("srv_1", repo.getAllConfigs()[0].id)
     org.junit.Assert.assertEquals("新名称V2", repo.getAllConfigs()[0].name)
+    composeTestRule.onAllNodesWithTag("webdav_config_form_card").assertCountEquals(0)
 
-    // Scroll LazyColumn to saved server card and click delete -> should show secondary confirmation dialog and NOT delete yet
+    // Tap "+ New Config" -> opens blank create form; tapping Back-to-List returns to list without leaving screen
+    composeTestRule.onNodeWithTag("webdav_new_server_btn").performClick()
+    composeTestRule.onNodeWithTag("webdav_config_form_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("webdav_cancel_edit_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithTag("webdav_config_form_card").assertCountEquals(0)
+    composeTestRule.onNodeWithTag("saved_server_srv_1").assertIsDisplayed()
+
+    // Click delete on saved server card -> should show secondary confirmation dialog and NOT delete yet
     composeTestRule.onNodeWithTag("webdav_config_scroll_list")
       .performScrollToNode(hasTestTag("delete_saved_server_srv_1"))
     composeTestRule.onNodeWithTag("delete_saved_server_srv_1").performClick()
@@ -245,13 +269,14 @@ class Android11DialogAndCloudUiTest {
     composeTestRule.waitForIdle()
     org.junit.Assert.assertEquals(1, repo.getAllConfigs().size)
 
-    // Click delete again and confirm -> config is deleted
+    // Click delete again and confirm -> config is deleted and empty-state automatically opens create form
     composeTestRule.onNodeWithTag("webdav_config_scroll_list")
       .performScrollToNode(hasTestTag("delete_saved_server_srv_1"))
     composeTestRule.onNodeWithTag("delete_saved_server_srv_1").performClick()
     composeTestRule.onNodeWithTag("confirm_delete_config_btn").performClick()
     composeTestRule.waitForIdle()
     org.junit.Assert.assertEquals(0, repo.getAllConfigs().size)
+    composeTestRule.onNodeWithTag("webdav_config_form_card").assertIsDisplayed()
 
     repo.clearAllConfigs()
   }
