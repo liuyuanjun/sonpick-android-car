@@ -23,7 +23,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.pow
 import kotlin.math.roundToInt
+
+/**
+ * Live hardware AudioEffect capability telemetry reported by the active Android audio session.
+ * Lets the UI transparently reflect whether the car head unit supports system DSP effects.
+ */
+data class AudioDspHardwareStatus(
+  val isAttached: Boolean = false,
+  val equalizerSupported: Boolean = false,
+  val hardwareBandCount: Int = 5,
+  val bandCenterFreqHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
+  val bassBoostSupported: Boolean = false,
+  val virtualizerSupported: Boolean = false,
+  val loudnessSupported: Boolean = false
+) {
+  val hasAnyHardwareDsp: Boolean
+    get() = equalizerSupported || bassBoostSupported || virtualizerSupported || loudnessSupported
+}
 
 /**
  * Automotive Media Player Engine.
@@ -62,6 +80,49 @@ class CarMediaPlayerEngine(
     fun mapDbBandToMillibel(gainDb: Float, minLevel: Int, maxLevel: Int): Short {
       val millibels = (gainDb * 100f).roundToInt()
       return millibels.coerceIn(minLevel, maxLevel).toShort()
+    }
+
+    /**
+     * Smoothly interpolates a 5-band UI EQ curve onto arbitrary hardware DSP band counts
+     * (e.g., 5, 7, 10, or 12 bands on different automotive Android head units).
+     */
+    fun interpolateBandGainDb(bands: List<Float>, hwBandIndex: Int, hwBandCount: Int): Float {
+      if (bands.isEmpty()) return 0f
+      if (bands.size == 1 || hwBandCount <= 1) return bands.first()
+      val normalizedPos = (hwBandIndex.toFloat() / (hwBandCount - 1).toFloat()).coerceIn(0f, 1f)
+      val scaled = normalizedPos * (bands.size - 1).toFloat()
+      val lowIdx = scaled.toInt().coerceIn(0, bands.size - 1)
+      val highIdx = (lowIdx + 1).coerceIn(0, bands.size - 1)
+      val fraction = scaled - lowIdx
+      return bands[lowIdx] + (bands[highIdx] - bands[lowIdx]) * fraction
+    }
+
+    /**
+     * Computes smooth anti-clipping preamp attenuation in dB (<= 0 dB) when positive EQ boosts
+     * exceed a safe 2.0 dB threshold, protecting automotive door amps from digital clipping.
+     */
+    fun computeAntiClippingAttenuationDb(
+      bands: List<Float>?,
+      eqEnabled: Boolean,
+      antiClippingEnabled: Boolean
+    ): Float {
+      if (!eqEnabled || !antiClippingEnabled || bands.isNullOrEmpty()) return 0f
+      val peakBoostDb = bands.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+      if (peakBoostDb <= 2.0f) return 0f
+      return -((peakBoostDb - 2.0f) * 0.65f).coerceIn(0f, 6.0f)
+    }
+
+    /**
+     * Converts anti-clipping headroom attenuation into a linear MediaPlayer volume multiplier [0.50..1.0].
+     */
+    fun computeAntiClippingMultiplier(
+      bands: List<Float>?,
+      eqEnabled: Boolean,
+      antiClippingEnabled: Boolean
+    ): Float {
+      val attenDb = computeAntiClippingAttenuationDb(bands, eqEnabled, antiClippingEnabled)
+      if (attenDb >= -0.01f) return 1.0f
+      return 10.0.pow(attenDb / 20.0).toFloat().coerceIn(0.50f, 1.0f)
     }
   }
 
@@ -108,8 +169,18 @@ class CarMediaPlayerEngine(
 
   private var equalizer: android.media.audiofx.Equalizer? = null
   private var bassBoostEffect: android.media.audiofx.BassBoost? = null
+  private var virtualizerEffect: android.media.audiofx.Virtualizer? = null
+  private var loudnessEnhancerEffect: android.media.audiofx.LoudnessEnhancer? = null
+
+  private var isEqEnabled: Boolean = true
+  private var isAntiClippingEnabled: Boolean = true
   private var currentEqBands: List<Float>? = null
   private var currentBassBoostStrength: Float = 0f
+  private var currentSurroundStrength: Float = 0f
+  private var currentLoudnessStrength: Float = 0f
+
+  private val _dspHardwareStatus = MutableStateFlow(AudioDspHardwareStatus())
+  val dspHardwareStatus: StateFlow<AudioDspHardwareStatus> = _dspHardwareStatus.asStateFlow()
 
   /** 不支持的音频格式（Android MediaPlayer 无法解码） */
   private val UNSUPPORTED_FORMATS = setOf("dsd", "dff", "dsf")
@@ -464,17 +535,80 @@ class CarMediaPlayerEngine(
 
   private fun initAudioEffectsAndReapply(sessionId: Int) {
     if (sessionId == 0) return
+    releaseAudioEffectsOnly()
+
+    var eqSupported = false
+    var hwBandCount = 5
+    var hwBandFreqs = listOf(60, 230, 910, 3600, 14000)
+    var bbSupported = false
+    var virtSupported = false
+    var loudSupported = false
+
     try {
-      equalizer?.release()
-      equalizer = android.media.audiofx.Equalizer(0, sessionId).apply { enabled = true }
-      bassBoostEffect?.release()
-      bassBoostEffect = android.media.audiofx.BassBoost(0, sessionId).apply { enabled = true }
-      currentEqBands?.let { savedBands ->
-        applyEqualizerToHardware(savedBands, currentBassBoostStrength)
+      val eq = android.media.audiofx.Equalizer(0, sessionId)
+      equalizer = eq
+      eqSupported = true
+      val count = eq.numberOfBands.toInt().coerceAtLeast(1)
+      hwBandCount = count
+      hwBandFreqs = List(count) { bandIdx ->
+        (eq.getCenterFreq(bandIdx.toShort()) / 1000).coerceAtLeast(20)
       }
     } catch (e: Throwable) {
-      Log.w(TAG, "AudioEffect 初始化失败 (部分车机不支持): ${e.message}")
+      Log.w(TAG, "Equalizer 初始化失败 (部分车机不支持): ${e.message}")
     }
+
+    try {
+      val bb = android.media.audiofx.BassBoost(0, sessionId)
+      bassBoostEffect = bb
+      bbSupported = bb.strengthSupported
+    } catch (e: Throwable) {
+      Log.w(TAG, "BassBoost 初始化失败: ${e.message}")
+    }
+
+    try {
+      val virt = android.media.audiofx.Virtualizer(0, sessionId)
+      virtualizerEffect = virt
+      virtSupported = virt.strengthSupported
+    } catch (e: Throwable) {
+      Log.w(TAG, "Virtualizer 初始化失败: ${e.message}")
+    }
+
+    try {
+      val loud = android.media.audiofx.LoudnessEnhancer(sessionId)
+      loudnessEnhancerEffect = loud
+      loudSupported = true
+    } catch (e: Throwable) {
+      Log.w(TAG, "LoudnessEnhancer 初始化失败: ${e.message}")
+    }
+
+    _dspHardwareStatus.value = AudioDspHardwareStatus(
+      isAttached = true,
+      equalizerSupported = eqSupported,
+      hardwareBandCount = hwBandCount,
+      bandCenterFreqHz = hwBandFreqs,
+      bassBoostSupported = bbSupported,
+      virtualizerSupported = virtSupported,
+      loudnessSupported = loudSupported
+    )
+
+    applyEqualizerToHardware(
+      bands = currentEqBands ?: listOf(0f, 0f, 0f, 0f, 0f),
+      bassBoostStrength = currentBassBoostStrength,
+      surroundStrength = currentSurroundStrength,
+      loudnessStrength = currentLoudnessStrength
+    )
+    applyEffectiveVolume()
+  }
+
+  private fun releaseAudioEffectsOnly() {
+    try { equalizer?.release() } catch (_: Throwable) {}
+    equalizer = null
+    try { bassBoostEffect?.release() } catch (_: Throwable) {}
+    bassBoostEffect = null
+    try { virtualizerEffect?.release() } catch (_: Throwable) {}
+    virtualizerEffect = null
+    try { loudnessEnhancerEffect?.release() } catch (_: Throwable) {}
+    loudnessEnhancerEffect = null
   }
 
   fun play() {
@@ -624,10 +758,15 @@ class CarMediaPlayerEngine(
 
   private fun applyEffectiveVolume() {
     val rgMultiplier = ReplayGainParser.dbToLinearMultiplier(trackReplayGainDb, replayGainEnabled)
+    val antiClipMultiplier = computeAntiClippingMultiplier(
+      bands = currentEqBands,
+      eqEnabled = isEqEnabled,
+      antiClippingEnabled = isAntiClippingEnabled
+    )
     val base = when {
       isReverseMuted -> 0.0f
-      isDucked -> userVolume * DUCK_VOLUME * rgMultiplier * speedVolumeMultiplier
-      else -> userVolume * FULL_VOLUME * rgMultiplier * speedVolumeMultiplier
+      isDucked -> userVolume * DUCK_VOLUME * rgMultiplier * speedVolumeMultiplier * antiClipMultiplier
+      else -> userVolume * FULL_VOLUME * rgMultiplier * speedVolumeMultiplier * antiClipMultiplier
     } * currentFadeScale
 
     val leftScale = if (stereoBalance > 0f) (1f - stereoBalance).coerceIn(0f, 1f) else 1f
@@ -673,30 +812,78 @@ class CarMediaPlayerEngine(
   }
 
   /**
-   * 应用均衡器预设到硬件 AudioEffect，并持久化至引擎内存以便切歌后自动重绑。
-   * `bands` 为各频段 dB 偏移值（例如 0.0f 表示 0 dB 平直原音，+5.5f 表示 +5.5 dB 增益）。
+   * 总音效开关（A/B 干湿直通对比）：关闭时彻底旁路硬件 Equalizer/BassBoost/Virtualizer/LoudnessEnhancer。
    */
-  fun applyEqualizerPreset(bands: List<Float>, bassBoostStrength: Float) {
-    currentEqBands = bands.toList()
-    currentBassBoostStrength = bassBoostStrength.coerceIn(0f, 1f)
-    applyEqualizerToHardware(currentEqBands!!, currentBassBoostStrength)
+  fun setEqualizerEnabled(enabled: Boolean) {
+    isEqEnabled = enabled
+    applyEqualizerToHardware(
+      bands = currentEqBands ?: listOf(0f, 0f, 0f, 0f, 0f),
+      bassBoostStrength = currentBassBoostStrength,
+      surroundStrength = currentSurroundStrength,
+      loudnessStrength = currentLoudnessStrength
+    )
+    applyEffectiveVolume()
   }
 
-  private fun applyEqualizerToHardware(bands: List<Float>, bassBoostStrength: Float) {
-    if (bands.isEmpty()) return
+  /**
+   * 开启/关闭防破音动态余量保护（当 EQ 正增益超过 +2dB 时自动预留数字余量，防止车载功放削波破音）。
+   */
+  fun setAntiClippingEnabled(enabled: Boolean) {
+    isAntiClippingEnabled = enabled
+    applyEffectiveVolume()
+  }
+
+  /**
+   * 应用均衡器与空间/响度 DSP 预设到硬件 AudioEffect，并持久化至引擎内存以便切歌后自动重绑。
+   * `bands` 为各频段 dB 偏移值（例如 0.0f 表示 0 dB 平直原音，+4.5f 表示 +4.5 dB 增益）。
+   */
+  fun applyEqualizerPreset(
+    bands: List<Float>,
+    bassBoostStrength: Float,
+    surroundStrength: Float = 0f,
+    loudnessStrength: Float = 0f
+  ) {
+    currentEqBands = bands.toList()
+    currentBassBoostStrength = bassBoostStrength.coerceIn(0f, 1f)
+    currentSurroundStrength = surroundStrength.coerceIn(0f, 1f)
+    currentLoudnessStrength = loudnessStrength.coerceIn(0f, 1f)
+    applyEqualizerToHardware(
+      bands = currentEqBands!!,
+      bassBoostStrength = currentBassBoostStrength,
+      surroundStrength = currentSurroundStrength,
+      loudnessStrength = currentLoudnessStrength
+    )
+    applyEffectiveVolume()
+  }
+
+  private fun applyEqualizerToHardware(
+    bands: List<Float>,
+    bassBoostStrength: Float,
+    surroundStrength: Float,
+    loudnessStrength: Float
+  ) {
+    val hasActiveEqBands = bands.any { kotlin.math.abs(it) >= 0.05f }
+    val shouldEnableEq = isEqEnabled && hasActiveEqBands
+    val shouldEnableBass = isEqEnabled && bassBoostStrength >= 0.01f
+    val shouldEnableSurround = isEqEnabled && surroundStrength >= 0.01f
+    val shouldEnableLoudness = isEqEnabled && loudnessStrength >= 0.01f
+
     try {
       val eq = equalizer
       if (eq != null) {
-        val numBands = eq.numberOfBands.toInt()
-        val bandRange = eq.bandLevelRange
-        val minLevel = bandRange[0].toInt()
-        val maxLevel = bandRange[1].toInt()
+        if (shouldEnableEq && bands.isNotEmpty()) {
+          val numBands = eq.numberOfBands.toInt()
+          val bandRange = eq.bandLevelRange
+          val minLevel = bandRange[0].toInt()
+          val maxLevel = bandRange[1].toInt()
 
-        for (i in 0 until numBands) {
-          val mappedIndex = (i.toFloat() / numBands * bands.size).toInt().coerceIn(0, bands.size - 1)
-          val level = mapDbBandToMillibel(bands[mappedIndex], minLevel, maxLevel)
-          eq.setBandLevel(i.toShort(), level)
+          for (i in 0 until numBands) {
+            val interpolatedDb = interpolateBandGainDb(bands, i, numBands)
+            val level = mapDbBandToMillibel(interpolatedDb, minLevel, maxLevel)
+            eq.setBandLevel(i.toShort(), level)
+          }
         }
+        eq.enabled = shouldEnableEq
       }
     } catch (e: Throwable) {
       Log.w(TAG, "均衡器频段设置失败: ${e.message}")
@@ -705,11 +892,41 @@ class CarMediaPlayerEngine(
     try {
       val bb = bassBoostEffect
       if (bb != null) {
-        val strength = (bassBoostStrength * 1000f).roundToInt().coerceIn(0, 1000).toShort()
-        bb.setStrength(strength)
+        if (shouldEnableBass) {
+          val strength = (bassBoostStrength * 1000f).roundToInt().coerceIn(0, 1000).toShort()
+          bb.setStrength(strength)
+        }
+        bb.enabled = shouldEnableBass
       }
     } catch (e: Throwable) {
       Log.w(TAG, "低音增强设置失败: ${e.message}")
+    }
+
+    try {
+      val virt = virtualizerEffect
+      if (virt != null) {
+        if (shouldEnableSurround) {
+          val strength = (surroundStrength * 1000f).roundToInt().coerceIn(0, 1000).toShort()
+          virt.setStrength(strength)
+        }
+        virt.enabled = shouldEnableSurround
+      }
+    } catch (e: Throwable) {
+      Log.w(TAG, "3D 环绕声场设置失败: ${e.message}")
+    }
+
+    try {
+      val loud = loudnessEnhancerEffect
+      if (loud != null) {
+        if (shouldEnableLoudness) {
+          // Cap safely at +6.0 dB (600 mB) to boost low-volume detail without clipping car speakers
+          val targetGainMb = (loudnessStrength * 600f).roundToInt().coerceIn(0, 600)
+          loud.setTargetGain(targetGainMb)
+        }
+        loud.enabled = shouldEnableLoudness
+      }
+    } catch (e: Throwable) {
+      Log.w(TAG, "响度增强设置失败: ${e.message}")
     }
   }
 
@@ -803,12 +1020,8 @@ class CarMediaPlayerEngine(
     playWhenReady = false
     pendingSeekMs = null
     releaseNextPlayer()
-    try {
-      equalizer?.release()
-      equalizer = null
-      bassBoostEffect?.release()
-      bassBoostEffect = null
-    } catch (_: Throwable) {}
+    releaseAudioEffectsOnly()
+    _dspHardwareStatus.value = AudioDspHardwareStatus()
     try {
       mediaPlayer?.stop()
       mediaPlayer?.reset()

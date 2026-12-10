@@ -3,6 +3,8 @@ package com.liuyuanjun.sonpick
 import com.liuyuanjun.sonpick.data.CarAppBackupPayload
 import com.liuyuanjun.sonpick.data.CarBackupManager
 import com.liuyuanjun.sonpick.data.CustomPlaylistBackup
+import com.liuyuanjun.sonpick.data.EqualizerPresetRepository
+import com.liuyuanjun.sonpick.engine.CarMediaPlayerEngine
 import com.liuyuanjun.sonpick.engine.CarSpeedProvider
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.engine.ReplayGainParser
@@ -399,9 +401,12 @@ class DrivingAndAcousticsEngineTest {
           bassBoost = 0.45f,
           vocalClarity = 0.6f,
           surroundStage = 0.5f,
+          loudnessBoost = 0.35f,
           bands = listOf(3.0f, 1.5f, 0f, 2.0f, 4.0f)
         )
       ),
+      isEqEnabled = false,
+      isAntiClippingEnabled = false,
       themePresetId = "cyber_blue",
       isAutoCoverThemeEnabled = true,
       isAutoNightModeEnabled = true,
@@ -434,6 +439,9 @@ class DrivingAndAcousticsEngineTest {
     assertEquals(listOf("fav_1", "t_9"), decoded.customPlaylists[0].trackIds)
     assertEquals("custom", decoded.selectedEqPresetId)
     assertEquals(3.0f, decoded.customEqPresets[0].bands[0], 0.01f)
+    assertEquals(0.35f, decoded.customEqPresets[0].loudnessBoost, 0.01f)
+    assertFalse(decoded.isEqEnabled)
+    assertFalse(decoded.isAntiClippingEnabled)
     assertEquals(false, decoded.isAutoResumeOnStartEnabled)
     assertEquals(-0.2f, decoded.stereoBalance, 0.01f)
     assertEquals(GalaSensitivity.STANDARD.name, decoded.galaSensitivityName)
@@ -572,6 +580,90 @@ class DrivingAndAcousticsEngineTest {
     assertNull(TrackMetadataResolver.buildAlbumCoverGroupKey(base.copy(album = "未知专辑")))
     assertNull(TrackMetadataResolver.buildAlbumCoverGroupKey(base.copy(album = "私有云专辑")))
     assertNull(TrackMetadataResolver.buildAlbumCoverGroupKey(base.copy(album = "   ")))
+  }
+
+  @Test
+  fun carAcousticsDspInterpolationAndAntiClippingHeadroomWorkAccurately() {
+    val bands = listOf(6.0f, -2.0f, 0.0f, 2.0f, 4.0f)
+    // Exact 5-band match returns exact UI band gains
+    assertEquals(6.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 0, 5), 0.001f)
+    assertEquals(-2.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 1, 5), 0.001f)
+    assertEquals(4.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 4, 5), 0.001f)
+
+    // Smooth interpolation onto a 9-band head-unit DSP (midpoint between 6.0 and -2.0 is 2.0 dB)
+    assertEquals(6.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 0, 9), 0.001f)
+    assertEquals(2.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 1, 9), 0.001f)
+    assertEquals(-2.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 2, 9), 0.001f)
+    assertEquals(4.0f, CarMediaPlayerEngine.interpolateBandGainDb(bands, 8, 9), 0.001f)
+
+    // Anti-clipping headroom: flat / mild boost <= +2.0 dB applies zero attenuation (unity)
+    assertEquals(0f, CarMediaPlayerEngine.computeAntiClippingAttenuationDb(listOf(0f, 0f, 0f, 0f, 0f), eqEnabled = true, antiClippingEnabled = true), 0.001f)
+    assertEquals(1.0f, CarMediaPlayerEngine.computeAntiClippingMultiplier(listOf(1.5f, 0f, 0f, 1.0f, 0f), eqEnabled = true, antiClippingEnabled = true), 0.001f)
+
+    // Strong boost (+8 dB -> -((8 - 2) * 0.65) = -3.9 dB) reserves smooth digital headroom
+    val strongAttenDb = CarMediaPlayerEngine.computeAntiClippingAttenuationDb(
+      bands = listOf(8.0f, 0f, 0f, 0f, 4.0f),
+      eqEnabled = true,
+      antiClippingEnabled = true
+    )
+    assertTrue("Expected negative headroom attenuation near -3.9 dB, got $strongAttenDb", strongAttenDb in -4.2f..-3.5f)
+    val strongMult = CarMediaPlayerEngine.computeAntiClippingMultiplier(
+      bands = listOf(8.0f, 0f, 0f, 0f, 4.0f),
+      eqEnabled = true,
+      antiClippingEnabled = true
+    )
+    assertTrue("Expected multiplier in [0.55, 0.75], got $strongMult", strongMult in 0.55f..0.75f)
+
+    // Bypassed EQ or disabled anti-clipping returns unity 1.0f
+    assertEquals(1.0f, CarMediaPlayerEngine.computeAntiClippingMultiplier(listOf(12f, 12f, 12f, 12f, 12f), eqEnabled = false, antiClippingEnabled = true), 0.001f)
+    assertEquals(1.0f, CarMediaPlayerEngine.computeAntiClippingMultiplier(listOf(12f, 12f, 12f, 12f, 12f), eqEnabled = true, antiClippingEnabled = false), 0.001f)
+  }
+
+  @Test
+  fun equalizerCatalogAndViewModelDspControlsSupportBypassSurroundLoudnessAndCustomPresets() {
+    val builtIns = EqualizerPresetRepository.builtInPresets
+    assertEquals(8, builtIns.size)
+    // Default reference preset is bit-clean Audiophile Flat
+    assertEquals("audiophile_flat", builtIns.first().id)
+    assertTrue(builtIns.any { it.id == "highway_noise" })
+    assertTrue(builtIns.any { it.id == "night_lounge" })
+    assertTrue(builtIns.any { it.id == "theater_3d" && it.surroundStage > 0.5f })
+
+    val vm = CarPlayerViewModel()
+    assertEquals("audiophile_flat", vm.activeEqualizer.value.id)
+    assertTrue(vm.isEqEnabled.value)
+    assertTrue(vm.isAntiClippingEnabled.value)
+
+    // Master bypass & anti-clipping toggles
+    vm.toggleEqEnabled()
+    assertFalse(vm.isEqEnabled.value)
+    vm.toggleEqEnabled(true)
+    assertTrue(vm.isEqEnabled.value)
+
+    vm.toggleAntiClipping()
+    assertFalse(vm.isAntiClippingEnabled.value)
+    vm.toggleAntiClipping(true)
+    assertTrue(vm.isAntiClippingEnabled.value)
+
+    // Surround & Loudness tuning automatically switches to custom & clamps [0, 1]
+    vm.updateCustomSurroundStage(1.4f)
+    assertEquals("custom", vm.activeEqualizer.value.id)
+    assertEquals(1.0f, vm.activeEqualizer.value.surroundStage, 0.001f)
+
+    vm.updateCustomLoudnessBoost(0.45f)
+    assertEquals(0.45f, vm.activeEqualizer.value.loudnessBoost, 0.001f)
+
+    // Saving & deleting named custom presets
+    val saved = vm.saveCurrentAsCustomPreset("我的主驾夜听")
+    assertNotNull(saved)
+    assertEquals("我的主驾夜听", saved!!.name)
+    assertEquals(0.45f, saved.loudnessBoost, 0.001f)
+    assertEquals(saved.id, vm.activeEqualizer.value.id)
+    assertTrue(vm.customEqPresets.value.any { it.id == saved.id })
+
+    vm.deleteCustomPreset(saved.id)
+    assertTrue(vm.customEqPresets.value.none { it.id == saved.id })
+    assertEquals("audiophile_flat", vm.activeEqualizer.value.id)
   }
 
   private fun ByteArrayOutputStream.writeLe32(value: Int) {

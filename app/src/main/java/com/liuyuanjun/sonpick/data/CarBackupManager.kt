@@ -32,6 +32,8 @@ data class CarAppBackupPayload(
   val isAutoHideControlsBarEnabled: Boolean = false,
   val isAudioFadeEnabled: Boolean = true,
   val isReplayGainEnabled: Boolean = true,
+  val isEqEnabled: Boolean = true,
+  val isAntiClippingEnabled: Boolean = true,
   val stereoBalance: Float = 0f,
   val galaSensitivityName: String = "OFF",
   val lyricFontSizeName: String = "MEDIUM",
@@ -106,6 +108,7 @@ object CarBackupManager {
             put("bassBoost", eq.bassBoost.toDouble())
             put("vocalClarity", eq.vocalClarity.toDouble())
             put("surroundStage", eq.surroundStage.toDouble())
+            put("loudnessBoost", eq.loudnessBoost.toDouble())
             put("bands", bandsArr)
           }
         )
@@ -125,6 +128,8 @@ object CarBackupManager {
       put("isAutoHideControlsBarEnabled", payload.isAutoHideControlsBarEnabled)
       put("isAudioFadeEnabled", payload.isAudioFadeEnabled)
       put("isReplayGainEnabled", payload.isReplayGainEnabled)
+      put("isEqEnabled", payload.isEqEnabled)
+      put("isAntiClippingEnabled", payload.isAntiClippingEnabled)
       put("stereoBalance", payload.stereoBalance.toDouble())
       put("galaSensitivityName", payload.galaSensitivityName)
       put("lyricFontSizeName", payload.lyricFontSizeName)
@@ -231,7 +236,8 @@ object CarBackupManager {
               ),
               bassBoost = obj.optDouble("bassBoost", 0.0).toFloat().coerceIn(0f, 1f),
               vocalClarity = obj.optDouble("vocalClarity", 0.5).toFloat().coerceIn(0f, 1f),
-              surroundStage = obj.optDouble("surroundStage", 0.5).toFloat().coerceIn(0f, 1f),
+              surroundStage = obj.optDouble("surroundStage", 0.0).toFloat().coerceIn(0f, 1f),
+              loudnessBoost = obj.optDouble("loudnessBoost", 0.0).toFloat().coerceIn(0f, 1f),
               bands = bands
             )
           )
@@ -261,6 +267,8 @@ object CarBackupManager {
         isAutoHideControlsBarEnabled = prefsObj?.optBoolean("isAutoHideControlsBarEnabled", false) ?: false,
         isAudioFadeEnabled = prefsObj?.optBoolean("isAudioFadeEnabled", true) ?: true,
         isReplayGainEnabled = prefsObj?.optBoolean("isReplayGainEnabled", true) ?: true,
+        isEqEnabled = prefsObj?.optBoolean("isEqEnabled", true) ?: true,
+        isAntiClippingEnabled = prefsObj?.optBoolean("isAntiClippingEnabled", true) ?: true,
         stereoBalance = prefsObj?.optDouble("stereoBalance", 0.0)?.toFloat()?.coerceIn(-1f, 1f) ?: 0f,
         galaSensitivityName = prefsObj?.optString("galaSensitivityName", "OFF") ?: "OFF",
         lyricFontSizeName = prefsObj?.optString("lyricFontSizeName", "MEDIUM") ?: "MEDIUM",

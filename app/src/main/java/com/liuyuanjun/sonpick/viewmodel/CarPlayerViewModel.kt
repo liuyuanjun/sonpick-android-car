@@ -20,6 +20,7 @@ import com.liuyuanjun.sonpick.data.db.CustomPlaylistEntity
 import com.liuyuanjun.sonpick.data.db.CustomPlaylistTrackEntity
 import com.liuyuanjun.sonpick.data.db.FavoriteTrackEntity
 import com.liuyuanjun.sonpick.data.db.PlayHistoryEntity
+import com.liuyuanjun.sonpick.engine.AudioDspHardwareStatus
 import com.liuyuanjun.sonpick.engine.CarDrivingTelemetry
 import com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine
 import com.liuyuanjun.sonpick.engine.CarMediaPlayerEngine
@@ -150,6 +151,18 @@ class CarPlayerViewModel(
 
   private val _activeEqualizer = MutableStateFlow(EqualizerPresetRepository.builtInPresets[0])
   val activeEqualizer: StateFlow<EqualizerPreset> = _activeEqualizer.asStateFlow()
+
+  private val _customEqPresets = MutableStateFlow<List<EqualizerPreset>>(emptyList())
+  val customEqPresets: StateFlow<List<EqualizerPreset>> = _customEqPresets.asStateFlow()
+
+  private val _isEqEnabled = MutableStateFlow(true)
+  val isEqEnabled: StateFlow<Boolean> = _isEqEnabled.asStateFlow()
+
+  private val _isAntiClippingEnabled = MutableStateFlow(true)
+  val isAntiClippingEnabled: StateFlow<Boolean> = _isAntiClippingEnabled.asStateFlow()
+
+  private val _audioDspStatus = MutableStateFlow(AudioDspHardwareStatus())
+  val audioDspStatus: StateFlow<AudioDspHardwareStatus> = _audioDspStatus.asStateFlow()
 
   val playerEngine: CarMediaPlayerEngine? by lazy {
     customPlayerEngine ?: try {
@@ -555,6 +568,13 @@ class CarPlayerViewModel(
         if (buffered > 0f) {
           _bufferedPositionSec.value = buffered
         }
+      }
+    }
+
+    // 3b. Live hardware DSP AudioEffect capability telemetry
+    engineObserveJobs += viewModelScope.launch {
+      engine.dspHardwareStatus.collect { status ->
+        _audioDspStatus.value = status
       }
     }
 
@@ -1293,7 +1313,30 @@ class CarPlayerViewModel(
   fun setEqualizerPreset(preset: EqualizerPreset) {
     _activeEqualizer.value = preset
     EqualizerPresetRepository.saveSelectedPresetId(preset.id)
-    playerEngine?.applyEqualizerPreset(preset.bands, preset.bassBoost)
+    playerEngine?.applyEqualizerPreset(
+      bands = preset.bands,
+      bassBoostStrength = preset.bassBoost,
+      surroundStrength = preset.surroundStage,
+      loudnessStrength = preset.loudnessBoost
+    )
+  }
+
+  fun toggleEqEnabled(enabled: Boolean? = null) {
+    val next = enabled ?: !_isEqEnabled.value
+    _isEqEnabled.value = next
+    playerEngine?.setEqualizerEnabled(next)
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_EQ_ENABLED, next)?.apply()
+    } catch (_: Throwable) {}
+  }
+
+  fun toggleAntiClipping(enabled: Boolean? = null) {
+    val next = enabled ?: !_isAntiClippingEnabled.value
+    _isAntiClippingEnabled.value = next
+    playerEngine?.setAntiClippingEnabled(next)
+    try {
+      progressPrefs?.edit()?.putBoolean(KEY_ANTI_CLIPPING_ENABLED, next)?.apply()
+    } catch (_: Throwable) {}
   }
 
   fun updateCustomEqualizerBand(bandIndex: Int, gainDb: Float) {
@@ -1306,45 +1349,117 @@ class CarPlayerViewModel(
         current.bands.getOrElse(idx) { 0f }
       }
     }
-    val customPreset = EqualizerPreset(
-      id = CUSTOM_EQ_PRESET_ID,
-      name = CarStrings.get(R.string.eq_custom_default_name, "Custom EQ"),
-      description = CarStrings.get(R.string.eq_custom_live_desc, "Custom 5-band hardware EQ & bass boost saved live"),
+    applyScratchCustomPreset(
+      bands = nextBands,
       bassBoost = current.bassBoost,
       vocalClarity = current.vocalClarity,
       surroundStage = current.surroundStage,
-      bands = nextBands,
-      nameRes = R.string.eq_custom_default_name,
-      shortNameRes = R.string.eq_custom_default_name,
-      descriptionRes = R.string.eq_custom_live_desc
+      loudnessBoost = current.loudnessBoost
     )
-    EqualizerPresetRepository.saveCustomPreset(customPreset)
-    setEqualizerPreset(customPreset)
   }
 
   fun updateCustomBassBoost(strength: Float) {
-    val clamped = strength.coerceIn(0f, 1f)
     val current = _activeEqualizer.value
-    val customPreset = EqualizerPreset(
-      id = CUSTOM_EQ_PRESET_ID,
-      name = CarStrings.get(R.string.eq_custom_default_name, "Custom EQ"),
-      description = CarStrings.get(R.string.eq_custom_live_desc, "Custom 5-band hardware EQ & bass boost saved live"),
-      bassBoost = clamped,
+    applyScratchCustomPreset(
+      bands = normalizedFiveBands(current.bands),
+      bassBoost = strength.coerceIn(0f, 1f),
       vocalClarity = current.vocalClarity,
       surroundStage = current.surroundStage,
-      bands = if (current.bands.size >= 5) current.bands.take(5) else List(5) { idx -> current.bands.getOrElse(idx) { 0f } },
-      nameRes = R.string.eq_custom_default_name,
-      shortNameRes = R.string.eq_custom_default_name,
-      descriptionRes = R.string.eq_custom_live_desc
+      loudnessBoost = current.loudnessBoost
     )
-    EqualizerPresetRepository.saveCustomPreset(customPreset)
-    setEqualizerPreset(customPreset)
+  }
+
+  fun updateCustomSurroundStage(strength: Float) {
+    val current = _activeEqualizer.value
+    applyScratchCustomPreset(
+      bands = normalizedFiveBands(current.bands),
+      bassBoost = current.bassBoost,
+      vocalClarity = current.vocalClarity,
+      surroundStage = strength.coerceIn(0f, 1f),
+      loudnessBoost = current.loudnessBoost
+    )
+  }
+
+  fun updateCustomLoudnessBoost(strength: Float) {
+    val current = _activeEqualizer.value
+    applyScratchCustomPreset(
+      bands = normalizedFiveBands(current.bands),
+      bassBoost = current.bassBoost,
+      vocalClarity = current.vocalClarity,
+      surroundStage = current.surroundStage,
+      loudnessBoost = strength.coerceIn(0f, 1f)
+    )
+  }
+
+  fun saveCurrentAsCustomPreset(rawName: String): EqualizerPreset? {
+    val cleanName = rawName.trim().take(18)
+    if (cleanName.isBlank()) return null
+    val current = _activeEqualizer.value
+    val namedPreset = EqualizerPreset(
+      id = "user_${System.currentTimeMillis()}",
+      name = cleanName,
+      description = CarStrings.get(R.string.eq_custom_saved_desc, "User saved cabin DSP profile"),
+      bassBoost = current.bassBoost.coerceIn(0f, 1f),
+      vocalClarity = current.vocalClarity.coerceIn(0f, 1f),
+      surroundStage = current.surroundStage.coerceIn(0f, 1f),
+      loudnessBoost = current.loudnessBoost.coerceIn(0f, 1f),
+      bands = normalizedFiveBands(current.bands)
+    )
+    EqualizerPresetRepository.saveCustomPreset(namedPreset)
+    refreshCustomEqPresets()
+    setEqualizerPreset(namedPreset)
+    return namedPreset
+  }
+
+  fun deleteCustomPreset(presetId: String): Boolean {
+    if (presetId == CUSTOM_EQ_PRESET_ID) return false
+    val removed = EqualizerPresetRepository.deleteCustomPreset(presetId)
+    refreshCustomEqPresets()
+    if (removed && _activeEqualizer.value.id == presetId) {
+      resetCustomEqualizer()
+    }
+    return removed
   }
 
   fun resetCustomEqualizer() {
     val flat = EqualizerPresetRepository.builtInPresets.find { it.id == "audiophile_flat" }
       ?: EqualizerPresetRepository.builtInPresets.first()
     setEqualizerPreset(flat)
+  }
+
+  private fun normalizedFiveBands(bands: List<Float>): List<Float> {
+    return if (bands.size >= 5) bands.take(5) else List(5) { idx -> bands.getOrElse(idx) { 0f } }
+  }
+
+  private fun applyScratchCustomPreset(
+    bands: List<Float>,
+    bassBoost: Float,
+    vocalClarity: Float,
+    surroundStage: Float,
+    loudnessBoost: Float
+  ) {
+    val customPreset = EqualizerPreset(
+      id = CUSTOM_EQ_PRESET_ID,
+      name = CarStrings.get(R.string.eq_custom_default_name, "Custom EQ"),
+      description = CarStrings.get(R.string.eq_custom_live_desc, "Custom 5-band hardware EQ & spatial DSP saved live"),
+      bassBoost = bassBoost,
+      vocalClarity = vocalClarity,
+      surroundStage = surroundStage,
+      loudnessBoost = loudnessBoost,
+      bands = bands,
+      nameRes = R.string.eq_custom_default_name,
+      shortNameRes = R.string.eq_custom_default_name,
+      descriptionRes = R.string.eq_custom_live_desc
+    )
+    EqualizerPresetRepository.saveCustomPreset(customPreset)
+    refreshCustomEqPresets()
+    setEqualizerPreset(customPreset)
+  }
+
+  private fun refreshCustomEqPresets() {
+    val saved = EqualizerPresetRepository.getCustomPresets()
+      .filterNot { it.id == CUSTOM_EQ_PRESET_ID }
+    _customEqPresets.value = saved
   }
 
   fun toggleAutoResumeOnStart(enabled: Boolean? = null) {
@@ -1475,6 +1590,8 @@ class CarPlayerViewModel(
       _isAutoHideControlsBarEnabled.value = prefs.getBoolean(KEY_AUTO_HIDE_CONTROLS_BAR, false)
       _isAudioFadeEnabled.value = prefs.getBoolean(KEY_AUDIO_FADE_ENABLED, true)
       _isReplayGainEnabled.value = prefs.getBoolean(KEY_REPLAY_GAIN_ENABLED, true)
+      _isEqEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, true)
+      _isAntiClippingEnabled.value = prefs.getBoolean(KEY_ANTI_CLIPPING_ENABLED, true)
       _stereoBalance.value = prefs.getFloat(KEY_STEREO_BALANCE, 0f).coerceIn(-1f, 1f)
       _galaSensitivity.value = GalaSensitivity.fromName(prefs.getString(KEY_GALA_SENSITIVITY, null))
       prefs.getString(KEY_LYRIC_FONT_SIZE, null)?.let { savedSize ->
@@ -1491,6 +1608,8 @@ class CarPlayerViewModel(
 
       playerEngine?.setAudioFadeEnabled(_isAudioFadeEnabled.value)
       playerEngine?.setReplayGainEnabled(_isReplayGainEnabled.value)
+      playerEngine?.setEqualizerEnabled(_isEqEnabled.value)
+      playerEngine?.setAntiClippingEnabled(_isAntiClippingEnabled.value)
       playerEngine?.setStereoBalance(_stereoBalance.value)
       applySpeedVolumeCompensation(_simulatedSpeedKmh.value)
     } catch (_: Throwable) {}
@@ -2555,6 +2674,8 @@ class CarPlayerViewModel(
       isAutoHideControlsBarEnabled = _isAutoHideControlsBarEnabled.value,
       isAudioFadeEnabled = _isAudioFadeEnabled.value,
       isReplayGainEnabled = _isReplayGainEnabled.value,
+      isEqEnabled = _isEqEnabled.value,
+      isAntiClippingEnabled = _isAntiClippingEnabled.value,
       stereoBalance = _stereoBalance.value,
       galaSensitivityName = _galaSensitivity.value.name,
       lyricFontSizeName = _lyricFontSize.value.name,
@@ -2641,6 +2762,7 @@ class CarPlayerViewModel(
     payload.customEqPresets.forEach { preset ->
       EqualizerPresetRepository.saveCustomPreset(preset)
     }
+    refreshCustomEqPresets()
     payload.selectedEqPresetId?.let { targetEqId ->
       val matchedEq = EqualizerPresetRepository.getAllPresets().find { it.id == targetEqId }
         ?: payload.customEqPresets.find { it.id == targetEqId }
@@ -2662,6 +2784,8 @@ class CarPlayerViewModel(
     toggleAutoHideControlsBar(payload.isAutoHideControlsBarEnabled)
     toggleAudioFade(payload.isAudioFadeEnabled)
     toggleReplayGain(payload.isReplayGainEnabled)
+    toggleEqEnabled(payload.isEqEnabled)
+    toggleAntiClipping(payload.isAntiClippingEnabled)
     setStereoBalance(payload.stereoBalance)
     setGalaSensitivity(GalaSensitivity.fromName(payload.galaSensitivityName))
     LyricFontSize.entries.firstOrNull { it.name == payload.lyricFontSizeName }?.let {
@@ -2759,9 +2883,17 @@ class CarPlayerViewModel(
     try {
       val ctx = CarApplication.safeContext ?: CarApplication.instance
       EqualizerPresetRepository.init(ctx)
+      refreshCustomEqPresets()
       val savedPreset = EqualizerPresetRepository.getSelectedPreset()
       _activeEqualizer.value = savedPreset
-      playerEngine?.applyEqualizerPreset(savedPreset.bands, savedPreset.bassBoost)
+      playerEngine?.setEqualizerEnabled(_isEqEnabled.value)
+      playerEngine?.setAntiClippingEnabled(_isAntiClippingEnabled.value)
+      playerEngine?.applyEqualizerPreset(
+        bands = savedPreset.bands,
+        bassBoostStrength = savedPreset.bassBoost,
+        surroundStrength = savedPreset.surroundStage,
+        loudnessStrength = savedPreset.loudnessBoost
+      )
     } catch (_: Throwable) {}
   }
 
@@ -2796,6 +2928,8 @@ class CarPlayerViewModel(
     private const val KEY_AUTO_HIDE_CONTROLS_BAR = "auto_hide_controls_bar"
     private const val KEY_AUDIO_FADE_ENABLED = "audio_fade_enabled"
     private const val KEY_REPLAY_GAIN_ENABLED = "replay_gain_enabled"
+    private const val KEY_EQ_ENABLED = "eq_enabled"
+    private const val KEY_ANTI_CLIPPING_ENABLED = "anti_clipping_enabled"
     private const val KEY_STEREO_BALANCE = "stereo_balance"
     private const val KEY_GALA_SENSITIVITY = "gala_sensitivity"
     private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size"

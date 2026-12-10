@@ -339,6 +339,10 @@ private fun CarPlayerMainScreenContent(
   val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsStateWithLifecycle()
   val webDavServers by viewModel.webDavServers.collectAsStateWithLifecycle()
   val activeEqualizer by viewModel.activeEqualizer.collectAsStateWithLifecycle()
+  val customEqPresets by viewModel.customEqPresets.collectAsStateWithLifecycle()
+  val isEqEnabled by viewModel.isEqEnabled.collectAsStateWithLifecycle()
+  val isAntiClippingEnabled by viewModel.isAntiClippingEnabled.collectAsStateWithLifecycle()
+  val audioDspStatus by viewModel.audioDspStatus.collectAsStateWithLifecycle()
   val preloadedTrackId by viewModel.currentPreloadedTrackId.collectAsStateWithLifecycle()
   val isScanningLocal by viewModel.isScanningLocal.collectAsStateWithLifecycle()
   val scanMessage by viewModel.scanMessage.collectAsStateWithLifecycle()
@@ -780,7 +784,17 @@ private fun CarPlayerMainScreenContent(
                 viewModel.updateCustomEqualizerBand(bandIdx, gainDb)
               },
               onUpdateEqualizerBassBoost = { viewModel.updateCustomBassBoost(it) },
+              onUpdateEqualizerSurround = { viewModel.updateCustomSurroundStage(it) },
+              onUpdateEqualizerLoudness = { viewModel.updateCustomLoudnessBoost(it) },
+              onSaveCustomEqualizerPreset = { viewModel.saveCurrentAsCustomPreset(it) },
+              onDeleteCustomEqualizerPreset = { viewModel.deleteCustomPreset(it) },
               onResetEqualizer = { viewModel.resetCustomEqualizer() },
+              customEqPresets = customEqPresets,
+              isEqEnabled = isEqEnabled,
+              isAntiClippingEnabled = isAntiClippingEnabled,
+              audioDspStatus = audioDspStatus,
+              onToggleEqEnabled = { viewModel.toggleEqEnabled() },
+              onToggleAntiClipping = { viewModel.toggleAntiClipping() },
               onToggleAudioFade = { viewModel.toggleAudioFade() },
               onToggleReplayGain = { viewModel.toggleReplayGain() },
               onSetStereoBalance = { viewModel.setStereoBalance(it) },
@@ -854,15 +868,25 @@ private fun CarPlayerMainScreenContent(
         activePreset = activeEqualizer,
         onSelectPreset = { viewModel.setEqualizerPreset(it) },
         onDismiss = { viewModel.toggleEqualizerSheet(false) },
+        customPresets = customEqPresets,
+        isEqEnabled = isEqEnabled,
+        isAntiClippingEnabled = isAntiClippingEnabled,
+        dspHardwareStatus = audioDspStatus,
         isAudioFadeEnabled = isAudioFadeEnabled,
         isReplayGainEnabled = isReplayGainEnabled,
         stereoBalance = stereoBalance,
         galaSensitivity = galaSensitivity,
         currentSpeedKmh = currentSpeedKmh,
+        onToggleEqEnabled = { viewModel.toggleEqEnabled() },
+        onToggleAntiClipping = { viewModel.toggleAntiClipping() },
         onUpdateBand = { bandIdx, gainDb ->
           viewModel.updateCustomEqualizerBand(bandIdx, gainDb)
         },
         onUpdateBassBoost = { viewModel.updateCustomBassBoost(it) },
+        onUpdateSurroundStage = { viewModel.updateCustomSurroundStage(it) },
+        onUpdateLoudnessBoost = { viewModel.updateCustomLoudnessBoost(it) },
+        onSaveCustomPreset = { viewModel.saveCurrentAsCustomPreset(it) },
+        onDeleteCustomPreset = { viewModel.deleteCustomPreset(it) },
         onResetEqualizer = { viewModel.resetCustomEqualizer() },
         onToggleAudioFade = { viewModel.toggleAudioFade() },
         onToggleReplayGain = { viewModel.toggleReplayGain() },

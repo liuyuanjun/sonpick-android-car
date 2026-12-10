@@ -131,7 +131,8 @@ data class EqualizerPreset(
   val bands: List<Float>,
   @StringRes val nameRes: Int? = null,
   @StringRes val shortNameRes: Int? = null,
-  @StringRes val descriptionRes: Int? = null
+  @StringRes val descriptionRes: Int? = null,
+  val loudnessBoost: Float = 0f
 ) {
   fun resolvedName(): String = nameRes?.let { CarStrings.get(it, name) } ?: name
   fun resolvedShortName(): String = shortNameRes?.let { CarStrings.get(it, name.take(6)) } ?: resolvedName()

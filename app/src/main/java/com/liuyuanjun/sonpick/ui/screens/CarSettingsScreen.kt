@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liuyuanjun.sonpick.R
+import com.liuyuanjun.sonpick.engine.AudioDspHardwareStatus
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.model.EqualizerPreset
 import com.liuyuanjun.sonpick.model.LyricFontSize
@@ -134,7 +135,17 @@ fun CarSettingsScreen(
   onToggleAutoNightMode: () -> Unit = {},
   onUpdateEqualizerBand: (Int, Float) -> Unit = { _, _ -> },
   onUpdateEqualizerBassBoost: (Float) -> Unit = {},
+  onUpdateEqualizerSurround: (Float) -> Unit = {},
+  onUpdateEqualizerLoudness: (Float) -> Unit = {},
+  onSaveCustomEqualizerPreset: (String) -> Unit = {},
+  onDeleteCustomEqualizerPreset: (String) -> Unit = {},
   onResetEqualizer: () -> Unit = {},
+  customEqPresets: List<EqualizerPreset> = emptyList(),
+  isEqEnabled: Boolean = true,
+  isAntiClippingEnabled: Boolean = true,
+  audioDspStatus: AudioDspHardwareStatus = AudioDspHardwareStatus(),
+  onToggleEqEnabled: () -> Unit = {},
+  onToggleAntiClipping: () -> Unit = {},
   onToggleAudioFade: () -> Unit = {},
   onToggleReplayGain: () -> Unit = {},
   onSetStereoBalance: (Float) -> Unit = {},
@@ -226,6 +237,7 @@ fun CarSettingsScreen(
                 badgeText = tabBadgeText(
                   tab = tab,
                   activeEqualizer = activeEqualizer,
+                  isEqEnabled = isEqEnabled,
                   currentTheme = currentTheme,
                   isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
                   isAutoNightModeEnabled = isAutoNightModeEnabled,
@@ -271,8 +283,18 @@ fun CarSettingsScreen(
               galaSensitivity = galaSensitivity,
               currentSpeedKmh = currentSpeedKmh,
               onSelectEqualizerPreset = onSelectEqualizerPreset,
+              customEqPresets = customEqPresets,
+              isEqEnabled = isEqEnabled,
+              isAntiClippingEnabled = isAntiClippingEnabled,
+              audioDspStatus = audioDspStatus,
+              onToggleEqEnabled = onToggleEqEnabled,
+              onToggleAntiClipping = onToggleAntiClipping,
               onUpdateEqualizerBand = onUpdateEqualizerBand,
               onUpdateEqualizerBassBoost = onUpdateEqualizerBassBoost,
+              onUpdateEqualizerSurround = onUpdateEqualizerSurround,
+              onUpdateEqualizerLoudness = onUpdateEqualizerLoudness,
+              onSaveCustomEqualizerPreset = onSaveCustomEqualizerPreset,
+              onDeleteCustomEqualizerPreset = onDeleteCustomEqualizerPreset,
               onResetEqualizer = onResetEqualizer,
               onToggleAudioFade = onToggleAudioFade,
               onToggleReplayGain = onToggleReplayGain,
@@ -347,8 +369,18 @@ fun CarSettingsScreen(
               galaSensitivity = galaSensitivity,
               currentSpeedKmh = currentSpeedKmh,
               onSelectEqualizerPreset = onSelectEqualizerPreset,
+              customEqPresets = customEqPresets,
+              isEqEnabled = isEqEnabled,
+              isAntiClippingEnabled = isAntiClippingEnabled,
+              audioDspStatus = audioDspStatus,
+              onToggleEqEnabled = onToggleEqEnabled,
+              onToggleAntiClipping = onToggleAntiClipping,
               onUpdateEqualizerBand = onUpdateEqualizerBand,
               onUpdateEqualizerBassBoost = onUpdateEqualizerBassBoost,
+              onUpdateEqualizerSurround = onUpdateEqualizerSurround,
+              onUpdateEqualizerLoudness = onUpdateEqualizerLoudness,
+              onSaveCustomEqualizerPreset = onSaveCustomEqualizerPreset,
+              onDeleteCustomEqualizerPreset = onDeleteCustomEqualizerPreset,
               onResetEqualizer = onResetEqualizer,
               onToggleAudioFade = onToggleAudioFade,
               onToggleReplayGain = onToggleReplayGain,
@@ -398,8 +430,18 @@ private fun SettingsTabContentHost(
   galaSensitivity: GalaSensitivity,
   currentSpeedKmh: Int,
   onSelectEqualizerPreset: (EqualizerPreset) -> Unit,
+  customEqPresets: List<EqualizerPreset>,
+  isEqEnabled: Boolean,
+  isAntiClippingEnabled: Boolean,
+  audioDspStatus: AudioDspHardwareStatus,
+  onToggleEqEnabled: () -> Unit,
+  onToggleAntiClipping: () -> Unit,
   onUpdateEqualizerBand: (Int, Float) -> Unit,
   onUpdateEqualizerBassBoost: (Float) -> Unit,
+  onUpdateEqualizerSurround: (Float) -> Unit,
+  onUpdateEqualizerLoudness: (Float) -> Unit,
+  onSaveCustomEqualizerPreset: (String) -> Unit,
+  onDeleteCustomEqualizerPreset: (String) -> Unit,
   onResetEqualizer: () -> Unit,
   onToggleAudioFade: () -> Unit,
   onToggleReplayGain: () -> Unit,
@@ -427,13 +469,23 @@ private fun SettingsTabContentHost(
       EqualizerSettingsContent(
         activePreset = activeEqualizer,
         onSelectPreset = onSelectEqualizerPreset,
+        customPresets = customEqPresets,
+        isEqEnabled = isEqEnabled,
+        isAntiClippingEnabled = isAntiClippingEnabled,
+        dspHardwareStatus = audioDspStatus,
         isAudioFadeEnabled = isAudioFadeEnabled,
         isReplayGainEnabled = isReplayGainEnabled,
         stereoBalance = stereoBalance,
         galaSensitivity = galaSensitivity,
         currentSpeedKmh = currentSpeedKmh,
+        onToggleEqEnabled = onToggleEqEnabled,
+        onToggleAntiClipping = onToggleAntiClipping,
         onUpdateBand = onUpdateEqualizerBand,
         onUpdateBassBoost = onUpdateEqualizerBassBoost,
+        onUpdateSurroundStage = onUpdateEqualizerSurround,
+        onUpdateLoudnessBoost = onUpdateEqualizerLoudness,
+        onSaveCustomPreset = onSaveCustomEqualizerPreset,
+        onDeleteCustomPreset = onDeleteCustomEqualizerPreset,
         onResetEqualizer = onResetEqualizer,
         onToggleAudioFade = onToggleAudioFade,
         onToggleReplayGain = onToggleReplayGain,
@@ -1191,6 +1243,7 @@ private fun tabTestTag(tab: SettingsTab): String = when (tab) {
 private fun tabBadgeText(
   tab: SettingsTab,
   activeEqualizer: EqualizerPreset,
+  isEqEnabled: Boolean,
   currentTheme: CarThemePreset,
   isAutoCoverThemeEnabled: Boolean,
   isAutoNightModeEnabled: Boolean,
@@ -1199,7 +1252,11 @@ private fun tabBadgeText(
   sleepTimerRemainingMin: Int,
   isReverseMuted: Boolean
 ): String? = when (tab) {
-  SettingsTab.EQUALIZER -> activeEqualizer.shortNameRes?.let { stringResource(it) } ?: activeEqualizer.resolvedShortName()
+  SettingsTab.EQUALIZER -> if (!isEqEnabled) {
+    stringResource(R.string.eq_master_bypass)
+  } else {
+    activeEqualizer.shortNameRes?.let { stringResource(it) } ?: activeEqualizer.resolvedShortName()
+  }
   SettingsTab.THEME -> when {
     currentTheme.isStealthNightMode -> stringResource(R.string.settings_badge_dark)
     isAutoNightModeEnabled -> stringResource(R.string.settings_badge_auto_night)
