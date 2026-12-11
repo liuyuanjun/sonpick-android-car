@@ -146,10 +146,11 @@ fun CarSideNavBar(
       .fillMaxHeight()
       .background(
         if (isTranslucentBackdrop) {
-          Brush.horizontalGradient(
+          // Clean, airy uniform veil (no dated black gradient) so cover diffusion flows seamlessly
+          Brush.verticalGradient(
             colors = listOf(
-              Color.Black.copy(alpha = 0.24f),
-              Color.Black.copy(alpha = 0.14f)
+              Color.White.copy(alpha = 0.04f),
+              Color.Black.copy(alpha = 0.06f)
             )
           )
         } else {
@@ -220,7 +221,12 @@ fun CarSideNavBar(
         horizontalAlignment = Alignment.CenterHorizontally
       ) {
         val badgeBorderColor by animateColorAsState(
-          targetValue = if (isNowPlayingActive) themePrimary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+          targetValue = when {
+            isTranslucentBackdrop && isNowPlayingActive -> themePrimary.copy(alpha = 0.65f)
+            isTranslucentBackdrop -> Color.White.copy(alpha = 0.22f)
+            isNowPlayingActive -> themePrimary.copy(alpha = 0.65f)
+            else -> Color.White.copy(alpha = 0.10f)
+          },
           animationSpec = tween(durationMillis = 200),
           label = "brand_badge_border"
         )
@@ -230,15 +236,24 @@ fun CarSideNavBar(
             .size(width = 50.dp, height = brandBadgeHeight)
             .clip(RoundedCornerShape(if (isCompact) 10.dp else 12.dp))
             .background(
-              Brush.linearGradient(
-                colors = listOf(
-                  themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
-                  CarSurfaceVariant
+              if (isTranslucentBackdrop) {
+                Brush.linearGradient(
+                  colors = listOf(
+                    Color.White.copy(alpha = if (isNowPlayingActive) 0.18f else 0.11f),
+                    themePrimary.copy(alpha = if (isNowPlayingActive) 0.20f else 0.08f)
+                  )
                 )
-              )
+              } else {
+                Brush.linearGradient(
+                  colors = listOf(
+                    themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
+                    CarSurfaceVariant
+                  )
+                )
+              }
             )
             .border(
-              width = 1.dp,
+              width = if (isTranslucentBackdrop) 0.8.dp else 1.dp,
               color = badgeBorderColor,
               shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
             )
@@ -266,7 +281,7 @@ fun CarSideNavBar(
               fontSize = if (isCompact) 9.5.sp else 10.5.sp,
               lineHeight = if (isCompact) 11.sp else 12.sp,
               fontWeight = FontWeight.ExtraBold,
-              color = CarTextPrimary,
+              color = if (isTranslucentBackdrop) Color.White else CarTextPrimary,
               letterSpacing = 0.2.sp,
               maxLines = 1,
               softWrap = false,
@@ -284,7 +299,7 @@ fun CarSideNavBar(
             fontSize = if (isCompact) 10.sp else 11.sp,
             fontWeight = FontWeight.Medium,
             fontFamily = FontFamily.Monospace,
-            color = CarTextSecondary,
+            color = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.78f) else CarTextSecondary,
             style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
           )
         }
@@ -305,6 +320,7 @@ fun CarSideNavBar(
           label = stringResource(R.string.nav_library),
           isActive = isMusicLibraryOpen,
           activeColor = themePrimary,
+          isTranslucentBackdrop = isTranslucentBackdrop,
           itemHeight = navItemHeight,
           iconSize = navIconSize,
           compact = isCompact,
@@ -318,6 +334,7 @@ fun CarSideNavBar(
           label = stringResource(R.string.nav_cloud),
           isActive = isWebDavOpen,
           activeColor = themePrimary,
+          isTranslucentBackdrop = isTranslucentBackdrop,
           itemHeight = navItemHeight,
           iconSize = navIconSize,
           compact = isCompact,
@@ -331,6 +348,7 @@ fun CarSideNavBar(
           label = stringResource(R.string.nav_hud),
           isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
           activeColor = themePrimary,
+          isTranslucentBackdrop = isTranslucentBackdrop,
           itemHeight = navItemHeight,
           iconSize = navIconSize,
           compact = isCompact,
@@ -356,6 +374,7 @@ fun CarSideNavBar(
           label = stringResource(R.string.nav_settings),
           isActive = isSettingsOpen,
           activeColor = themePrimary,
+          isTranslucentBackdrop = isTranslucentBackdrop,
           itemHeight = navItemHeight,
           iconSize = navIconSize,
           compact = isCompact,
@@ -375,6 +394,7 @@ fun CarSideNavBar(
         isNowPlayingActive = isNowPlayingActive,
         isControlsBarHidden = isControlsBarHidden,
         isLiteMode = isLiteMode,
+        isTranslucentBackdrop = isTranslucentBackdrop,
         activeColor = themePrimary,
         outerSize = orbOuterSize,
         discSize = orbDiscSize,
@@ -410,6 +430,7 @@ internal fun NavRailNowPlayingOrb(
   isControlsBarHidden: Boolean,
   isLiteMode: Boolean,
   activeColor: Color,
+  isTranslucentBackdrop: Boolean = false,
   outerSize: Dp = 54.dp,
   discSize: Dp = 48.dp,
   expandIcon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -454,6 +475,7 @@ internal fun NavRailNowPlayingOrb(
       isBarTucked -> activeColor
       !isNowPlayingActive && isPlaying -> activeColor
       !isNowPlayingActive -> activeColor.copy(alpha = 0.65f)
+      isTranslucentBackdrop -> Color.White.copy(alpha = 0.34f)
       else -> CarBorder.copy(alpha = 0.72f)
     },
     animationSpec = tween(durationMillis = 220),
@@ -545,35 +567,42 @@ internal fun NavRailNowPlayingOrb(
         modifier = Modifier
           .size(if (isCompactOrb) 8.dp else 10.dp)
           .clip(CircleShape)
-          .background(CarBg.copy(alpha = 0.92f))
+          .background(if (isTranslucentBackdrop) Color.Black.copy(alpha = 0.55f) else CarBg.copy(alpha = 0.92f))
           .border(
             width = 1.dp,
-            color = if (showOrbProgressArc) CarBorder.copy(alpha = 0.7f) else ringColor.copy(alpha = 0.8f),
+            color = when {
+              isTranslucentBackdrop -> Color.White.copy(alpha = 0.55f)
+              showOrbProgressArc -> CarBorder.copy(alpha = 0.7f)
+              else -> ringColor.copy(alpha = 0.8f)
+            },
             shape = CircleShape
           )
       )
     }
 
-    // Bottom-right micro badge: unclipped by outer circle, sits cleanly on the rim with a dark cutout border
+    // Bottom-right micro badge: unclipped by outer circle, sits cleanly on the rim with a cutout border
     val badgeBgColor = when {
       isBarTucked -> activeColor
       !isNowPlayingActive && isPlaying -> activeColor
+      isTranslucentBackdrop -> Color.White.copy(alpha = 0.22f)
       else -> CarSurfaceVariant
     }
     val badgeIconTint = when {
-      isBarTucked -> MaterialTheme.colorScheme.onPrimary
-      !isNowPlayingActive && isPlaying -> MaterialTheme.colorScheme.onPrimary
+      isBarTucked -> if (isTranslucentBackdrop) Color(0xFF0A1018) else MaterialTheme.colorScheme.onPrimary
+      !isNowPlayingActive && isPlaying -> if (isTranslucentBackdrop) Color(0xFF0A1018) else MaterialTheme.colorScheme.onPrimary
+      isTranslucentBackdrop -> Color.White
       else -> CarTextSecondary
     }
+    val badgeRimColor = if (isTranslucentBackdrop) Color.Black.copy(alpha = 0.35f) else CarBg
     val badgeSize = if (isCompactOrb) 16.dp else 18.dp
     Box(
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .size(badgeSize)
-        .alpha(if (isQuietNowPlaying) 0.72f else 1f)
+        .alpha(if (isQuietNowPlaying) 0.80f else 1f)
         .clip(CircleShape)
         .background(badgeBgColor)
-        .border(1.5.dp, CarBg, CircleShape)
+        .border(1.5.dp, badgeRimColor, CircleShape)
         .then(if (isBarTucked) Modifier.testTag("nav_orb_expand_indicator") else Modifier),
       contentAlignment = Alignment.Center
     ) {
@@ -606,6 +635,7 @@ private fun NavRailItem(
   label: String,
   isActive: Boolean,
   activeColor: Color,
+  isTranslucentBackdrop: Boolean = false,
   itemHeight: Dp = 54.dp,
   iconSize: Dp = 22.dp,
   compact: Boolean = false,
@@ -616,27 +646,47 @@ private fun NavRailItem(
   badgeTestTag: String? = null
 ) {
   val animatedTopBg by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.22f) else Color.Transparent,
+    targetValue = when {
+      isActive && isTranslucentBackdrop -> Color.White.copy(alpha = 0.16f)
+      isActive -> activeColor.copy(alpha = 0.22f)
+      else -> Color.Transparent
+    },
     animationSpec = tween(durationMillis = 200),
     label = "nav_bg_top_anim"
   )
   val animatedBottomBg by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.10f) else Color.Transparent,
+    targetValue = when {
+      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.12f)
+      isActive -> activeColor.copy(alpha = 0.10f)
+      else -> Color.Transparent
+    },
     animationSpec = tween(durationMillis = 200),
     label = "nav_bg_bottom_anim"
   )
   val animatedBorder by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.42f) else Color.Transparent,
+    targetValue = when {
+      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.55f)
+      isActive -> activeColor.copy(alpha = 0.42f)
+      else -> Color.Transparent
+    },
     animationSpec = tween(durationMillis = 200),
     label = "nav_border_anim"
   )
   val iconTint by animateColorAsState(
-    targetValue = if (isActive) activeColor else CarTextSecondary,
+    targetValue = when {
+      isActive -> activeColor
+      isTranslucentBackdrop -> Color.White.copy(alpha = 0.86f)
+      else -> CarTextSecondary
+    },
     animationSpec = tween(durationMillis = 200),
     label = "nav_tint_anim"
   )
   val labelTint by animateColorAsState(
-    targetValue = if (isActive) activeColor else CarTextMuted,
+    targetValue = when {
+      isActive -> activeColor
+      isTranslucentBackdrop -> Color.White.copy(alpha = 0.68f)
+      else -> CarTextMuted
+    },
     animationSpec = tween(durationMillis = 200),
     label = "nav_label_tint_anim"
   )

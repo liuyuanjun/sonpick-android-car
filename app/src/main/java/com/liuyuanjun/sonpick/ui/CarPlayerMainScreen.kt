@@ -583,6 +583,8 @@ private fun CarPlayerMainScreenContent(
             ) {
               ImmersiveCollapsedProgressBarHost(
                 viewModel = viewModel,
+                isTranslucentBackdrop = isCoverAmbienceTranslucent,
+                coverHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null,
                 onWakeControls = {
                   isControlsBarHidden = false
                   controlsInteractionToken++
@@ -947,9 +949,13 @@ private fun CarPlayerMainScreenContent(
           isLiteMode = isLitePerformanceMode,
           isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
           isTranslucentBackdrop = isCoverAmbienceTranslucent,
-          accentHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null,
+          accentHighlightColor = if (isCoverAmbienceSkinActive) effectiveCoverBackdrop.highlightColor else null,
           tuckedProgressArc = {
-            NavOrbProgressRingHost(viewModel = viewModel)
+            NavOrbProgressRingHost(
+              viewModel = viewModel,
+              isTranslucentBackdrop = isCoverAmbienceTranslucent,
+              coverHighlightColor = if (isCoverAmbienceSkinActive) effectiveCoverBackdrop.highlightColor else null
+            )
           },
           onOrbClick = handleOrbClick,
           onToggleMusicLibrary = { viewModel.toggleMusicLibrary() },
@@ -979,9 +985,13 @@ private fun CarPlayerMainScreenContent(
           isLiteMode = isLitePerformanceMode,
           isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
           isTranslucentBackdrop = isCoverAmbienceTranslucent,
-          accentHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null,
+          accentHighlightColor = if (isCoverAmbienceSkinActive) effectiveCoverBackdrop.highlightColor else null,
           tuckedProgressArc = {
-            NavOrbProgressRingHost(viewModel = viewModel)
+            NavOrbProgressRingHost(
+              viewModel = viewModel,
+              isTranslucentBackdrop = isCoverAmbienceTranslucent,
+              coverHighlightColor = if (isCoverAmbienceSkinActive) effectiveCoverBackdrop.highlightColor else null
+            )
           },
           onReturnToNowPlaying = {
             viewModel.returnToNowPlaying()
@@ -1328,11 +1338,15 @@ private fun BottomControlsHost(
 @Composable
 private fun ImmersiveCollapsedProgressBarHost(
   viewModel: CarPlayerViewModel,
+  isTranslucentBackdrop: Boolean = false,
+  coverHighlightColor: androidx.compose.ui.graphics.Color? = null,
   onWakeControls: () -> Unit
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
-  val themePrimary = LocalCarTheme.current.primary
+  val themePrimary = coverHighlightColor ?: LocalCarTheme.current.primary
+  val handleColor = if (isTranslucentBackdrop) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.50f) else CarTextMuted.copy(alpha = 0.45f)
+  val trackColor = if (isTranslucentBackdrop) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f) else CarBorder.copy(alpha = 0.45f)
   val duration = currentMedia.durationSec.coerceAtLeast(1).toFloat()
   val fraction = (currentPos / duration).coerceIn(0f, 1f)
 
@@ -1357,14 +1371,14 @@ private fun ImmersiveCollapsedProgressBarHost(
         .width(38.dp)
         .height(3.5.dp)
         .clip(RoundedCornerShape(2.dp))
-        .background(CarTextMuted.copy(alpha = 0.45f))
+        .background(handleColor)
     )
     Spacer(modifier = Modifier.height(6.dp))
     Box(
       modifier = Modifier
         .fillMaxWidth()
         .height(3.dp)
-        .background(CarBorder.copy(alpha = 0.45f))
+        .background(trackColor)
     ) {
       Box(
         modifier = Modifier
@@ -1378,12 +1392,14 @@ private fun ImmersiveCollapsedProgressBarHost(
 
 @Composable
 private fun NavOrbProgressRingHost(
-  viewModel: CarPlayerViewModel
+  viewModel: CarPlayerViewModel,
+  isTranslucentBackdrop: Boolean = false,
+  coverHighlightColor: androidx.compose.ui.graphics.Color? = null
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
-  val themePrimary = LocalCarTheme.current.primary
-  val trackColor = CarBorder.copy(alpha = 0.55f)
+  val themePrimary = coverHighlightColor ?: LocalCarTheme.current.primary
+  val trackColor = if (isTranslucentBackdrop) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.26f) else CarBorder.copy(alpha = 0.55f)
   val duration = currentMedia.durationSec.coerceAtLeast(1).toFloat()
   val fraction = (currentPos / duration).coerceIn(0f, 1f)
 

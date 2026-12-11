@@ -203,8 +203,8 @@ fun CarControlsBar(
           },
           valueRange = 0f..safeDuration,
           colors = SliderDefaults.colors(
-            thumbColor = if (isTranslucentBackdrop) Color.White else themePrimary,
-            activeTrackColor = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.92f) else themePrimary,
+            thumbColor = themePrimary,
+            activeTrackColor = themePrimary,
             inactiveTrackColor = Color.Transparent
           ),
           modifier = Modifier
@@ -246,6 +246,7 @@ fun CarControlsBar(
             AudioQualitySpecPill(
               mediaItem = currentMedia,
               themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               onClick = onOpenAudioSpecs,
               modifier = Modifier.widthIn(max = 156.dp)
             )
@@ -253,6 +254,7 @@ fun CarControlsBar(
             PlaybackModePill(
               playbackMode = playbackMode,
               themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               iconOnly = availableWidth < 740.dp,
               compact = true,
               onClick = onTogglePlaybackMode
@@ -264,6 +266,7 @@ fun CarControlsBar(
             isPlaying = isPlaying,
             themePrimary = themePrimary,
             isLiteMode = isLiteMode,
+            isTranslucentBackdrop = isTranslucentBackdrop,
             compact = false,
             onPrevious = onPrevious,
             onPlayPauseToggle = onPlayPauseToggle,
@@ -280,12 +283,15 @@ fun CarControlsBar(
               volume = volume,
               isMuted = isMuted,
               themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               sliderWidth = if (availableWidth >= 740.dp) 76.dp else 56.dp,
               onToggleMute = onToggleMute,
               onVolumeChange = onVolumeChange
             )
 
             PlaylistDrawerTriggerPill(
+              themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               compact = availableWidth < 700.dp,
               onClick = onTogglePlaylistDrawer
             )
@@ -304,6 +310,7 @@ fun CarControlsBar(
             AudioQualitySpecPill(
               mediaItem = currentMedia,
               themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               onClick = onOpenAudioSpecs,
               modifier = Modifier.weight(1f, fill = false)
             )
@@ -314,6 +321,7 @@ fun CarControlsBar(
               isPlaying = isPlaying,
               themePrimary = themePrimary,
               isLiteMode = isLiteMode,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               compact = true,
               onPrevious = onPrevious,
               onPlayPauseToggle = onPlayPauseToggle,
@@ -329,6 +337,7 @@ fun CarControlsBar(
             PlaybackModePill(
               playbackMode = playbackMode,
               themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               iconOnly = false,
               compact = true,
               onClick = onTogglePlaybackMode
@@ -338,12 +347,15 @@ fun CarControlsBar(
               volume = volume,
               isMuted = isMuted,
               themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               sliderWidth = 54.dp,
               onToggleMute = onToggleMute,
               onVolumeChange = onVolumeChange
             )
 
             PlaylistDrawerTriggerPill(
+              themePrimary = themePrimary,
+              isTranslucentBackdrop = isTranslucentBackdrop,
               compact = true,
               onClick = onTogglePlaylistDrawer
             )
@@ -358,6 +370,7 @@ fun CarControlsBar(
 private fun AudioQualitySpecPill(
   mediaItem: MediaItem,
   themePrimary: Color,
+  isTranslucentBackdrop: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -375,9 +388,21 @@ private fun AudioQualitySpecPill(
   }
   val isStandby = mediaItem.id.isBlank() || formatBadge == null
   val accentColor = when {
-    isStandby -> CarTextSecondary
+    isStandby -> if (isTranslucentBackdrop) Color.White.copy(alpha = 0.72f) else CarTextSecondary
+    isTranslucentBackdrop -> themePrimary
     isLossless -> CarAmber
     else -> themePrimary
+  }
+  val pillBackground = when {
+    isTranslucentBackdrop -> Color.White.copy(alpha = 0.11f)
+    isStandby -> CarSurfaceVariant.copy(alpha = 0.72f)
+    else -> accentColor.copy(alpha = 0.14f)
+  }
+  val pillBorder = when {
+    isTranslucentBackdrop && isStandby -> Color.White.copy(alpha = 0.18f)
+    isTranslucentBackdrop -> accentColor.copy(alpha = 0.45f)
+    isStandby -> CarBorder.copy(alpha = 0.65f)
+    else -> accentColor.copy(alpha = 0.45f)
   }
   val primaryLabel = formatBadge ?: "Hi-Fi"
 
@@ -392,10 +417,10 @@ private fun AudioQualitySpecPill(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
         .clip(CarUiTokens.CardShape)
-        .background(if (isStandby) CarSurfaceVariant.copy(alpha = 0.72f) else accentColor.copy(alpha = 0.14f))
+        .background(pillBackground)
         .border(
-          width = 0.9.dp,
-          color = if (isStandby) CarBorder.copy(alpha = 0.65f) else accentColor.copy(alpha = 0.45f),
+          width = if (isTranslucentBackdrop) 0.8.dp else 0.9.dp,
+          color = pillBorder,
           shape = CarUiTokens.CardShape
         )
         .padding(horizontal = 10.dp),
@@ -413,7 +438,11 @@ private fun AudioQualitySpecPill(
         fontSize = 11.5.sp,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        color = if (isStandby) CarTextSecondary else accentColor,
+        color = if (isStandby) {
+          if (isTranslucentBackdrop) Color.White.copy(alpha = 0.78f) else CarTextSecondary
+        } else {
+          accentColor
+        },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
       )
@@ -426,11 +455,24 @@ private fun TransportButtonsRow(
   isPlaying: Boolean,
   themePrimary: Color,
   isLiteMode: Boolean,
+  isTranslucentBackdrop: Boolean,
   compact: Boolean,
   onPrevious: () -> Unit,
   onPlayPauseToggle: () -> Unit,
   onNext: () -> Unit
 ) {
+  val skipSurfaceColor = if (isTranslucentBackdrop) {
+    Color.White.copy(alpha = 0.12f)
+  } else {
+    CarSurfaceVariant.copy(alpha = 0.85f)
+  }
+  val skipIconTint = if (isTranslucentBackdrop) Color.White else CarTextPrimary
+  val skipBorderModifier = if (isTranslucentBackdrop) {
+    Modifier.border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+  } else {
+    Modifier
+  }
+
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 12.dp)
@@ -447,13 +489,14 @@ private fun TransportButtonsRow(
         modifier = Modifier
           .size(44.dp)
           .clip(CircleShape)
-          .background(CarSurfaceVariant.copy(alpha = 0.85f)),
+          .background(skipSurfaceColor)
+          .then(skipBorderModifier),
         contentAlignment = Alignment.Center
       ) {
         Icon(
           imageVector = Icons.Default.SkipPrevious,
           contentDescription = stringResource(R.string.controls_prev_cd),
-          tint = CarTextPrimary,
+          tint = skipIconTint,
           modifier = Modifier.size(25.dp)
         )
       }
@@ -481,7 +524,7 @@ private fun TransportButtonsRow(
       Icon(
         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
         contentDescription = stringResource(if (isPlaying) R.string.controls_pause_cd else R.string.controls_play_cd),
-        tint = MaterialTheme.colorScheme.onPrimary,
+        tint = if (isTranslucentBackdrop) Color(0xFF0A1018) else MaterialTheme.colorScheme.onPrimary,
         modifier = Modifier.size(28.dp)
       )
     }
@@ -498,13 +541,14 @@ private fun TransportButtonsRow(
         modifier = Modifier
           .size(44.dp)
           .clip(CircleShape)
-          .background(CarSurfaceVariant.copy(alpha = 0.85f)),
+          .background(skipSurfaceColor)
+          .then(skipBorderModifier),
         contentAlignment = Alignment.Center
       ) {
         Icon(
           imageVector = Icons.Default.SkipNext,
           contentDescription = stringResource(R.string.controls_next_cd),
-          tint = CarTextPrimary,
+          tint = skipIconTint,
           modifier = Modifier.size(25.dp)
         )
       }
@@ -516,6 +560,7 @@ private fun TransportButtonsRow(
 private fun PlaybackModePill(
   playbackMode: PlaybackMode,
   themePrimary: Color,
+  isTranslucentBackdrop: Boolean,
   iconOnly: Boolean,
   compact: Boolean,
   onClick: () -> Unit
@@ -531,7 +576,17 @@ private fun PlaybackModePill(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
         .clip(CarUiTokens.CardShape)
-        .background(CarSurfaceVariant.copy(alpha = 0.75f))
+        .background(
+          if (isTranslucentBackdrop) Color.White.copy(alpha = 0.10f)
+          else CarSurfaceVariant.copy(alpha = 0.75f)
+        )
+        .then(
+          if (isTranslucentBackdrop) {
+            Modifier.border(0.7.dp, Color.White.copy(alpha = 0.16f), CarUiTokens.CardShape)
+          } else {
+            Modifier
+          }
+        )
         .padding(horizontal = if (iconOnly) 11.dp else if (compact) 10.dp else 12.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
@@ -550,7 +605,7 @@ private fun PlaybackModePill(
         Text(
           text = stringResource(if (compact) playbackMode.shortLabelRes else playbackMode.labelRes),
           fontSize = 11.5.sp,
-          color = CarTextPrimary,
+          color = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.94f) else CarTextPrimary,
           fontWeight = FontWeight.Medium,
           maxLines = 1
         )
@@ -564,10 +619,14 @@ private fun VolumeSliderPill(
   volume: Float,
   isMuted: Boolean,
   themePrimary: Color,
+  isTranslucentBackdrop: Boolean,
   sliderWidth: androidx.compose.ui.unit.Dp,
   onToggleMute: () -> Unit,
   onVolumeChange: (Float) -> Unit
 ) {
+  val sliderAccent = if (isTranslucentBackdrop) themePrimary else CarAmber
+  val sliderInactiveTrack = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.24f) else CarBorder
+
   Box(
     modifier = Modifier.defaultMinSize(minHeight = CarUiTokens.MinTouchTarget),
     contentAlignment = Alignment.Center
@@ -577,7 +636,17 @@ private fun VolumeSliderPill(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
         .clip(CarUiTokens.CardShape)
-        .background(CarSurfaceVariant.copy(alpha = 0.75f))
+        .background(
+          if (isTranslucentBackdrop) Color.White.copy(alpha = 0.10f)
+          else CarSurfaceVariant.copy(alpha = 0.75f)
+        )
+        .then(
+          if (isTranslucentBackdrop) {
+            Modifier.border(0.7.dp, Color.White.copy(alpha = 0.16f), CarUiTokens.CardShape)
+          } else {
+            Modifier
+          }
+        )
         .padding(end = 8.dp)
     ) {
       IconButton(
@@ -597,9 +666,9 @@ private fun VolumeSliderPill(
         onValueChange = onVolumeChange,
         valueRange = 0f..1f,
         colors = SliderDefaults.colors(
-          thumbColor = CarAmber,
-          activeTrackColor = CarAmber,
-          inactiveTrackColor = CarBorder
+          thumbColor = sliderAccent,
+          activeTrackColor = sliderAccent,
+          inactiveTrackColor = sliderInactiveTrack
         ),
         modifier = Modifier
           .width(sliderWidth)
@@ -611,6 +680,8 @@ private fun VolumeSliderPill(
 
 @Composable
 private fun PlaylistDrawerTriggerPill(
+  themePrimary: Color,
+  isTranslucentBackdrop: Boolean,
   compact: Boolean,
   onClick: () -> Unit
 ) {
@@ -625,21 +696,31 @@ private fun PlaylistDrawerTriggerPill(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
         .clip(CarUiTokens.CardShape)
-        .background(CarSurfaceVariant.copy(alpha = 0.75f))
+        .background(
+          if (isTranslucentBackdrop) Color.White.copy(alpha = 0.10f)
+          else CarSurfaceVariant.copy(alpha = 0.75f)
+        )
+        .then(
+          if (isTranslucentBackdrop) {
+            Modifier.border(0.7.dp, Color.White.copy(alpha = 0.16f), CarUiTokens.CardShape)
+          } else {
+            Modifier
+          }
+        )
         .padding(horizontal = if (compact) 10.dp else 12.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
       Icon(
         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
         contentDescription = stringResource(R.string.controls_playlist_cd),
-        tint = CarAmber,
+        tint = if (isTranslucentBackdrop) themePrimary else CarAmber,
         modifier = Modifier.size(16.dp)
       )
       Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
       Text(
         text = stringResource(if (compact) R.string.controls_playlist_short else R.string.controls_playlist_cd),
         fontSize = 11.5.sp,
-        color = CarTextPrimary,
+        color = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.94f) else CarTextPrimary,
         fontWeight = FontWeight.Medium,
         maxLines = 1
       )

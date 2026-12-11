@@ -127,8 +127,8 @@ fun CarBottomNavBar(
         if (isTranslucentBackdrop) {
           Brush.verticalGradient(
             colors = listOf(
-              Color.Black.copy(alpha = 0.18f),
-              Color.Black.copy(alpha = 0.34f)
+              Color.Black.copy(alpha = 0.10f),
+              Color.Black.copy(alpha = 0.24f)
             )
           )
         } else {
@@ -165,6 +165,7 @@ fun CarBottomNavBar(
         label = stringResource(R.string.nav_library),
         isActive = isMusicLibraryOpen,
         activeColor = themePrimary,
+        isTranslucentBackdrop = isTranslucentBackdrop,
         onClick = onToggleMusicLibrary,
         testTag = "nav_item_library",
         modifier = Modifier.weight(1f)
@@ -176,6 +177,7 @@ fun CarBottomNavBar(
         label = stringResource(R.string.nav_cloud),
         isActive = isWebDavOpen,
         activeColor = themePrimary,
+        isTranslucentBackdrop = isTranslucentBackdrop,
         onClick = onOpenWebDav,
         testTag = "nav_item_webdav",
         modifier = Modifier.weight(1f)
@@ -194,6 +196,7 @@ fun CarBottomNavBar(
           isNowPlayingActive = isNowPlayingActive,
           isControlsBarHidden = isControlsBarHidden,
           isLiteMode = isLiteMode,
+          isTranslucentBackdrop = isTranslucentBackdrop,
           activeColor = themePrimary,
           outerSize = 54.dp,
           discSize = 46.dp,
@@ -209,6 +212,7 @@ fun CarBottomNavBar(
         label = stringResource(R.string.nav_hud),
         isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
         activeColor = themePrimary,
+        isTranslucentBackdrop = isTranslucentBackdrop,
         onClick = onToggleHudDriving,
         testTag = "nav_item_hud",
         modifier = Modifier.weight(1f)
@@ -220,6 +224,7 @@ fun CarBottomNavBar(
         label = stringResource(R.string.nav_settings),
         isActive = isSettingsOpen,
         activeColor = themePrimary,
+        isTranslucentBackdrop = isTranslucentBackdrop,
         badgeText = settingsBadgeText,
         badgeColor = settingsBadgeColor,
         badgeTestTag = settingsBadgeTag,
@@ -237,6 +242,7 @@ private fun BottomNavDockItem(
   label: String,
   isActive: Boolean,
   activeColor: Color,
+  isTranslucentBackdrop: Boolean = false,
   onClick: () -> Unit,
   testTag: String,
   modifier: Modifier = Modifier,
@@ -245,27 +251,47 @@ private fun BottomNavDockItem(
   badgeTestTag: String? = null
 ) {
   val animatedTopBg by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.20f) else Color.Transparent,
+    targetValue = when {
+      isActive && isTranslucentBackdrop -> Color.White.copy(alpha = 0.16f)
+      isActive -> activeColor.copy(alpha = 0.20f)
+      else -> Color.Transparent
+    },
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_bg_top"
   )
   val animatedBottomBg by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.08f) else Color.Transparent,
+    targetValue = when {
+      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.10f)
+      isActive -> activeColor.copy(alpha = 0.08f)
+      else -> Color.Transparent
+    },
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_bg_bottom"
   )
   val animatedBorder by animateColorAsState(
-    targetValue = if (isActive) activeColor.copy(alpha = 0.38f) else Color.Transparent,
+    targetValue = when {
+      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.50f)
+      isActive -> activeColor.copy(alpha = 0.38f)
+      else -> Color.Transparent
+    },
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_border"
   )
   val iconTint by animateColorAsState(
-    targetValue = if (isActive) activeColor else CarTextSecondary,
+    targetValue = when {
+      isActive -> activeColor
+      isTranslucentBackdrop -> Color.White.copy(alpha = 0.86f)
+      else -> CarTextSecondary
+    },
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_icon_tint"
   )
   val labelTint by animateColorAsState(
-    targetValue = if (isActive) activeColor else CarTextMuted,
+    targetValue = when {
+      isActive -> activeColor
+      isTranslucentBackdrop -> Color.White.copy(alpha = 0.68f)
+      else -> CarTextMuted
+    },
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_label_tint"
   )
