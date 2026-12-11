@@ -74,10 +74,14 @@ import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarThemePresets
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.PlayerSkin
 
 @Composable
 fun CarThemeDialog(
   currentTheme: CarThemePreset,
+  playerSkin: PlayerSkin = PlayerSkin.CLASSIC_COCKPIT,
+  isLitePerformanceMode: Boolean = false,
+  onSelectPlayerSkin: (PlayerSkin) -> Unit = {},
   isAutoCoverThemeEnabled: Boolean = false,
   isCoverThemeApplied: Boolean = false,
   isAutoNightModeEnabled: Boolean = false,
@@ -171,6 +175,9 @@ fun CarThemeDialog(
   ) {
     CarThemeSettingsContent(
       currentTheme = currentTheme,
+      playerSkin = playerSkin,
+      isLitePerformanceMode = isLitePerformanceMode,
+      onSelectPlayerSkin = onSelectPlayerSkin,
       isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
       isCoverThemeApplied = isCoverThemeApplied,
       isAutoNightModeEnabled = isAutoNightModeEnabled,
@@ -187,6 +194,9 @@ fun CarThemeDialog(
 @Composable
 fun CarThemeSettingsContent(
   currentTheme: CarThemePreset,
+  playerSkin: PlayerSkin = PlayerSkin.CLASSIC_COCKPIT,
+  isLitePerformanceMode: Boolean = false,
+  onSelectPlayerSkin: (PlayerSkin) -> Unit = {},
   isAutoCoverThemeEnabled: Boolean = false,
   isCoverThemeApplied: Boolean = false,
   isAutoNightModeEnabled: Boolean = false,
@@ -217,6 +227,16 @@ fun CarThemeSettingsContent(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(vertical = 2.dp)
     ) {
+      // 0. Visual Player Skin Switcher (Classic Cockpit vs Full-Bleed Cover Ambience)
+      item(key = "player_skin_section") {
+        PlayerSkinSelectorSection(
+          selectedSkin = playerSkin,
+          isLitePerformanceMode = isLitePerformanceMode,
+          accentColor = themePrimary,
+          onSelectSkin = onSelectPlayerSkin
+        )
+      }
+
       // 1. Grouped Night Optics & Ambience Card (3 switches consolidated cleanly)
       item(key = "optics_section") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -659,3 +679,240 @@ private fun ThemePresetCard(
     }
   }
 }
+
+@Composable
+private fun PlayerSkinSelectorSection(
+  selectedSkin: PlayerSkin,
+  isLitePerformanceMode: Boolean,
+  accentColor: Color,
+  onSelectSkin: (PlayerSkin) -> Unit
+) {
+  Column(
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("player_skin_selector_section")
+  ) {
+    SettingsSectionHeader(title = stringResource(R.string.settings_section_player_skin))
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      PlayerSkin.entries.forEach { skin ->
+        PlayerSkinPreviewCard(
+          skin = skin,
+          isSelected = selectedSkin == skin,
+          isLitePerformanceMode = isLitePerformanceMode,
+          accentColor = accentColor,
+          onClick = { onSelectSkin(skin) },
+          modifier = Modifier.weight(1f)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun PlayerSkinPreviewCard(
+  skin: PlayerSkin,
+  isSelected: Boolean,
+  isLitePerformanceMode: Boolean,
+  accentColor: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val borderColor by animateColorAsState(
+    targetValue = if (isSelected) accentColor else CarBorder,
+    label = "skin_card_border"
+  )
+  val isCoverFlow = skin == PlayerSkin.COVER_FLOW
+
+  Column(
+    modifier = modifier
+      .defaultMinSize(minHeight = 48.dp)
+      .clip(CarUiTokens.CardShape)
+      .background(if (isSelected) CarSurfaceVariant else CarSurface)
+      .border(
+        width = if (isSelected) 1.6.dp else 0.9.dp,
+        color = borderColor,
+        shape = CarUiTokens.CardShape
+      )
+      .clickable(onClick = onClick)
+      .padding(10.dp)
+      .testTag("player_skin_card_${skin.storageKey}"),
+    verticalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    // Visual miniature preview thumbnail of the playback stage
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(62.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(
+          if (isCoverFlow) {
+            Brush.horizontalGradient(
+              colors = listOf(
+                Color(0xFF435A5F),
+                Color(0xFF7B5B3A),
+                Color(0xFF335261)
+              )
+            )
+          } else {
+            Brush.horizontalGradient(
+              colors = listOf(
+                Color(0xFF0A0F1A),
+                Color(0xFF131B2A),
+                Color(0xFF090D16)
+              )
+            )
+          }
+        )
+        .border(0.7.dp, Color.White.copy(alpha = if (isCoverFlow) 0.22f else 0.10f), RoundedCornerShape(8.dp))
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+      ) {
+        // Miniature left rail hint (translucent in Cover Flow, dark in Classic Cockpit)
+        Box(
+          modifier = Modifier
+            .width(10.dp)
+            .height(50.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+              if (isCoverFlow) Color.Black.copy(alpha = 0.26f)
+              else Color(0xFF141B29)
+            )
+        )
+
+        // Miniature artwork: rounded square poster for Cover Flow / Lite Mode, obsidian vinyl disc for Classic Cockpit
+        if (isCoverFlow || isLitePerformanceMode) {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .background(
+                Brush.verticalGradient(
+                  colors = listOf(Color(0xFF7BB7F2), Color(0xFFD98B48))
+                )
+              )
+              .border(0.8.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+          )
+        } else {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(CircleShape)
+              .background(Color(0xFF161C27))
+              .border(1.dp, accentColor.copy(alpha = 0.55f), CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            Box(
+              modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(
+                  Brush.linearGradient(listOf(accentColor.copy(alpha = 0.75f), Color(0xFF1B3A57)))
+                )
+            )
+          }
+        }
+
+        // Miniature lyric lines on right side
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(0.72f)
+              .height(4.dp)
+              .clip(RoundedCornerShape(2.dp))
+              .background(Color.White.copy(alpha = 0.85f))
+          )
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(0.92f)
+              .height(5.dp)
+              .clip(RoundedCornerShape(2.5.dp))
+              .background(if (isCoverFlow) Color(0xFFFFB24D) else accentColor)
+          )
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(0.62f)
+              .height(3.5.dp)
+              .clip(RoundedCornerShape(2.dp))
+              .background(Color.White.copy(alpha = 0.42f))
+          )
+        }
+      }
+
+      if (isSelected) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(5.dp)
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(accentColor),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = stringResource(R.string.theme_active_cd),
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(12.dp)
+          )
+        }
+      }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Text(
+          text = stringResource(skin.nameRes),
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+          color = if (isSelected) accentColor else CarTextPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f, fill = false)
+        )
+        if (isCoverFlow) {
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(4.dp))
+              .background(accentColor.copy(alpha = 0.16f))
+              .padding(horizontal = 5.dp, vertical = 1.dp)
+          ) {
+            Text(
+              text = stringResource(R.string.skin_cover_flow_badge),
+              fontSize = 9.sp,
+              fontWeight = FontWeight.Bold,
+              color = accentColor,
+              maxLines = 1
+            )
+          }
+        }
+      }
+
+      Text(
+        text = if (!isCoverFlow && isLitePerformanceMode) {
+          stringResource(R.string.skin_classic_cockpit_lite_note)
+        } else {
+          stringResource(skin.descRes)
+        },
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
+        color = CarTextSecondary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
+

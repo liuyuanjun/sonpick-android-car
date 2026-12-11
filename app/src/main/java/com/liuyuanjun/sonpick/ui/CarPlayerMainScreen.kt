@@ -84,7 +84,9 @@ import com.liuyuanjun.sonpick.scanner.LocalMediaScanner
 import com.liuyuanjun.sonpick.ui.components.CarAmbientWaveBackground
 import com.liuyuanjun.sonpick.ui.components.CarBottomNavBar
 import com.liuyuanjun.sonpick.ui.components.CarControlsBar
+import com.liuyuanjun.sonpick.ui.components.CarCoverAmbienceBackground
 import com.liuyuanjun.sonpick.ui.components.CarSideNavBar
+import com.liuyuanjun.sonpick.ui.components.CoverAmbienceStage
 import com.liuyuanjun.sonpick.ui.components.HudDrivingView
 import com.liuyuanjun.sonpick.ui.components.LyricView
 import com.liuyuanjun.sonpick.ui.components.PlaylistDrawer
@@ -109,7 +111,10 @@ import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarSurface
 import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
+import com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette
+import com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.PlayerSkin
 import com.liuyuanjun.sonpick.util.AppLanguage
 import com.liuyuanjun.sonpick.util.AppLocaleManager
 import com.liuyuanjun.sonpick.viewmodel.CarPlayerViewModel
@@ -345,6 +350,8 @@ private fun CarPlayerMainScreenContent(
   val isAutoCoverThemeEnabled by viewModel.isAutoCoverThemeEnabled.collectAsStateWithLifecycle()
   val isCoverThemeApplied by viewModel.isCoverThemeApplied.collectAsStateWithLifecycle()
   val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsStateWithLifecycle()
+  val playerSkin by viewModel.playerSkin.collectAsStateWithLifecycle()
+  val rawCoverBackdrop by viewModel.coverBackdrop.collectAsStateWithLifecycle()
   val webDavServers by viewModel.webDavServers.collectAsStateWithLifecycle()
   val activeEqualizer by viewModel.activeEqualizer.collectAsStateWithLifecycle()
   val customEqPresets by viewModel.customEqPresets.collectAsStateWithLifecycle()
@@ -380,6 +387,20 @@ private fun CarPlayerMainScreenContent(
   val batchDownloadProgress by viewModel.batchDownloadProgress.collectAsStateWithLifecycle()
   val lyricFontSize by viewModel.lyricFontSize.collectAsStateWithLifecycle()
 
+  val effectiveCoverBackdrop = remember(
+    rawCoverBackdrop,
+    currentTheme,
+    currentMedia.gradientStart,
+    currentMedia.gradientEnd
+  ) {
+    val baseBackdrop = rawCoverBackdrop ?: CoverThemeExtractor.buildFallbackBackdrop(
+      theme = currentTheme,
+      gradientStart = currentMedia.gradientStart,
+      gradientEnd = currentMedia.gradientEnd
+    )
+    CoverThemeExtractor.applyNightOptics(baseBackdrop, currentTheme.isStealthNightMode)
+  }
+
   val isNowPlayingStageActive = viewMode == ViewMode.MUSIC &&
     !showMusicLibrary &&
     !showSettingsCenter &&
@@ -393,6 +414,10 @@ private fun CarPlayerMainScreenContent(
     !showSettingsCenter &&
     !showWebDavSheet &&
     !showWebDavConfigScreen
+
+  // Full-bleed translucent cover ambience merges left/bottom nav & controls bar seamlessly into the cover backdrop
+  val isCoverAmbienceSkinActive = playerSkin == PlayerSkin.COVER_FLOW
+  val isCoverAmbienceTranslucent = isCoverAmbienceSkinActive && shouldHostControlsBar
 
   // Immersive Auto-Hide & Manual Orb Tuck state:
   // - Clicking the bottom-left orb manually tucks/expands the bottom controls bar anytime on Now Playing
@@ -458,10 +483,19 @@ private fun CarPlayerMainScreenContent(
       }
     }
 
-    CarAmbientWaveBackground(
-      isPlaying = isPlaying,
-      isLiteMode = isLitePerformanceMode
-    )
+    if (isCoverAmbienceSkinActive && viewMode == ViewMode.MUSIC) {
+      CarCoverAmbienceBackground(
+        backdrop = effectiveCoverBackdrop,
+        isPortrait = useBottomNav,
+        isStealthNightMode = currentTheme.isStealthNightMode,
+        isLiteMode = isLitePerformanceMode
+      )
+    } else {
+      CarAmbientWaveBackground(
+        isPlaying = isPlaying,
+        isLiteMode = isLitePerformanceMode
+      )
+    }
 
     val stageContent: @Composable (Modifier) -> Unit = { stageModifier ->
       // 2. Main Display Area: Unified Stage (All sub-screens keep primary nav & hide bottom controls bar)
@@ -486,6 +520,8 @@ private fun CarPlayerMainScreenContent(
             MainPlaybackStage(
               viewModel = viewModel,
               viewMode = viewMode,
+              playerSkin = playerSkin,
+              coverBackdrop = effectiveCoverBackdrop,
               isWideLayout = isWideLayout,
               isPlaying = isPlaying,
               isLitePerformanceMode = isLitePerformanceMode
@@ -528,7 +564,9 @@ private fun CarPlayerMainScreenContent(
                 BottomControlsHost(
                   viewModel = viewModel,
                   isNowPlayingStageActive = isNowPlayingStageActive,
-                  isLitePerformanceMode = isLitePerformanceMode
+                  isLitePerformanceMode = isLitePerformanceMode,
+                  isTranslucentBackdrop = isCoverAmbienceTranslucent,
+                  coverHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null
                 )
               }
             }
@@ -742,6 +780,7 @@ private fun CarPlayerMainScreenContent(
               activeTab = activeSettingsTab,
               activeEqualizer = activeEqualizer,
               currentTheme = currentTheme,
+              playerSkin = playerSkin,
               isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
               isCoverThemeApplied = isCoverThemeApplied,
               isLitePerformanceMode = isLitePerformanceMode,
@@ -750,6 +789,7 @@ private fun CarPlayerMainScreenContent(
               isReverseMuted = isReverseMuted,
               onSelectTab = { viewModel.selectSettingsTab(it) },
               onSelectEqualizerPreset = { viewModel.setEqualizerPreset(it) },
+              onSelectPlayerSkin = { viewModel.selectPlayerSkin(it) },
               onToggleAutoCoverTheme = { viewModel.toggleAutoCoverTheme() },
               onSelectThemePreset = { viewModel.selectThemePreset(it) },
               onToggleStealthNightMode = { viewModel.toggleStealthNightMode() },
@@ -865,7 +905,9 @@ private fun CarPlayerMainScreenContent(
             BottomControlsHost(
               viewModel = viewModel,
               isNowPlayingStageActive = isNowPlayingStageActive,
-              isLitePerformanceMode = isLitePerformanceMode
+              isLitePerformanceMode = isLitePerformanceMode,
+              isTranslucentBackdrop = isCoverAmbienceTranslucent,
+              coverHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null
             )
           }
         }
@@ -874,6 +916,8 @@ private fun CarPlayerMainScreenContent(
 
     if (useBottomNav) {
       // Portrait Phone & Vertical Head-Unit Shell: Full-width stage above symmetrical 5-slot bottom dock
+      // In Cover Ambience Now Playing, allow the top cover to bleed edge-to-edge behind the status bar
+      val portraitTopBleed = isCoverAmbienceTranslucent
       Column(
         modifier = Modifier.fillMaxSize()
       ) {
@@ -882,7 +926,10 @@ private fun CarPlayerMainScreenContent(
             .weight(1f)
             .fillMaxWidth()
             .windowInsetsPadding(
-              WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+              WindowInsets.safeDrawing.only(
+                if (portraitTopBleed) WindowInsetsSides.Horizontal
+                else WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+              )
             )
         )
 
@@ -899,6 +946,8 @@ private fun CarPlayerMainScreenContent(
           isPlaying = isPlaying,
           isLiteMode = isLitePerformanceMode,
           isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
+          isTranslucentBackdrop = isCoverAmbienceTranslucent,
+          accentHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null,
           tuckedProgressArc = {
             NavOrbProgressRingHost(viewModel = viewModel)
           },
@@ -929,6 +978,8 @@ private fun CarPlayerMainScreenContent(
           isPlaying = isPlaying,
           isLiteMode = isLitePerformanceMode,
           isControlsBarHidden = shouldHostControlsBar && isControlsBarHidden,
+          isTranslucentBackdrop = isCoverAmbienceTranslucent,
+          accentHighlightColor = if (isCoverAmbienceTranslucent) effectiveCoverBackdrop.highlightColor else null,
           tuckedProgressArc = {
             NavOrbProgressRingHost(viewModel = viewModel)
           },
@@ -995,6 +1046,9 @@ private fun CarPlayerMainScreenContent(
     if (showThemeDialog) {
       CarThemeDialog(
         currentTheme = currentTheme,
+        playerSkin = playerSkin,
+        isLitePerformanceMode = isLitePerformanceMode,
+        onSelectPlayerSkin = { viewModel.selectPlayerSkin(it) },
         isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
         isCoverThemeApplied = isCoverThemeApplied,
         onToggleAutoCoverTheme = { viewModel.toggleAutoCoverTheme() },
@@ -1080,6 +1134,8 @@ private fun CarPlayerMainScreenContent(
 private fun MainPlaybackStage(
   viewModel: CarPlayerViewModel,
   viewMode: ViewMode,
+  playerSkin: PlayerSkin,
+  coverBackdrop: CoverBackdropPalette,
   isWideLayout: Boolean,
   isPlaying: Boolean,
   isLitePerformanceMode: Boolean
@@ -1091,7 +1147,25 @@ private fun MainPlaybackStage(
   when (viewMode) {
     ViewMode.MUSIC -> {
       val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
-      if (isWideLayout) {
+      if (playerSkin == PlayerSkin.COVER_FLOW) {
+        CoverAmbienceStage(
+          mediaItem = currentMedia,
+          backdrop = coverBackdrop,
+          isWideLayout = isWideLayout,
+          isPlaying = isPlaying,
+          currentPositionSec = currentPos,
+          lyricOffsetMs = lyricOffsetMs,
+          lyricFontSize = lyricFontSize,
+          isLiteMode = isLitePerformanceMode,
+          onSeekTo = { viewModel.seekTo(it) },
+          onAdjustLyricOffset = { viewModel.adjustLyricOffset(it) },
+          onResetLyricOffset = { viewModel.resetLyricOffset() },
+          onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
+          onSwipeNext = { viewModel.playNext() },
+          onSwipePrevious = { viewModel.playPrevious() },
+          onDoubleTapPlayPause = { viewModel.togglePlayPause() }
+        )
+      } else if (isWideLayout) {
         Row(
           modifier = Modifier
             .fillMaxSize()
@@ -1211,7 +1285,9 @@ private fun MainPlaybackStage(
 private fun BottomControlsHost(
   viewModel: CarPlayerViewModel,
   isNowPlayingStageActive: Boolean,
-  isLitePerformanceMode: Boolean
+  isLitePerformanceMode: Boolean,
+  isTranslucentBackdrop: Boolean = false,
+  coverHighlightColor: androidx.compose.ui.graphics.Color? = null
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -1226,6 +1302,8 @@ private fun BottomControlsHost(
     currentMedia = currentMedia,
     isNowPlayingStageActive = isNowPlayingStageActive,
     isLiteMode = isLitePerformanceMode,
+    isTranslucentBackdrop = isTranslucentBackdrop,
+    coverHighlightColor = coverHighlightColor,
     isPlaying = isPlaying,
     currentPositionSec = currentPos,
     bufferedPositionSec = bufferedPos,

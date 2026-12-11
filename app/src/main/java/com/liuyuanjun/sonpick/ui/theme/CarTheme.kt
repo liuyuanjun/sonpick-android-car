@@ -291,3 +291,36 @@ object CarTheme {
     @Composable
     get() = LocalCarTheme.current
 }
+
+/**
+ * Player stage visual skin decoupled from cockpit color presets and night-vision modes.
+ */
+enum class PlayerSkin(
+  val storageKey: String,
+  @StringRes val nameRes: Int,
+  @StringRes val descRes: Int,
+  private val fallbackName: String
+) {
+  CLASSIC_COCKPIT(
+    storageKey = "classic_cockpit",
+    nameRes = R.string.skin_classic_cockpit_name,
+    descRes = R.string.skin_classic_cockpit_desc,
+    fallbackName = "Classic Cockpit"
+  ),
+  COVER_FLOW(
+    storageKey = "cover_flow",
+    nameRes = R.string.skin_cover_flow_name,
+    descRes = R.string.skin_cover_flow_desc,
+    fallbackName = "Cover Ambience"
+  );
+
+  fun resolvedName(): String = CarStrings.get(nameRes, fallbackName)
+
+  companion object {
+    fun fromStorageKey(key: String?): PlayerSkin? {
+      if (key.isNullOrBlank()) return null
+      return entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) || it.name.equals(key, ignoreCase = true) }
+    }
+  }
+}
+

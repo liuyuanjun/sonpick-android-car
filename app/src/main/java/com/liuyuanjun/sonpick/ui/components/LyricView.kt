@@ -69,10 +69,22 @@ fun LyricView(
   lyricFontSize: LyricFontSize = LyricFontSize.MEDIUM,
   onCycleLyricFontSize: () -> Unit = {},
   isLiteMode: Boolean = false,
+  isCoverAmbienceSkin: Boolean = false,
+  coverHighlightColor: Color? = null,
+  alignStart: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
-  val themePrimary = carTheme.primary
+  val themePrimary = coverHighlightColor ?: carTheme.primary
+  val chipBg = if (isCoverAmbienceSkin) Color.Black.copy(alpha = 0.22f) else CarSurfaceVariant.copy(alpha = 0.6f)
+  val chipMutedBg = if (isCoverAmbienceSkin) Color.Black.copy(alpha = 0.16f) else CarSurfaceVariant.copy(alpha = 0.4f)
+  val chipTextSecondary = if (isCoverAmbienceSkin) Color.White.copy(alpha = 0.84f) else CarTextSecondary
+  val chipTextMuted = if (isCoverAmbienceSkin) Color.White.copy(alpha = 0.66f) else CarTextMuted
+  val inactiveLyricColor = if (isCoverAmbienceSkin) Color.White.copy(alpha = 0.56f) else CarTextSecondary.copy(alpha = 0.65f)
+  val activeTranslationColor = if (isCoverAmbienceSkin) Color.White.copy(alpha = 0.92f) else CarAmber.copy(alpha = 0.95f)
+  val inactiveTranslationColor = if (isCoverAmbienceSkin) Color.White.copy(alpha = 0.45f) else CarTextMuted.copy(alpha = 0.5f)
+  val lyricTextAlign = if (alignStart) TextAlign.Start else TextAlign.Center
+  val lyricHorizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally
 
   val listState = rememberLazyListState()
 
@@ -138,13 +150,13 @@ fun LyricView(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(CarSurfaceVariant.copy(alpha = 0.6f))
+                .background(chipBg)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
                 text = "-0.5s",
                 fontSize = 11.sp,
-                color = CarTextSecondary,
+                color = chipTextSecondary,
                 fontWeight = FontWeight.Medium
               )
             }
@@ -162,8 +174,8 @@ fun LyricView(
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
                 .background(
-                  if (lyricOffsetMs != 0L) themePrimary.copy(alpha = 0.16f)
-                  else CarSurfaceVariant.copy(alpha = 0.4f)
+                  if (lyricOffsetMs != 0L) themePrimary.copy(alpha = 0.22f)
+                  else chipMutedBg
                 )
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
@@ -176,7 +188,7 @@ fun LyricView(
               Text(
                 text = offsetSecText,
                 fontSize = 11.sp,
-                color = if (lyricOffsetMs != 0L) themePrimary else CarTextMuted,
+                color = if (lyricOffsetMs != 0L) themePrimary else chipTextMuted,
                 fontWeight = FontWeight.Medium
               )
             }
@@ -193,13 +205,13 @@ fun LyricView(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(CarSurfaceVariant.copy(alpha = 0.6f))
+                .background(chipBg)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
                 text = "+0.5s",
                 fontSize = 11.sp,
-                color = CarTextSecondary,
+                color = chipTextSecondary,
                 fontWeight = FontWeight.Medium
               )
             }
@@ -216,7 +228,7 @@ fun LyricView(
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(themePrimary.copy(alpha = 0.14f))
+                .background(if (isCoverAmbienceSkin) Color.Black.copy(alpha = 0.22f) else themePrimary.copy(alpha = 0.14f))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
@@ -232,7 +244,11 @@ fun LyricView(
         Spacer(modifier = Modifier.width(1.dp))
       }
 
-      AnimatedAudioSpectrum(isPlaying = isPlaying, isLiteMode = isLiteMode)
+      AnimatedAudioSpectrum(
+        isPlaying = isPlaying,
+        isLiteMode = isLiteMode,
+        barColor = themePrimary
+      )
     }
 
     if (lyrics.isEmpty()) {
@@ -243,7 +259,7 @@ fun LyricView(
         Text(
           text = stringResource(R.string.lyric_no_lyrics_title),
           fontSize = 15.sp,
-          color = CarTextMuted
+          color = chipTextMuted
         )
       }
     } else {
@@ -253,7 +269,7 @@ fun LyricView(
           .fillMaxSize()
           .testTag("lyric_list"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = lyricHorizontalAlignment
       ) {
         itemsIndexed(
           items = lyrics,
@@ -265,20 +281,29 @@ fun LyricView(
             modifier = Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(12.dp))
-              .background(if (isActive) themePrimary.copy(alpha = 0.12f) else Color.Transparent)
+              .background(
+                when {
+                  !isActive -> Color.Transparent
+                  isCoverAmbienceSkin -> Color.Black.copy(alpha = 0.14f)
+                  else -> themePrimary.copy(alpha = 0.12f)
+                }
+              )
               .clickable {
                 manualScrollHoldUntilMs = 0L
                 onSeekTo(lyric.timeSec)
               }
-              .padding(horizontal = 16.dp, vertical = if (isActive) 10.dp else 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+              .padding(
+                horizontal = if (alignStart) 12.dp else 16.dp,
+                vertical = if (isActive) 10.dp else 4.dp
+              ),
+            horizontalAlignment = lyricHorizontalAlignment
           ) {
             Text(
               text = lyric.text,
               fontSize = if (isActive) lyricFontSize.activeSp.sp else lyricFontSize.inactiveSp.sp,
               fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-              color = if (isActive) themePrimary else CarTextSecondary.copy(alpha = 0.65f),
-              textAlign = TextAlign.Center,
+              color = if (isActive) themePrimary else inactiveLyricColor,
+              textAlign = lyricTextAlign,
               lineHeight = if (isActive) (lyricFontSize.activeSp + 8f).sp else (lyricFontSize.inactiveSp + 7.5f).sp
             )
 
@@ -288,8 +313,8 @@ fun LyricView(
                 text = lyric.translation,
                 fontSize = if (isActive) lyricFontSize.translationActiveSp.sp else lyricFontSize.translationInactiveSp.sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Light,
-                color = if (isActive) CarAmber.copy(alpha = 0.95f) else CarTextMuted.copy(alpha = 0.5f),
-                textAlign = TextAlign.Center
+                color = if (isActive) activeTranslationColor else inactiveTranslationColor,
+                textAlign = lyricTextAlign
               )
             }
           }
@@ -303,9 +328,10 @@ fun LyricView(
 fun AnimatedAudioSpectrum(
   isPlaying: Boolean,
   isLiteMode: Boolean = false,
+  barColor: Color? = null,
   modifier: Modifier = Modifier
 ) {
-  val themePrimary = LocalCarTheme.current.primary
+  val themePrimary = barColor ?: LocalCarTheme.current.primary
   val heights = if (isPlaying && !isLiteMode) {
     val infiniteTransition = rememberInfiniteTransition(label = "spectrum")
 

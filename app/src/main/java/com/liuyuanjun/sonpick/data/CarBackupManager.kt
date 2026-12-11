@@ -37,7 +37,8 @@ data class CarAppBackupPayload(
   val stereoBalance: Float = 0f,
   val galaSensitivityName: String = "OFF",
   val lyricFontSizeName: String = "MEDIUM",
-  val appLanguageName: String = "SYSTEM"
+  val appLanguageName: String = "SYSTEM",
+  val playerSkinName: String? = null
 ) {
   companion object {
     const val CURRENT_SCHEMA_VERSION = 1
@@ -134,6 +135,7 @@ object CarBackupManager {
       put("galaSensitivityName", payload.galaSensitivityName)
       put("lyricFontSizeName", payload.lyricFontSizeName)
       put("appLanguageName", payload.appLanguageName)
+      if (!payload.playerSkinName.isNullOrBlank()) put("playerSkinName", payload.playerSkinName)
     }
     root.put("preferences", prefsObj)
 
@@ -272,7 +274,8 @@ object CarBackupManager {
         stereoBalance = prefsObj?.optDouble("stereoBalance", 0.0)?.toFloat()?.coerceIn(-1f, 1f) ?: 0f,
         galaSensitivityName = prefsObj?.optString("galaSensitivityName", "OFF") ?: "OFF",
         lyricFontSizeName = prefsObj?.optString("lyricFontSizeName", "MEDIUM") ?: "MEDIUM",
-        appLanguageName = prefsObj?.optString("appLanguageName", "SYSTEM") ?: "SYSTEM"
+        appLanguageName = prefsObj?.optString("appLanguageName", "SYSTEM") ?: "SYSTEM",
+        playerSkinName = prefsObj?.optString("playerSkinName")?.takeIf { it.isNotBlank() }
       )
     }
   }

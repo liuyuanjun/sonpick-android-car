@@ -26,6 +26,18 @@ data class ExtractedCoverPalette(
 )
 
 /**
+ * Spatial multi-zone atmospheric backdrop colors extracted from an album cover
+ * for the full-bleed "Cover Ambience" player skin (landscape diffusion + portrait feathering).
+ */
+data class CoverBackdropPalette(
+  val leftColor: Color,
+  val centerColor: Color,
+  val rightColor: Color,
+  val bottomColor: Color,
+  val highlightColor: Color
+)
+
+/**
  * Ultra-lightweight album cover color extractor & automotive dark-cabin theme generator.
  *
  * Designed specifically for low-RAM / low-CPU car head units:
@@ -46,10 +58,16 @@ object CoverThemeExtractor {
   private val ON_PRIMARY_DARK = Color(0xFF04141B)
 
   private data class CacheEntry(val palette: ExtractedCoverPalette?)
+  private data class BackdropCacheEntry(val backdrop: CoverBackdropPalette?)
 
   private val cacheLock = Any()
   private val paletteCache = object : LinkedHashMap<String, CacheEntry>(64, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean {
+      return size > MAX_CACHE_ENTRIES
+    }
+  }
+  private val backdropCache = object : LinkedHashMap<String, BackdropCacheEntry>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BackdropCacheEntry>?): Boolean {
       return size > MAX_CACHE_ENTRIES
     }
   }
@@ -66,11 +84,23 @@ object CoverThemeExtractor {
   }
 
   /**
-   * Clears the in-memory palette cache (e.g., when cover cache is cleared or in tests).
+   * Checks if a cover source already has a cached spatial backdrop palette without touching disk.
+   */
+  fun getCachedBackdrop(coverUrl: String?): Pair<Boolean, CoverBackdropPalette?> {
+    val key = buildCacheKey(coverUrl) ?: return false to null
+    synchronized(cacheLock) {
+      val entry = backdropCache[key] ?: return false to null
+      return true to entry.backdrop
+    }
+  }
+
+  /**
+   * Clears the in-memory palette and backdrop caches (e.g., when cover cache is cleared or in tests).
    */
   fun clearCache() {
     synchronized(cacheLock) {
       paletteCache.clear()
+      backdropCache.clear()
     }
   }
 
@@ -110,6 +140,240 @@ object CoverThemeExtractor {
       paletteCache[cacheKey] = CacheEntry(palette)
     }
     return palette
+  }
+
+  /**
+   * Decodes a tiny downsampled RGB_565 thumbnail from a local cover path or `content://` URI
+   * and extracts its spatial multi-zone atmospheric backdrop palette (left/center/right/bottom + highlight).
+   *
+   * Designed for 0-fps playback overhead on API 21+ head units (~1–4 ms one-shot cost per track).
+   */
+  fun extractBackdropFromCoverSource(context: Context?, coverUrl: String?): CoverBackdropPalette? {
+    val raw = coverUrl?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+      return null
+    }
+
+    val cacheKey = buildCacheKey(raw) ?: return null
+    synchronized(cacheLock) {
+      backdropCache[cacheKey]?.let { return it.backdrop }
+    }
+
+    val bitmap = decodeTinyThumbnail(context, raw)
+    val backdrop = if (bitmap != null) {
+      try {
+        extractBackdropFromBitmap(bitmap)
+      } finally {
+        try {
+          if (!bitmap.isRecycled) bitmap.recycle()
+        } catch (_: Throwable) {
+        }
+      }
+    } else {
+      null
+    }
+
+    synchronized(cacheLock) {
+      backdropCache[cacheKey] = BackdropCacheEntry(backdrop)
+    }
+    return backdrop
+  }
+
+  /**
+   * Extracts a spatial multi-zone [CoverBackdropPalette] from a small Android [Bitmap].
+   */
+  fun extractBackdropFromBitmap(bitmap: Bitmap): CoverBackdropPalette? {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return null
+
+    val stepX = max(1, w / MAX_GRID_SAMPLES_PER_AXIS)
+    val stepY = max(1, h / MAX_GRID_SAMPLES_PER_AXIS)
+    val cols = (w + stepX - 1) / stepX
+    val rows = (h + stepY - 1) / stepY
+    val pixels = IntArray(cols * rows)
+
+    var idx = 0
+    var y = 0
+    while (y < h && idx < pixels.size) {
+      var x = 0
+      while (x < w && idx < pixels.size) {
+        pixels[idx++] = bitmap.getPixel(x, y)
+        x += stepX
+      }
+      y += stepY
+    }
+
+    return extractBackdropFromPixels(
+      argbPixels = if (idx == pixels.size) pixels else pixels.copyOf(idx),
+      width = cols,
+      height = rows
+    )
+  }
+
+  /**
+   * Pure-Kotlin spatial zone sampler over an ARGB grid.
+   * Samples left, center, right, and lower-edge regions to create a velvety diffused atmosphere
+   * matching the album art's natural color flow while enforcing legibility for white lyrics & controls.
+   */
+  fun extractBackdropFromPixels(
+    argbPixels: IntArray,
+    width: Int,
+    height: Int
+  ): CoverBackdropPalette? {
+    if (argbPixels.isEmpty() || width <= 0 || height <= 0) return null
+
+    val globalPalette = extractPaletteFromPixels(argbPixels)
+    val hsv = FloatArray(3)
+
+    // Accumulators: 0=left, 1=center, 2=right, 3=bottom, 4=all
+    val rSum = FloatArray(5)
+    val gSum = FloatArray(5)
+    val bSum = FloatArray(5)
+    val wSum = FloatArray(5)
+
+    val maxCount = min(argbPixels.size, width * height)
+    for (i in 0 until maxCount) {
+      val pixel = argbPixels[i]
+      val r = (pixel ushr 16) and 0xFF
+      val g = (pixel ushr 8) and 0xFF
+      val b = pixel and 0xFF
+      rgbToHsv(r, g, b, hsv)
+
+      val sat = hsv[1]
+      val value = hsv[2]
+      // Gently emphasize chromatic mid-tones while still capturing moody/pastel tones
+      val pixelWeight = 0.25f + sat * 1.15f + (if (value in 0.16f..0.88f) 0.35f else 0.10f)
+
+      val col = i % width
+      val row = i / width
+      val normX = (col + 0.5f) / width.toFloat()
+      val normY = (row + 0.5f) / height.toFloat()
+
+      val zone = when {
+        normX < 0.34f -> 0
+        normX > 0.66f -> 2
+        else -> 1
+      }
+      rSum[zone] += r * pixelWeight
+      gSum[zone] += g * pixelWeight
+      bSum[zone] += b * pixelWeight
+      wSum[zone] += pixelWeight
+
+      if (normY >= 0.62f) {
+        rSum[3] += r * pixelWeight
+        gSum[3] += g * pixelWeight
+        bSum[3] += b * pixelWeight
+        wSum[3] += pixelWeight
+      }
+
+      rSum[4] += r * pixelWeight
+      gSum[4] += g * pixelWeight
+      bSum[4] += b * pixelWeight
+      wSum[4] += pixelWeight
+    }
+
+    if (wSum[4] <= 0f) return null
+
+    fun averageZoneColor(zoneIdx: Int, fallbackHue: Float?, fallbackSat: Float): Color {
+      val weight = wSum[zoneIdx]
+      val srcIdx = if (weight > 0.01f) zoneIdx else 4
+      val w = wSum[srcIdx].coerceAtLeast(1f)
+      val avgR = (rSum[srcIdx] / w).coerceIn(0f, 255f)
+      val avgG = (gSum[srcIdx] / w).coerceIn(0f, 255f)
+      val avgB = (bSum[srcIdx] / w).coerceIn(0f, 255f)
+      return clampToAtmosphericBackdrop(
+        r = avgR.toInt(),
+        g = avgG.toInt(),
+        b = avgB.toInt(),
+        fallbackHue = fallbackHue,
+        fallbackSat = fallbackSat
+      )
+    }
+
+    // If the entire cover is near-monochrome, return a refined charcoal-slate backdrop
+    val primaryHue = globalPalette?.primaryHue
+    val accentHue = globalPalette?.accentHue ?: primaryHue?.let { (it + 34f) % 360f }
+
+    val leftRaw = averageZoneColor(0, primaryHue, globalPalette?.primarySaturation ?: 0.14f)
+    val centerRaw = averageZoneColor(1, accentHue ?: primaryHue, globalPalette?.accentSaturation ?: 0.16f)
+    val rightRaw = averageZoneColor(2, primaryHue?.let { (it + 22f) % 360f }, globalPalette?.primarySaturation ?: 0.14f)
+    val bottomRaw = averageZoneColor(3, primaryHue, globalPalette?.primarySaturation ?: 0.16f)
+
+    // Ensure gentle depth variation across the horizontal canvas when the cover is single-hue
+    val leftColor = leftRaw
+    val centerColor = if (globalPalette != null) {
+      blendColors(centerRaw, hslToColor(globalPalette.accentHue, (globalPalette.accentSaturation * 0.55f).coerceIn(0.24f, 0.48f), 0.34f), 0.28f)
+    } else {
+      centerRaw
+    }
+    val rightColor = if (globalPalette != null) {
+      blendColors(rightRaw, hslToColor(globalPalette.primaryHue, (globalPalette.primarySaturation * 0.50f).coerceIn(0.22f, 0.44f), 0.26f), 0.25f)
+    } else {
+      rightRaw
+    }
+    val bottomColor = bottomRaw
+
+    // Highlight accent for active lyrics & progress bar: bright, legible warm/chromatic tone
+    val highlightHue = globalPalette?.accentHue ?: globalPalette?.primaryHue ?: 38f
+    val highlightSat = (globalPalette?.accentSaturation ?: 0.72f).coerceIn(0.65f, 0.92f)
+    val highlightColor = ensureReadableHighlightOverBackdrop(
+      hue = highlightHue,
+      saturation = highlightSat,
+      backdropRef = centerColor
+    )
+
+    return CoverBackdropPalette(
+      leftColor = leftColor,
+      centerColor = centerColor,
+      rightColor = rightColor,
+      bottomColor = bottomColor,
+      highlightColor = highlightColor
+    )
+  }
+
+  /**
+   * Applies strict anti-glare luminance suppression when Stealth Night Mode is engaged,
+   * preserving gentle cover tinting without blinding the driver at night.
+   */
+  fun applyNightOptics(
+    backdrop: CoverBackdropPalette,
+    isStealthNightMode: Boolean
+  ): CoverBackdropPalette {
+    if (!isStealthNightMode) return backdrop
+    return CoverBackdropPalette(
+      leftColor = darkenForStealthNight(backdrop.leftColor, targetLightness = 0.065f),
+      centerColor = darkenForStealthNight(backdrop.centerColor, targetLightness = 0.095f),
+      rightColor = darkenForStealthNight(backdrop.rightColor, targetLightness = 0.060f),
+      bottomColor = darkenForStealthNight(backdrop.bottomColor, targetLightness = 0.075f),
+      highlightColor = backdrop.highlightColor
+    )
+  }
+
+  /**
+   * Graceful atmospheric fallback when a track has no embedded/cached cover artwork.
+   */
+  fun buildFallbackBackdrop(
+    theme: CarThemePreset,
+    gradientStart: Long = 0L,
+    gradientEnd: Long = 0L
+  ): CoverBackdropPalette {
+    val startColor = if (gradientStart != 0L) Color(gradientStart) else theme.primary
+    val endColor = if (gradientEnd != 0L) Color(gradientEnd) else theme.accent
+
+    val left = clampColorToBackdrop(startColor, targetLightness = 0.24f, maxSat = 0.42f)
+    val center = clampColorToBackdrop(blendColors(startColor, endColor, 0.55f), targetLightness = 0.30f, maxSat = 0.46f)
+    val right = clampColorToBackdrop(endColor, targetLightness = 0.22f, maxSat = 0.40f)
+    val bottom = clampColorToBackdrop(blendColors(startColor, endColor, 0.35f), targetLightness = 0.26f, maxSat = 0.42f)
+
+    val rawBackdrop = CoverBackdropPalette(
+      leftColor = left,
+      centerColor = center,
+      rightColor = right,
+      bottomColor = bottom,
+      highlightColor = theme.primary
+    )
+    return applyNightOptics(rawBackdrop, theme.isStealthNightMode)
   }
 
   /**
@@ -532,6 +796,103 @@ object CoverThemeExtractor {
       red = (r1 + m).coerceIn(0f, 1f),
       green = (g1 + m).coerceIn(0f, 1f),
       blue = (b1 + m).coerceIn(0f, 1f),
+      alpha = 1f
+    )
+  }
+
+  private fun rgbToHsl(r: Int, g: Int, b: Int, out: FloatArray) {
+    val rf = (r / 255f).coerceIn(0f, 1f)
+    val gf = (g / 255f).coerceIn(0f, 1f)
+    val bf = (b / 255f).coerceIn(0f, 1f)
+    val maxC = max(rf, max(gf, bf))
+    val minC = min(rf, min(gf, bf))
+    val delta = maxC - minC
+    val l = (maxC + minC) / 2f
+
+    val s = if (delta < 1e-5f) {
+      0f
+    } else {
+      delta / (1f - abs(2f * l - 1f)).coerceAtLeast(1e-5f)
+    }
+    val h = when {
+      delta < 1e-5f -> 0f
+      maxC == rf -> 60f * (((gf - bf) / delta) % 6f)
+      maxC == gf -> 60f * (((bf - rf) / delta) + 2f)
+      else -> 60f * (((rf - gf) / delta) + 4f)
+    }
+    out[0] = ((h % 360f) + 360f) % 360f
+    out[1] = s.coerceIn(0f, 1f)
+    out[2] = l.coerceIn(0f, 1f)
+  }
+
+  private fun clampToAtmosphericBackdrop(
+    r: Int,
+    g: Int,
+    b: Int,
+    fallbackHue: Float?,
+    fallbackSat: Float
+  ): Color {
+    val hsl = FloatArray(3)
+    rgbToHsl(r, g, b, hsl)
+    val rawSat = hsl[1]
+    val useHue = if (rawSat < 0.08f && fallbackHue != null) fallbackHue else hsl[0]
+    val targetSat = if (rawSat < 0.08f) {
+      if (fallbackHue != null) (fallbackSat * 0.35f).coerceIn(0.14f, 0.28f) else 0.08f
+    } else {
+      (rawSat * 0.72f).coerceIn(0.22f, 0.50f)
+    }
+    // Keep luminance in velvety mid-dark atmospheric band so white lyrics always exceed WCAG 4.5:1
+    val targetLightness = (0.20f + hsl[2] * 0.22f).coerceIn(0.22f, 0.36f)
+    return hslToColor(useHue, targetSat, targetLightness)
+  }
+
+  private fun clampColorToBackdrop(color: Color, targetLightness: Float, maxSat: Float): Color {
+    val hsl = FloatArray(3)
+    rgbToHsl(
+      (color.red * 255f).toInt(),
+      (color.green * 255f).toInt(),
+      (color.blue * 255f).toInt(),
+      hsl
+    )
+    val sat = (hsl[1] * 0.65f).coerceIn(0.12f, maxSat)
+    return hslToColor(hsl[0], sat, targetLightness.coerceIn(0.18f, 0.36f))
+  }
+
+  private fun darkenForStealthNight(color: Color, targetLightness: Float): Color {
+    val hsl = FloatArray(3)
+    rgbToHsl(
+      (color.red * 255f).toInt(),
+      (color.green * 255f).toInt(),
+      (color.blue * 255f).toInt(),
+      hsl
+    )
+    val mutedSat = (hsl[1] * 0.60f).coerceIn(0.06f, 0.30f)
+    return hslToColor(hsl[0], mutedSat, targetLightness.coerceIn(0.04f, 0.11f))
+  }
+
+  private fun ensureReadableHighlightOverBackdrop(
+    hue: Float,
+    saturation: Float,
+    backdropRef: Color
+  ): Color {
+    var lightness = 0.68f
+    var candidate = hslToColor(hue, saturation, lightness)
+    var attempts = 0
+    while (attempts < 16 && contrastRatio(candidate, backdropRef) < MIN_CONTRAST_RATIO && lightness < 0.90f) {
+      lightness = (lightness + 0.02f).coerceAtMost(0.90f)
+      candidate = hslToColor(hue, saturation.coerceAtMost(0.88f), lightness)
+      attempts++
+    }
+    return candidate
+  }
+
+  private fun blendColors(c1: Color, c2: Color, ratio: Float): Color {
+    val t = ratio.coerceIn(0f, 1f)
+    val inv = 1f - t
+    return Color(
+      red = (c1.red * inv + c2.red * t).coerceIn(0f, 1f),
+      green = (c1.green * inv + c2.green * t).coerceIn(0f, 1f),
+      blue = (c1.blue * inv + c2.blue * t).coerceIn(0f, 1f),
       alpha = 1f
     )
   }

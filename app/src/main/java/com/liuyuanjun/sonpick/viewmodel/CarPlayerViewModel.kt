@@ -433,6 +433,8 @@ class CarPlayerViewModel(
   val isAutoCoverThemeEnabled: StateFlow<Boolean> = themeController.isAutoCoverThemeEnabled
   val isCoverThemeApplied: StateFlow<Boolean> = themeController.isCoverThemeApplied
   val isAutoNightModeEnabled: StateFlow<Boolean> = themeController.isAutoNightModeEnabled
+  val playerSkin: StateFlow<com.liuyuanjun.sonpick.ui.theme.PlayerSkin> = themeController.playerSkin
+  val coverBackdrop: StateFlow<com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette?> = themeController.coverBackdrop
 
   private var sleepTimerJob: Job? = null
   private var healthMonitorJob: Job? = null
@@ -1837,6 +1839,7 @@ class CarPlayerViewModel(
   // === Theme & Performance Delegation ===
 
   fun selectThemePreset(preset: CarThemePreset) = themeController.selectThemePreset(preset)
+  fun selectPlayerSkin(skin: com.liuyuanjun.sonpick.ui.theme.PlayerSkin) = themeController.selectPlayerSkin(skin)
   fun toggleLitePerformanceMode(enabled: Boolean? = null) = themeController.toggleLitePerformanceMode(enabled)
   fun toggleAutoCoverTheme(enabled: Boolean? = null) = themeController.toggleAutoCoverTheme(enabled)
   fun toggleStealthNightMode() = themeController.toggleStealthNightMode()
@@ -2707,7 +2710,8 @@ class CarPlayerViewModel(
       stereoBalance = _stereoBalance.value,
       galaSensitivityName = _galaSensitivity.value.name,
       lyricFontSizeName = _lyricFontSize.value.name,
-      appLanguageName = _appLanguage.value.name
+      appLanguageName = _appLanguage.value.name,
+      playerSkinName = playerSkin.value.storageKey
     )
     return CarBackupManager.encodeToJson(payload)
   }
@@ -2809,7 +2813,8 @@ class CarPlayerViewModel(
       isStealth = payload.isStealthNightMode,
       isAutoCover = payload.isAutoCoverThemeEnabled,
       isAutoNight = payload.isAutoNightModeEnabled,
-      isLite = payload.isLitePerformanceMode
+      isLite = payload.isLitePerformanceMode,
+      playerSkinKey = payload.playerSkinName
     )
     toggleAutoResumeOnStart(payload.isAutoResumeOnStartEnabled)
     toggleKeepScreenOn(payload.isKeepScreenOnEnabled)

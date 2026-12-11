@@ -114,6 +114,8 @@ fun CarSideNavBar(
   isPlaying: Boolean = false,
   isLiteMode: Boolean = false,
   isControlsBarHidden: Boolean = false,
+  isTranslucentBackdrop: Boolean = false,
+  accentHighlightColor: Color? = null,
   tuckedProgressArc: (@Composable () -> Unit)? = null,
   onReturnToNowPlaying: () -> Unit,
   onOrbClick: () -> Unit = onReturnToNowPlaying,
@@ -124,7 +126,7 @@ fun CarSideNavBar(
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
-  val themePrimary = carTheme.primary
+  val themePrimary = accentHighlightColor ?: carTheme.primary
 
   var currentTimeString by remember {
     mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
@@ -143,12 +145,21 @@ fun CarSideNavBar(
       .width(CarUiTokens.PrimaryNavRailWidth)
       .fillMaxHeight()
       .background(
-        Brush.horizontalGradient(
-          colors = listOf(
-            CarSurface.copy(alpha = 0.98f),
-            CarBg.copy(alpha = 0.95f)
+        if (isTranslucentBackdrop) {
+          Brush.horizontalGradient(
+            colors = listOf(
+              Color.Black.copy(alpha = 0.24f),
+              Color.Black.copy(alpha = 0.14f)
+            )
           )
-        )
+        } else {
+          Brush.horizontalGradient(
+            colors = listOf(
+              CarSurface.copy(alpha = 0.98f),
+              CarBg.copy(alpha = 0.95f)
+            )
+          )
+        }
       )
       .testTag("car_side_nav_bar")
   ) {
@@ -369,6 +380,16 @@ fun CarSideNavBar(
         discSize = orbDiscSize,
         tuckedProgressArc = tuckedProgressArc,
         onClick = onOrbClick
+      )
+    }
+
+    if (isTranslucentBackdrop) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .fillMaxHeight()
+          .width(0.5.dp)
+          .background(Color.White.copy(alpha = 0.14f))
       )
     }
   }

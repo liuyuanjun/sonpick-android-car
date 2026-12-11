@@ -11,8 +11,10 @@ import com.liuyuanjun.sonpick.ui.theme.CarAccentColor
 import java.util.Calendar
 import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarThemePresets
+import com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette
 import com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
 import com.liuyuanjun.sonpick.ui.theme.ExtractedCoverPalette
+import com.liuyuanjun.sonpick.ui.theme.PlayerSkin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,10 +58,21 @@ internal class CarThemeController(
   private val _isCoverThemeApplied = MutableStateFlow(false)
   val isCoverThemeApplied: StateFlow<Boolean> = _isCoverThemeApplied.asStateFlow()
 
+  private fun defaultSkinForHardware(): PlayerSkin {
+    return if (deviceProfile.isLegacyRecommended) PlayerSkin.COVER_FLOW else PlayerSkin.CLASSIC_COCKPIT
+  }
+
   private val _isAutoNightModeEnabled = MutableStateFlow(false)
   val isAutoNightModeEnabled: StateFlow<Boolean> = _isAutoNightModeEnabled.asStateFlow()
 
+  private val _playerSkin = MutableStateFlow(defaultSkinForHardware())
+  val playerSkin: StateFlow<PlayerSkin> = _playerSkin.asStateFlow()
+
+  private val _coverBackdrop = MutableStateFlow<CoverBackdropPalette?>(null)
+  val coverBackdrop: StateFlow<CoverBackdropPalette?> = _coverBackdrop.asStateFlow()
+
   private var coverThemeJob: Job? = null
+  private var coverBackdropJob: Job? = null
   private var coverThemeObserverJob: Job? = null
   private var autoNightMonitorJob: Job? = null
   private var currentMediaProvider: (() -> MediaItem)? = null
@@ -75,7 +88,26 @@ internal class CarThemeController(
           if (_isAutoCoverThemeEnabled.value) {
             applyCoverThemeForCurrentTrack(immediate = false)
           }
+          if (_playerSkin.value == PlayerSkin.COVER_FLOW) {
+            applyCoverBackdropForCurrentTrack(immediate = false)
+          }
         }
+    }
+  }
+
+  fun selectPlayerSkin(skin: PlayerSkin) {
+    if (_playerSkin.value == skin) {
+      if (skin == PlayerSkin.COVER_FLOW && _coverBackdrop.value == null) {
+        applyCoverBackdropForCurrentTrack(immediate = true)
+      }
+      return
+    }
+    _playerSkin.value = skin
+    persistPreferences()
+    if (skin == PlayerSkin.COVER_FLOW) {
+      applyCoverBackdropForCurrentTrack(immediate = true)
+    } else {
+      coverBackdropJob?.cancel()
     }
   }
 
@@ -160,6 +192,7 @@ internal class CarThemeController(
 
   fun resetToDefaultTheme() {
     coverThemeJob?.cancel()
+    coverBackdropJob?.cancel()
     autoNightMonitorJob?.cancel()
     autoNightMonitorJob = null
     activeCoverPalette = null
@@ -168,6 +201,13 @@ internal class CarThemeController(
     _isAutoNightModeEnabled.value = false
     manualBaseTheme = CarThemePresets.defaultPreset
     _currentTheme.value = CarThemePresets.defaultPreset
+    val defaultSkin = defaultSkinForHardware()
+    _playerSkin.value = defaultSkin
+    if (defaultSkin == PlayerSkin.COVER_FLOW) {
+      applyCoverBackdropForCurrentTrack(immediate = true)
+    } else {
+      _coverBackdrop.value = null
+    }
     persistPreferences()
   }
 
@@ -247,6 +287,8 @@ internal class CarThemeController(
       } else {
         deviceProfile.isLegacyRecommended
       }
+      val savedSkin = PlayerSkin.fromStorageKey(prefs.getString(KEY_PLAYER_SKIN, null))
+      _playerSkin.value = savedSkin ?: defaultSkinForHardware()
     } catch (_: Throwable) {}
   }
 
@@ -259,9 +301,11 @@ internal class CarThemeController(
     isStealth: Boolean,
     isAutoCover: Boolean,
     isAutoNight: Boolean,
-    isLite: Boolean?
+    isLite: Boolean?,
+    playerSkinKey: String? = null
   ) {
     coverThemeJob?.cancel()
+    coverBackdropJob?.cancel()
     activeCoverPalette = null
     _isCoverThemeApplied.value = false
     val base = CarThemePresets.presets.find { it.id == presetId } ?: CarThemePresets.defaultPreset
@@ -270,6 +314,9 @@ internal class CarThemeController(
     _isAutoNightModeEnabled.value = isAutoNight
     if (isLite != null) {
       toggleLitePerformanceMode(isLite)
+    }
+    PlayerSkin.fromStorageKey(playerSkinKey)?.let { restoredSkin ->
+      _playerSkin.value = restoredSkin
     }
     if (isAutoNight) {
       startAutoNightMonitor()
@@ -282,6 +329,9 @@ internal class CarThemeController(
     if (isAutoCover) {
       applyCoverThemeForCurrentTrack(immediate = true)
     }
+    if (_playerSkin.value == PlayerSkin.COVER_FLOW) {
+      applyCoverBackdropForCurrentTrack(immediate = true)
+    }
   }
 
   private fun persistPreferences() {
@@ -291,6 +341,7 @@ internal class CarThemeController(
         putBoolean(KEY_THEME_STEALTH_NIGHT, manualBaseTheme.isStealthNightMode)
         putBoolean(KEY_THEME_AUTO_COVER, _isAutoCoverThemeEnabled.value)
         putBoolean(KEY_THEME_AUTO_NIGHT, _isAutoNightModeEnabled.value)
+        putString(KEY_PLAYER_SKIN, _playerSkin.value.storageKey)
         apply()
       }
     } catch (_: Throwable) {}
@@ -356,8 +407,50 @@ internal class CarThemeController(
     }
   }
 
+  private fun applyCoverBackdropForCurrentTrack(immediate: Boolean = false) {
+    coverBackdropJob?.cancel()
+    if (_playerSkin.value != PlayerSkin.COVER_FLOW) return
+
+    val media = currentMediaProvider?.invoke()
+    val coverUrl = media?.coverUrl
+    if (media == null || media.id.isBlank() || media.isVideo || coverUrl.isNullOrBlank()) {
+      _coverBackdrop.value = null
+      return
+    }
+
+    val (cacheHit, cachedBackdrop) = CoverThemeExtractor.getCachedBackdrop(coverUrl)
+    if (cacheHit) {
+      _coverBackdrop.value = cachedBackdrop
+      return
+    }
+
+    if (coverUrl.startsWith("http://", ignoreCase = true) || coverUrl.startsWith("https://", ignoreCase = true)) {
+      _coverBackdrop.value = null
+      return
+    }
+
+    val expectedTrackId = media.id
+    coverBackdropJob = scope.launch {
+      if (!immediate) {
+        delay(if (_isLitePerformanceMode.value) 120L else 50L)
+      }
+      val extracted = withContext(Dispatchers.Default) {
+        val ctx = try {
+          CarApplication.safeContext ?: CarApplication.instance
+        } catch (_: Throwable) {
+          null
+        }
+        CoverThemeExtractor.extractBackdropFromCoverSource(ctx, coverUrl)
+      }
+      val latestMedia = currentMediaProvider?.invoke()
+      if (_playerSkin.value != PlayerSkin.COVER_FLOW || latestMedia?.id != expectedTrackId) return@launch
+      _coverBackdrop.value = extracted
+    }
+  }
+
   fun cancel() {
     coverThemeJob?.cancel()
+    coverBackdropJob?.cancel()
     coverThemeObserverJob?.cancel()
     autoNightMonitorJob?.cancel()
   }
@@ -368,6 +461,7 @@ internal class CarThemeController(
     private const val KEY_THEME_AUTO_COVER = "theme_auto_cover_enabled"
     private const val KEY_THEME_AUTO_NIGHT = "theme_auto_night_enabled"
     private const val KEY_LITE_PERFORMANCE_MODE = "lite_performance_mode_enabled"
+    private const val KEY_PLAYER_SKIN = "player_skin_id"
 
     /**
      * Night anti-glare hours: 19:00 through 06:59 local time, or system dark mode override.

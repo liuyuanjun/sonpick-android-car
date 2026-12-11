@@ -526,6 +526,14 @@
     <string name="theme_auto_night_desc">Automatically enable Stealth Night between 19:00 and 06:00</string>
     <string name="theme_auto_cover_title">Dynamic Cover Ambience</string>
     <string name="theme_auto_cover_desc">Extract album artwork colors to tint the cockpit accent glow</string>
+    <string name="settings_section_player_skin">Player Stage Skin</string>
+    <string name="skin_classic_cockpit_name">Classic Cockpit</string>
+    <string name="skin_classic_cockpit_desc">Dark anti-glare cockpit with ambient waves and vinyl/poster stage</string>
+    <string name="skin_classic_cockpit_lite_note">Lite Mode active: vinyl removed for crisp static square poster</string>
+    <string name="skin_cover_flow_name">Cover Ambience</string>
+    <string name="skin_cover_flow_desc">Full-bleed cover color diffusion with translucent rail &amp; portrait feathering</string>
+    <string name="skin_cover_flow_badge">0-FPS</string>
+    <string name="skin_active_badge">Active</string>
     <string name="theme_presets_header">Cockpit Presets</string>
     <string name="theme_accents_header">Quick Accent Glow</string>
     <string name="theme_swatch_primary">Glow</string>

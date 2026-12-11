@@ -83,6 +83,8 @@ fun CarControlsBar(
   currentMedia: MediaItem = STANDBY_EMPTY_MEDIA,
   isNowPlayingStageActive: Boolean = true,
   isLiteMode: Boolean = false,
+  isTranslucentBackdrop: Boolean = false,
+  coverHighlightColor: Color? = null,
   isPlaying: Boolean,
   currentPositionSec: Float,
   bufferedPositionSec: Float,
@@ -104,18 +106,28 @@ fun CarControlsBar(
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
-  val themePrimary = carTheme.primary
+  val themePrimary = coverHighlightColor ?: carTheme.primary
+  val timeTextColor = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.86f) else CarTextSecondary
 
   Column(
     modifier = modifier
       .fillMaxWidth()
       .background(
-        Brush.verticalGradient(
-          colors = listOf(
-            CarSurface.copy(alpha = 0.80f),
-            CarBg.copy(alpha = 0.92f)
+        if (isTranslucentBackdrop) {
+          Brush.verticalGradient(
+            colors = listOf(
+              Color.Transparent,
+              Color.Black.copy(alpha = 0.26f)
+            )
           )
-        )
+        } else {
+          Brush.verticalGradient(
+            colors = listOf(
+              CarSurface.copy(alpha = 0.80f),
+              CarBg.copy(alpha = 0.92f)
+            )
+          )
+        }
       )
       .padding(horizontal = 14.dp, vertical = 6.dp)
       .testTag("car_controls_bar")
@@ -155,7 +167,7 @@ fun CarControlsBar(
         fontSize = 11.5.sp,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        color = CarTextSecondary
+        color = timeTextColor
       )
 
       Box(
@@ -172,13 +184,13 @@ fun CarControlsBar(
             .fillMaxWidth()
             .height(3.dp)
             .clip(RoundedCornerShape(1.5.dp))
-            .background(CarBorder)
+            .background(if (isTranslucentBackdrop) Color.White.copy(alpha = 0.24f) else CarBorder)
         ) {
           Box(
             modifier = Modifier
               .fillMaxWidth(fraction = bufferFraction)
               .height(3.dp)
-              .background(themePrimary.copy(alpha = 0.35f))
+              .background(themePrimary.copy(alpha = 0.42f))
           )
         }
 
@@ -191,8 +203,8 @@ fun CarControlsBar(
           },
           valueRange = 0f..safeDuration,
           colors = SliderDefaults.colors(
-            thumbColor = themePrimary,
-            activeTrackColor = themePrimary,
+            thumbColor = if (isTranslucentBackdrop) Color.White else themePrimary,
+            activeTrackColor = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.92f) else themePrimary,
             inactiveTrackColor = Color.Transparent
           ),
           modifier = Modifier
@@ -206,7 +218,7 @@ fun CarControlsBar(
         fontSize = 11.5.sp,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        color = CarTextSecondary
+        color = timeTextColor
       )
     }
 

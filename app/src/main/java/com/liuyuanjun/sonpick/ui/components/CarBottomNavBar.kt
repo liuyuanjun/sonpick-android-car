@@ -95,6 +95,8 @@ fun CarBottomNavBar(
   isPlaying: Boolean = false,
   isLiteMode: Boolean = false,
   isControlsBarHidden: Boolean = false,
+  isTranslucentBackdrop: Boolean = false,
+  accentHighlightColor: Color? = null,
   tuckedProgressArc: (@Composable () -> Unit)? = null,
   onOrbClick: () -> Unit,
   onToggleMusicLibrary: () -> Unit,
@@ -104,7 +106,7 @@ fun CarBottomNavBar(
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
-  val themePrimary = carTheme.primary
+  val themePrimary = accentHighlightColor ?: carTheme.primary
 
   val settingsBadgeText = when {
     isReverseMuted -> "R"
@@ -122,12 +124,21 @@ fun CarBottomNavBar(
     modifier = modifier
       .fillMaxWidth()
       .background(
-        Brush.verticalGradient(
-          colors = listOf(
-            CarSurface.copy(alpha = 0.98f),
-            CarBg.copy(alpha = 0.99f)
+        if (isTranslucentBackdrop) {
+          Brush.verticalGradient(
+            colors = listOf(
+              Color.Black.copy(alpha = 0.18f),
+              Color.Black.copy(alpha = 0.34f)
+            )
           )
-        )
+        } else {
+          Brush.verticalGradient(
+            colors = listOf(
+              CarSurface.copy(alpha = 0.98f),
+              CarBg.copy(alpha = 0.99f)
+            )
+          )
+        }
       )
       .testTag("car_bottom_nav_bar")
   ) {
@@ -135,8 +146,8 @@ fun CarBottomNavBar(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(1.dp)
-        .background(CarBorder.copy(alpha = 0.72f))
+        .height(if (isTranslucentBackdrop) 0.5.dp else 1.dp)
+        .background(if (isTranslucentBackdrop) Color.White.copy(alpha = 0.14f) else CarBorder.copy(alpha = 0.72f))
     )
 
     Row(

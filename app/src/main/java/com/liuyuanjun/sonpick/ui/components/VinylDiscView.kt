@@ -163,9 +163,12 @@ fun VinylDiscView(
     }
   }
 
-  // Smooth continuous rotation via InfiniteTransition (test-clock friendly) + non-snapshot holder to freeze on pause
+  // Smooth continuous rotation via InfiniteTransition (test-clock friendly) + non-snapshot holder to freeze on pause.
+  // In Legacy/Lite Performance Mode, vinyl mode is completely removed (always square poster) to avoid static frozen discs
+  // and skip creating the concentric groove Canvas entirely.
+  val effectiveDisplayMode = if (isLiteMode) DiscDisplayMode.POSTER else displayMode
   val spinState = remember { VinylSpinState() }
-  val shouldSpin = !isLiteMode && isPlaying && displayMode == DiscDisplayMode.VINYL
+  val shouldSpin = !isLiteMode && isPlaying && effectiveDisplayMode == DiscDisplayMode.VINYL
 
   if (spinState.wasSpinning && !shouldSpin) {
     spinState.baseAngle = (spinState.baseAngle + spinState.lastDelta) % 360f
@@ -189,7 +192,7 @@ fun VinylDiscView(
   } else {
     0f
   }
-  val spinAngle = if (!isLiteMode && displayMode == DiscDisplayMode.VINYL) {
+  val spinAngle = if (!isLiteMode && effectiveDisplayMode == DiscDisplayMode.VINYL) {
     (spinState.baseAngle + spinDelta) % 360f
   } else {
     0f
@@ -217,7 +220,7 @@ fun VinylDiscView(
       verticalArrangement = Arrangement.Center
     ) {
       // Stage Area: Big Immersive Vinyl Disc / Square Poster + Top-Right Floating Source Pill
-      val stageShape = if (displayMode == DiscDisplayMode.VINYL) CircleShape else RoundedCornerShape(20.dp)
+      val stageShape = if (effectiveDisplayMode == DiscDisplayMode.VINYL) CircleShape else RoundedCornerShape(20.dp)
       val swipeScope = rememberCoroutineScope()
       val dragOffsetX = remember { Animatable(0f) }
       val maxDragPx = with(density) { (stageSize * 0.48f).toPx().coerceAtLeast(88f) }
@@ -374,10 +377,12 @@ fun VinylDiscView(
                   latestOnDoubleTapPlayPause()
                   gestureFeedbackRes = nextFeedbackRes
                 } else {
-                  // Wait briefly to confirm it is not a double-tap before toggling Vinyl/Poster
+                  // Wait briefly to confirm it is not a double-tap before toggling Vinyl/Poster (disabled in Lite Mode)
                   pendingSingleTapJob = swipeScope.launch {
                     delay(DOUBLE_TAP_CONFIRM_WINDOW_MS)
-                    displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+                    if (!isLiteMode) {
+                      displayMode = if (displayMode == DiscDisplayMode.VINYL) DiscDisplayMode.POSTER else DiscDisplayMode.VINYL
+                    }
                     pendingSingleTapJob = null
                   }
                 }
@@ -387,8 +392,8 @@ fun VinylDiscView(
           contentAlignment = Alignment.Center
         ) {
         Crossfade(
-          targetState = displayMode,
-          animationSpec = tween(durationMillis = 350),
+          targetState = effectiveDisplayMode,
+          animationSpec = tween(durationMillis = if (isLiteMode) 0 else 350),
           label = "cover_mode_crossfade"
         ) { mode ->
           when (mode) {

@@ -184,9 +184,58 @@ class CoverThemeExtractorTest {
       assertFalse(viewModel.isAutoCoverThemeEnabled.value)
       assertFalse(viewModel.isCoverThemeApplied.value)
       assertEquals(CarThemePresets.TRACK_RED.primary, viewModel.currentTheme.value.primary)
+
+      // Switching to COVER_FLOW skin extracts & caches spatial backdrop synchronously on cache hit
+      val preExtractedBackdrop = CoverThemeExtractor.extractBackdropFromCoverSource(context, coverFile.absolutePath)
+      assertNotNull(preExtractedBackdrop)
+      viewModel.selectPlayerSkin(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW)
+      assertEquals(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW, viewModel.playerSkin.value)
+      assertEquals(preExtractedBackdrop, viewModel.coverBackdrop.value)
     } finally {
       coverFile.delete()
       CoverThemeExtractor.clearCache()
     }
   }
+
+  @Test
+  fun `spatial cover backdrop preserves distinct left-center-right tones and white lyric legibility`() {
+    val w = 30
+    val h = 20
+    val pixels = IntArray(w * h) { idx ->
+      val col = idx % w
+      when {
+        col < 10 -> 0xFF3E8E9E.toInt() // Cool teal left
+        col < 20 -> 0xFFD98B3A.toInt() // Warm sandstone center
+        else -> 0xFF285575.toInt() // Deep azure right
+      }
+    }
+
+    val backdrop = CoverThemeExtractor.extractBackdropFromPixels(pixels, w, h)
+    assertNotNull(backdrop)
+    val b = backdrop!!
+    assertNotEquals("Left and center zones should reflect distinct album hues", b.leftColor, b.centerColor)
+
+    // White lyrics must stay comfortably legible over every spatial backdrop zone
+    val white = Color.White
+    assertTrue(
+      "White lyric contrast vs left backdrop should be >= 4.5",
+      CoverThemeExtractor.contrastRatio(white, b.leftColor) >= 4.5f
+    )
+    assertTrue(
+      "White lyric contrast vs center backdrop should be >= 4.5",
+      CoverThemeExtractor.contrastRatio(white, b.centerColor) >= 4.5f
+    )
+    assertTrue(
+      "Highlight lyric color contrast vs center backdrop should be >= 4.5",
+      CoverThemeExtractor.contrastRatio(b.highlightColor, b.centerColor) >= 4.5f
+    )
+
+    // Stealth Night Mode strictly suppresses backdrop luminance for night driving
+    val nightBackdrop = CoverThemeExtractor.applyNightOptics(b, isStealthNightMode = true)
+    assertTrue(
+      "Night backdrop center luminance must stay ultra-low anti-glare",
+      CoverThemeExtractor.relativeLuminance(nightBackdrop.centerColor) < 0.025f
+    )
+  }
 }
+

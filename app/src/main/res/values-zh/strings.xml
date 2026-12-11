@@ -526,6 +526,14 @@
     <string name="theme_auto_night_desc">每日 19:00 至次日 06:00 自动启用极暗防眩光座舱</string>
     <string name="theme_auto_cover_title">专辑封面随动氛围光</string>
     <string name="theme_auto_cover_desc">自动提取当前唱片封面主色调，随曲目实时点亮座舱流光</string>
+    <string name="settings_section_player_skin">播放器皮肤</string>
+    <string name="skin_classic_cockpit_name">经典座舱</string>
+    <string name="skin_classic_cockpit_desc">深邃防眩光座舱，丝绸波浪背景与黑胶/海报双态舞台</string>
+    <string name="skin_classic_cockpit_lite_note">极速模式已生效：已移除黑胶，锁定低耗方形封面</string>
+    <string name="skin_cover_flow_name">封面流光</string>
+    <string name="skin_cover_flow_desc">通屏封面漫射背景、半透融合导航栏与竖屏封面羽化</string>
+    <string name="skin_cover_flow_badge">零帧耗</string>
+    <string name="skin_active_badge">使用中</string>
     <string name="theme_presets_header">精选座舱主题</string>
     <string name="theme_accents_header">快捷氛围主光</string>
     <string name="theme_swatch_primary">主光</string>

@@ -101,6 +101,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.PlayerSkin
 import com.liuyuanjun.sonpick.util.AppLanguage
 import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.viewmodel.SettingsTab
@@ -115,6 +116,7 @@ fun CarSettingsScreen(
   activeTab: SettingsTab,
   activeEqualizer: EqualizerPreset,
   currentTheme: CarThemePreset,
+  playerSkin: PlayerSkin = PlayerSkin.CLASSIC_COCKPIT,
   isAutoCoverThemeEnabled: Boolean,
   isCoverThemeApplied: Boolean,
   isLitePerformanceMode: Boolean,
@@ -123,6 +125,7 @@ fun CarSettingsScreen(
   isReverseMuted: Boolean,
   onSelectTab: (SettingsTab) -> Unit,
   onSelectEqualizerPreset: (EqualizerPreset) -> Unit,
+  onSelectPlayerSkin: (PlayerSkin) -> Unit = {},
   onToggleAutoCoverTheme: () -> Unit,
   onSelectThemePreset: (CarThemePreset) -> Unit,
   onToggleStealthNightMode: () -> Unit,
@@ -339,6 +342,9 @@ fun CarSettingsScreen(
             SettingsTab.THEME -> {
               CarThemeSettingsContent(
                 currentTheme = currentTheme,
+                playerSkin = playerSkin,
+                isLitePerformanceMode = isLitePerformanceMode,
+                onSelectPlayerSkin = onSelectPlayerSkin,
                 isAutoCoverThemeEnabled = isAutoCoverThemeEnabled,
                 isCoverThemeApplied = isCoverThemeApplied,
                 isAutoNightModeEnabled = isAutoNightModeEnabled,

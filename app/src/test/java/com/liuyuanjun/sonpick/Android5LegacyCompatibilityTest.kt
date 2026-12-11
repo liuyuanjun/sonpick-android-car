@@ -80,8 +80,18 @@ class Android5LegacyCompatibilityTest {
 
       assertTrue("Android 5.1.1 must auto-enable Lite Performance Mode", viewModel.isLegacyHardwareDetected)
       assertTrue(viewModel.isLitePerformanceMode.value)
+      assertEquals(
+        "Android 5.1.1 legacy head unit should default to 0-fps Cover Ambience skin",
+        com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW,
+        viewModel.playerSkin.value
+      )
 
-      // User can manually toggle Lite Performance Mode off and back on
+      // User can manually switch skins and toggle Lite Performance Mode off and back on
+      viewModel.selectPlayerSkin(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.CLASSIC_COCKPIT)
+      assertEquals(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.CLASSIC_COCKPIT, viewModel.playerSkin.value)
+      viewModel.selectPlayerSkin(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW)
+      assertEquals(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW, viewModel.playerSkin.value)
+
       viewModel.toggleLitePerformanceMode(false)
       assertFalse(viewModel.isLitePerformanceMode.value)
 
@@ -95,10 +105,13 @@ class Android5LegacyCompatibilityTest {
       assertFalse(viewModel.isAutoCoverThemeEnabled.value)
       assertEquals(CarThemePresets.TRACK_RED.id, viewModel.currentTheme.value.id)
 
-      // Pure-Kotlin cover palette extraction runs cleanly on API 22
+      // Pure-Kotlin cover palette & spatial backdrop extraction run cleanly on API 22
       val pixels = IntArray(128) { 0xFF00C853.toInt() }
       val palette = CoverThemeExtractor.extractPaletteFromPixels(pixels)
       assertNotNull(palette)
+      val backdrop = CoverThemeExtractor.extractBackdropFromPixels(pixels, 16, 8)
+      assertNotNull(backdrop)
     }
   }
 }
+
