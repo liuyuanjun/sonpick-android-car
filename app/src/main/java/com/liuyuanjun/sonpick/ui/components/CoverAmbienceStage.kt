@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,8 +55,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -79,12 +82,13 @@ import kotlinx.coroutines.launch
 
 private enum class CoverSwipeCue(
   @StringRes val textRes: Int,
-  val isCommitReady: Boolean
+  val isCommitReady: Boolean,
+  val isNextDirection: Boolean
 ) {
-  RELEASE_NEXT(R.string.disc_release_next, true),
-  RELEASE_PREV(R.string.disc_release_prev, true),
-  SWIPE_LEFT_NEXT(R.string.disc_swipe_left_next, false),
-  SWIPE_RIGHT_PREV(R.string.disc_swipe_right_prev, false)
+  RELEASE_NEXT(R.string.disc_release_next, true, true),
+  RELEASE_PREV(R.string.disc_release_prev, true, false),
+  SWIPE_LEFT_NEXT(R.string.disc_swipe_left_next, false, true),
+  SWIPE_RIGHT_PREV(R.string.disc_swipe_right_prev, false, false)
 }
 
 /**
@@ -95,6 +99,9 @@ private enum class CoverSwipeCue(
  * - Portrait (phone / vertical head unit): Full-bleed edge-to-edge top artwork melting smoothly
  *   into the cover-extracted bottom backdrop via multi-stop vertical feathering, followed by
  *   bold metadata and synced lyrics.
+ * - Dual-layer preloaded cover swipe carousel: reveals the preloaded incoming track's artwork,
+ *   title, and atmospheric colors directly underneath as you drag, completely eliminating harsh
+ *   blue placeholder flashes during track switches.
  */
 @Composable
 fun CoverAmbienceStage(
@@ -114,11 +121,16 @@ fun CoverAmbienceStage(
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
   modifier: Modifier = Modifier,
+  previousMedia: MediaItem? = null,
+  nextMedia: MediaItem? = null,
+  onSwipeProgressChanged: (Float) -> Unit = {},
   lyricContent: (@Composable () -> Unit)? = null
 ) {
   if (isWideLayout) {
     LandscapeCoverAmbienceStage(
       mediaItem = mediaItem,
+      previousMedia = previousMedia,
+      nextMedia = nextMedia,
       backdrop = backdrop,
       isPlaying = isPlaying,
       currentPositionSec = currentPositionSec,
@@ -132,12 +144,15 @@ fun CoverAmbienceStage(
       onSwipeNext = onSwipeNext,
       onSwipePrevious = onSwipePrevious,
       onDoubleTapPlayPause = onDoubleTapPlayPause,
+      onSwipeProgressChanged = onSwipeProgressChanged,
       lyricContent = lyricContent,
       modifier = modifier
     )
   } else {
     PortraitCoverAmbienceStage(
       mediaItem = mediaItem,
+      previousMedia = previousMedia,
+      nextMedia = nextMedia,
       backdrop = backdrop,
       isPlaying = isPlaying,
       currentPositionSec = currentPositionSec,
@@ -151,6 +166,7 @@ fun CoverAmbienceStage(
       onSwipeNext = onSwipeNext,
       onSwipePrevious = onSwipePrevious,
       onDoubleTapPlayPause = onDoubleTapPlayPause,
+      onSwipeProgressChanged = onSwipeProgressChanged,
       lyricContent = lyricContent,
       modifier = modifier
     )
@@ -160,6 +176,8 @@ fun CoverAmbienceStage(
 @Composable
 private fun LandscapeCoverAmbienceStage(
   mediaItem: MediaItem,
+  previousMedia: MediaItem?,
+  nextMedia: MediaItem?,
   backdrop: CoverBackdropPalette,
   isPlaying: Boolean,
   currentPositionSec: Float,
@@ -173,6 +191,7 @@ private fun LandscapeCoverAmbienceStage(
   onSwipeNext: () -> Unit,
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
+  onSwipeProgressChanged: (Float) -> Unit,
   lyricContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
@@ -199,12 +218,15 @@ private fun LandscapeCoverAmbienceStage(
 
       InteractiveCoverArtworkSurface(
         mediaItem = mediaItem,
-        highlightColor = backdrop.highlightColor,
+        previousMedia = previousMedia,
+        nextMedia = nextMedia,
+        backdrop = backdrop,
         isPlaying = isPlaying,
         isLiteMode = isLiteMode,
         onSwipeNext = onSwipeNext,
         onSwipePrevious = onSwipePrevious,
         onDoubleTapPlayPause = onDoubleTapPlayPause,
+        onSwipeProgressChanged = onSwipeProgressChanged,
         modifier = Modifier
           .size(artSize)
           .then(
@@ -298,6 +320,8 @@ private fun LandscapeCoverAmbienceStage(
 @Composable
 private fun PortraitCoverAmbienceStage(
   mediaItem: MediaItem,
+  previousMedia: MediaItem?,
+  nextMedia: MediaItem?,
   backdrop: CoverBackdropPalette,
   isPlaying: Boolean,
   currentPositionSec: Float,
@@ -311,6 +335,7 @@ private fun PortraitCoverAmbienceStage(
   onSwipeNext: () -> Unit,
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
+  onSwipeProgressChanged: (Float) -> Unit,
   lyricContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
@@ -323,7 +348,7 @@ private fun PortraitCoverAmbienceStage(
       .fillMaxSize()
       .testTag("cover_ambience_portrait_stage")
   ) {
-    // Top 46%: Edge-to-edge full-bleed cover art seamlessly melting into backdrop.bottomColor
+    // Top 48%: Edge-to-edge full-bleed cover art seamlessly melting into backdrop.bottomColor
     Box(
       modifier = Modifier
         .fillMaxWidth()
@@ -331,12 +356,15 @@ private fun PortraitCoverAmbienceStage(
     ) {
       InteractiveCoverArtworkSurface(
         mediaItem = mediaItem,
-        highlightColor = backdrop.highlightColor,
+        previousMedia = previousMedia,
+        nextMedia = nextMedia,
+        backdrop = backdrop,
         isPlaying = isPlaying,
         isLiteMode = isLiteMode,
         onSwipeNext = onSwipeNext,
         onSwipePrevious = onSwipePrevious,
         onDoubleTapPlayPause = onDoubleTapPlayPause,
+        onSwipeProgressChanged = onSwipeProgressChanged,
         modifier = Modifier
           .fillMaxSize()
           .testTag("cover_ambience_artwork_card")
@@ -372,7 +400,7 @@ private fun PortraitCoverAmbienceStage(
           )
       )
 
-      // Track Title & Artist resting right inside the feathered transition band (Reference Image 2 style)
+      // Track Title & Artist resting right inside the feathered transition band
       Column(
         modifier = Modifier
           .align(Alignment.BottomStart)
@@ -448,53 +476,74 @@ private fun PortraitCoverAmbienceStage(
 @Composable
 private fun InteractiveCoverArtworkSurface(
   mediaItem: MediaItem,
-  highlightColor: Color,
+  previousMedia: MediaItem?,
+  nextMedia: MediaItem?,
+  backdrop: CoverBackdropPalette,
   isPlaying: Boolean,
   isLiteMode: Boolean,
   onSwipeNext: () -> Unit,
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
+  onSwipeProgressChanged: (Float) -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val context = LocalContext.current
   val density = LocalDensity.current
   val swipeThresholdPx = with(density) { 56.dp.toPx() }
   val latestOnSwipeNext by rememberUpdatedState(onSwipeNext)
   val latestOnSwipePrevious by rememberUpdatedState(onSwipePrevious)
   val latestOnDoubleTapPlayPause by rememberUpdatedState(onDoubleTapPlayPause)
+  val latestOnSwipeProgressChanged by rememberUpdatedState(onSwipeProgressChanged)
   val latestIsPlaying by rememberUpdatedState(isPlaying)
+  val latestPreviousMedia by rememberUpdatedState(previousMedia)
+  val latestNextMedia by rememberUpdatedState(nextMedia)
+
+  val highlightColor = backdrop.highlightColor
+  val cardBaseColor = remember(backdrop.centerColor, backdrop.leftColor) {
+    lerp(backdrop.centerColor, Color(0xFF141821), 0.35f)
+  }
 
   val displayTitle = if (mediaItem.id.isBlank()) stringResource(R.string.standby_title) else mediaItem.title
   val swipeScope = rememberCoroutineScope()
   val dragOffsetX = remember { Animatable(0f) }
+  var containerWidthPx by remember { mutableFloatStateOf(300f) }
   var dragDirectionCue by remember { mutableStateOf<CoverSwipeCue?>(null) }
-  var gestureFeedbackRes by remember { mutableStateOf<Int?>(null) }
+  var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
   var doubleTapWatchJob by remember { mutableStateOf<Job?>(null) }
 
-  LaunchedEffect(gestureFeedbackRes) {
-    if (gestureFeedbackRes != null) {
+  // Reset drag offset cleanly on track change so the newly promoted track settles with zero flash
+  LaunchedEffect(mediaItem.id) {
+    if (dragOffsetX.value != 0f) {
+      dragOffsetX.snapTo(0f)
+    }
+    latestOnSwipeProgressChanged(0f)
+  }
+
+  LaunchedEffect(gestureFeedbackText) {
+    if (gestureFeedbackText != null) {
       delay(900L)
-      gestureFeedbackRes = null
+      gestureFeedbackText = null
     }
   }
 
   val coverModel = remember(mediaItem.coverUrl) { resolveCoilCoverModel(mediaItem.coverUrl) }
   var coverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
 
+  val nextCoverModel = remember(nextMedia?.coverUrl) { resolveCoilCoverModel(nextMedia?.coverUrl) }
+  val prevCoverModel = remember(previousMedia?.coverUrl) { resolveCoilCoverModel(previousMedia?.coverUrl) }
+
+  val pausedText = stringResource(R.string.disc_paused)
+  val resumeText = stringResource(R.string.disc_resume_play)
+  val defaultNextText = stringResource(R.string.disc_next_track)
+  val defaultPrevText = stringResource(R.string.disc_prev_track)
+
   Box(
     modifier = modifier
-      .background(
-        Brush.linearGradient(
-          colors = listOf(
-            Color(mediaItem.gradientStart),
-            Color(mediaItem.gradientEnd)
-          )
-        )
-      )
-      .graphicsLayer {
-        val offset = dragOffsetX.value
-        val dragRatio = (kotlin.math.abs(offset) / 140f).coerceIn(0f, 1f)
-        translationX = offset
-        alpha = (1f - dragRatio * 0.24f).coerceIn(0.72f, 1f)
+      .background(cardBaseColor)
+      .onSizeChanged { size ->
+        if (size.width > 0) {
+          containerWidthPx = size.width.toFloat()
+        }
       }
       .pointerInput(swipeThresholdPx, isLiteMode) {
         var accumulatedDragX = 0f
@@ -512,6 +561,7 @@ private fun InteractiveCoverArtworkSurface(
             accumulatedDragX = 0f
             triggeredInLiteMode = false
             dragDirectionCue = null
+            latestOnSwipeProgressChanged(0f)
             swipeScope.launch {
               if (isLiteMode) dragOffsetX.snapTo(0f)
               else dragOffsetX.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
@@ -522,31 +572,38 @@ private fun InteractiveCoverArtworkSurface(
             accumulatedDragX = 0f
             dragDirectionCue = null
             if (isLiteMode) {
+              latestOnSwipeProgressChanged(0f)
               swipeScope.launch { dragOffsetX.snapTo(0f) }
               return@detectHorizontalDragGestures
             }
+            val exitDistance = containerWidthPx.coerceAtLeast(180f)
             when {
               finalOffset <= -swipeThresholdPx -> {
+                val targetTitle = latestNextMedia?.title?.takeIf { it.isNotBlank() }
                 swipeScope.launch {
-                  dragOffsetX.animateTo(-120f, tween(110))
+                  latestOnSwipeProgressChanged(-1f)
+                  dragOffsetX.animateTo(-exitDistance, tween(135, easing = FastOutSlowInEasing))
                   latestOnSwipeNext()
-                  gestureFeedbackRes = R.string.disc_next_track
-                  dragOffsetX.snapTo(72f)
-                  dragOffsetX.animateTo(0f, spring(0.80f, Spring.StiffnessMediumLow))
+                  gestureFeedbackText = targetTitle ?: defaultNextText
+                  dragOffsetX.snapTo(0f)
+                  latestOnSwipeProgressChanged(0f)
                 }
               }
 
               finalOffset >= swipeThresholdPx -> {
+                val targetTitle = latestPreviousMedia?.title?.takeIf { it.isNotBlank() }
                 swipeScope.launch {
-                  dragOffsetX.animateTo(120f, tween(110))
+                  latestOnSwipeProgressChanged(1f)
+                  dragOffsetX.animateTo(exitDistance, tween(135, easing = FastOutSlowInEasing))
                   latestOnSwipePrevious()
-                  gestureFeedbackRes = R.string.disc_prev_track
-                  dragOffsetX.snapTo(-72f)
-                  dragOffsetX.animateTo(0f, spring(0.80f, Spring.StiffnessMediumLow))
+                  gestureFeedbackText = targetTitle ?: defaultPrevText
+                  dragOffsetX.snapTo(0f)
+                  latestOnSwipeProgressChanged(0f)
                 }
               }
 
               else -> {
+                latestOnSwipeProgressChanged(0f)
                 swipeScope.launch {
                   dragOffsetX.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
                 }
@@ -555,23 +612,28 @@ private fun InteractiveCoverArtworkSurface(
           },
           onHorizontalDrag = { _, dragAmount ->
             accumulatedDragX += dragAmount
+            val maxDrag = (containerWidthPx * 0.72f).coerceAtLeast(120f)
             if (isLiteMode) {
               val clamped = (accumulatedDragX * 0.45f).coerceIn(-48f, 48f)
               swipeScope.launch { dragOffsetX.snapTo(clamped) }
               if (!triggeredInLiteMode) {
                 if (accumulatedDragX <= -swipeThresholdPx) {
                   triggeredInLiteMode = true
+                  val targetTitle = latestNextMedia?.title?.takeIf { it.isNotBlank() }
                   latestOnSwipeNext()
-                  gestureFeedbackRes = R.string.disc_next_track
+                  gestureFeedbackText = targetTitle ?: defaultNextText
                 } else if (accumulatedDragX >= swipeThresholdPx) {
                   triggeredInLiteMode = true
+                  val targetTitle = latestPreviousMedia?.title?.takeIf { it.isNotBlank() }
                   latestOnSwipePrevious()
-                  gestureFeedbackRes = R.string.disc_prev_track
+                  gestureFeedbackText = targetTitle ?: defaultPrevText
                 }
               }
             } else {
-              val damped = accumulatedDragX.coerceIn(-120f, 120f)
+              val damped = accumulatedDragX.coerceIn(-maxDrag, maxDrag)
               swipeScope.launch { dragOffsetX.snapTo(damped) }
+              val normalizedProgress = (damped / (swipeThresholdPx * 2.1f)).coerceIn(-1f, 1f)
+              latestOnSwipeProgressChanged(normalizedProgress)
               dragDirectionCue = when {
                 accumulatedDragX <= -swipeThresholdPx -> CoverSwipeCue.RELEASE_NEXT
                 accumulatedDragX >= swipeThresholdPx -> CoverSwipeCue.RELEASE_PREV
@@ -588,9 +650,9 @@ private fun InteractiveCoverArtworkSurface(
           if (doubleTapWatchJob?.isActive == true) {
             doubleTapWatchJob?.cancel()
             doubleTapWatchJob = null
-            val nextFeedbackRes = if (latestIsPlaying) R.string.disc_paused else R.string.disc_resume_play
+            val nextFeedback = if (latestIsPlaying) pausedText else resumeText
             latestOnDoubleTapPlayPause()
-            gestureFeedbackRes = nextFeedbackRes
+            gestureFeedbackText = nextFeedback
           } else {
             doubleTapWatchJob = swipeScope.launch {
               delay(260L)
@@ -601,65 +663,110 @@ private fun InteractiveCoverArtworkSurface(
       ),
     contentAlignment = Alignment.Center
   ) {
-    if (!coverLoaded) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier.padding(16.dp)
-      ) {
-        Icon(
-          imageVector = Icons.Default.MusicNote,
-          contentDescription = null,
-          tint = Color.White.copy(alpha = 0.85f),
-          modifier = Modifier.size(44.dp)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          text = displayTitle,
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Bold,
-          color = Color.White,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
+    // Under-layer: Preloaded incoming track cover & info revealed seamlessly as current card slides away
+    val currentDrag = dragOffsetX.value
+    val incomingPreviewTrack = when {
+      currentDrag < -2f -> nextMedia
+      currentDrag > 2f -> previousMedia
+      else -> null
     }
-
-    if (coverModel != null) {
-      val context = LocalContext.current
-      val coverRequest = remember(context, coverModel, isLiteMode) {
-        ImageRequest.Builder(context)
-          .data(coverModel)
-          .crossfade(!isLiteMode)
-          .build()
-      }
-      AsyncImage(
-        model = coverRequest,
-        contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
-        contentScale = ContentScale.Crop,
-        onSuccess = { coverLoaded = true },
-        onError = { coverLoaded = false },
-        modifier = Modifier.fillMaxSize()
+    val incomingCoverModel = when {
+      currentDrag < -2f -> nextCoverModel
+      currentDrag > 2f -> prevCoverModel
+      else -> null
+    }
+    if (incomingPreviewTrack != null && incomingPreviewTrack.id != mediaItem.id) {
+      val revealRatio = (kotlin.math.abs(currentDrag) / (containerWidthPx * 0.45f).coerceAtLeast(100f)).coerceIn(0f, 1f)
+      IncomingTrackPreviewCard(
+        track = incomingPreviewTrack,
+        coverModel = incomingCoverModel,
+        fallbackColor = cardBaseColor,
+        isLiteMode = isLiteMode,
+        revealRatio = revealRatio
       )
     }
 
-    val activeCueRes = dragDirectionCue?.textRes ?: gestureFeedbackRes
+    // Top-layer: Active track cover card sliding with finger
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .graphicsLayer {
+          val offset = dragOffsetX.value
+          val dragRatio = (kotlin.math.abs(offset) / containerWidthPx.coerceAtLeast(160f)).coerceIn(0f, 1f)
+          translationX = offset
+          alpha = (1f - dragRatio * 0.18f).coerceIn(0.75f, 1f)
+        }
+        .background(cardBaseColor),
+      contentAlignment = Alignment.Center
+    ) {
+      if (!coverLoaded && coverModel == null) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+          modifier = Modifier.padding(16.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(44.dp)
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = displayTitle,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+
+      if (coverModel != null) {
+        val coverRequest = remember(context, coverModel, isLiteMode) {
+          ImageRequest.Builder(context)
+            .data(coverModel)
+            .crossfade(false) // Preloaded cover swaps instantaneously with zero crossfade bleed-through
+            .build()
+        }
+        AsyncImage(
+          model = coverRequest,
+          contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
+          contentScale = ContentScale.Crop,
+          onSuccess = { coverLoaded = true },
+          onError = { coverLoaded = false },
+          modifier = Modifier.fillMaxSize()
+        )
+      }
+    }
+
+    // Preloaded track title swipe feedback pill
+    val activeCueText = dragDirectionCue?.let { cue ->
+      val baseLabel = stringResource(cue.textRes)
+      val incomingTitle = (if (cue.isNextDirection) nextMedia else previousMedia)
+        ?.title
+        ?.takeIf { it.isNotBlank() && it != mediaItem.title }
+      if (incomingTitle != null) "$baseLabel · $incomingTitle" else baseLabel
+    } ?: gestureFeedbackText
+
     val isCommitReady = dragDirectionCue?.isCommitReady == true
-    val activeCue = activeCueRes?.let { stringResource(it) }
     var retainedCue by remember { mutableStateOf("") }
     var retainedCommit by remember { mutableStateOf(false) }
-    if (activeCue != null) {
-      retainedCue = activeCue
+    if (activeCueText != null) {
+      retainedCue = activeCueText
       retainedCommit = isCommitReady
     }
 
     AnimatedVisibility(
-      visible = activeCue != null,
+      visible = activeCueText != null,
       enter = if (isLiteMode) fadeIn(tween(90))
       else fadeIn(tween(110, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.88f, animationSpec = tween(150)),
       exit = if (isLiteMode) fadeOut(tween(150))
       else fadeOut(tween(160, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
-      modifier = Modifier.align(Alignment.Center)
+      modifier = Modifier
+        .align(Alignment.Center)
+        .padding(horizontal = 12.dp)
     ) {
       Box(
         modifier = Modifier
@@ -670,17 +777,103 @@ private fun InteractiveCoverArtworkSurface(
             color = if (retainedCommit) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f),
             shape = RoundedCornerShape(14.dp)
           )
-          .padding(horizontal = 16.dp, vertical = 8.dp)
+          .padding(horizontal = 14.dp, vertical = 8.dp)
           .testTag("cover_ambience_gesture_feedback")
       ) {
         Text(
           text = retainedCue,
-          fontSize = 14.sp,
+          fontSize = 13.5.sp,
           fontWeight = FontWeight.Bold,
           color = if (retainedCommit) Color(0xFF0A1018) else Color.White,
           maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
           softWrap = false
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun IncomingTrackPreviewCard(
+  track: MediaItem,
+  coverModel: Any?,
+  fallbackColor: Color,
+  isLiteMode: Boolean,
+  revealRatio: Float
+) {
+  val context = LocalContext.current
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .graphicsLayer {
+        val scale = if (isLiteMode) 1f else (0.93f + revealRatio * 0.07f)
+        scaleX = scale
+        scaleY = scale
+        alpha = (0.58f + revealRatio * 0.42f).coerceIn(0.58f, 1f)
+      }
+      .background(fallbackColor)
+      .testTag("cover_swipe_incoming_preview"),
+    contentAlignment = Alignment.Center
+  ) {
+    if (coverModel != null) {
+      val previewRequest = remember(context, coverModel) {
+        ImageRequest.Builder(context)
+          .data(coverModel)
+          .crossfade(false)
+          .build()
+      }
+      AsyncImage(
+        model = previewRequest,
+        contentDescription = track.title,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+      )
+    } else {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.padding(16.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.MusicNote,
+          contentDescription = null,
+          tint = Color.White.copy(alpha = 0.78f),
+          modifier = Modifier.size(40.dp)
+        )
+      }
+    }
+
+    // Subtle bottom metadata ribbon previewing the incoming track's title & artist
+    Box(
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .background(
+          Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+          )
+        )
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+      Column {
+        Text(
+          text = track.title,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+          color = Color.White,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        if (track.artist.isNotBlank()) {
+          Text(
+            text = track.artist,
+            fontSize = 11.sp,
+            color = Color.White.copy(alpha = 0.78f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
       }
     }
   }

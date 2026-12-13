@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.engine.GalaSensitivity
 import com.liuyuanjun.sonpick.model.LibraryQueueType
+import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.scanner.LocalMediaScanner
 import com.liuyuanjun.sonpick.ui.components.CarAmbientWaveBackground
@@ -352,6 +353,7 @@ private fun CarPlayerMainScreenContent(
   val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsStateWithLifecycle()
   val playerSkin by viewModel.playerSkin.collectAsStateWithLifecycle()
   val rawCoverBackdrop by viewModel.coverBackdrop.collectAsStateWithLifecycle()
+  val adjacentTracks by viewModel.adjacentTracks.collectAsStateWithLifecycle()
   val webDavServers by viewModel.webDavServers.collectAsStateWithLifecycle()
   val activeEqualizer by viewModel.activeEqualizer.collectAsStateWithLifecycle()
   val customEqPresets by viewModel.customEqPresets.collectAsStateWithLifecycle()
@@ -387,7 +389,27 @@ private fun CarPlayerMainScreenContent(
   val batchDownloadProgress by viewModel.batchDownloadProgress.collectAsStateWithLifecycle()
   val lyricFontSize by viewModel.lyricFontSize.collectAsStateWithLifecycle()
 
-  val effectiveCoverBackdrop = remember(
+  // Proactively pre-warm Coil's memory cache with upcoming next & previous album covers
+  // so swiping reveals the real artwork on the very first frame without any placeholder flash.
+  LaunchedEffect(adjacentTracks.next?.coverUrl, adjacentTracks.previous?.coverUrl, isLitePerformanceMode) {
+    val decodeSize = if (isLitePerformanceMode) 384 else 512
+    val imageLoader = coil.Coil.imageLoader(context)
+    listOfNotNull(adjacentTracks.next?.coverUrl, adjacentTracks.previous?.coverUrl)
+      .distinct()
+      .forEach { coverUrl ->
+        val model = com.liuyuanjun.sonpick.ui.components.resolveCoilCoverModel(coverUrl) ?: return@forEach
+        val req = coil.request.ImageRequest.Builder(context)
+          .data(model)
+          .size(decodeSize)
+          .build()
+        imageLoader.enqueue(req)
+      }
+  }
+
+  // Live horizontal swipe preview ratio: -1f..0f (dragging left -> next), 0f..+1f (dragging right -> previous)
+  var swipePreviewProgress by remember(currentMedia.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+
+  val baseEffectiveCoverBackdrop = remember(
     rawCoverBackdrop,
     currentTheme,
     currentMedia.gradientStart,
@@ -399,6 +421,23 @@ private fun CarPlayerMainScreenContent(
       gradientEnd = currentMedia.gradientEnd
     )
     CoverThemeExtractor.applyNightOptics(baseBackdrop, currentTheme.isStealthNightMode)
+  }
+
+  val effectiveCoverBackdrop = if (!isLitePerformanceMode && kotlin.math.abs(swipePreviewProgress) > 0.02f) {
+    val targetTrack = if (swipePreviewProgress < 0f) adjacentTracks.next else adjacentTracks.previous
+    val targetBackdrop = CoverThemeExtractor.getCachedBackdrop(targetTrack?.coverUrl).second
+      ?.let { CoverThemeExtractor.applyNightOptics(it, currentTheme.isStealthNightMode) }
+    if (targetBackdrop != null) {
+      CoverThemeExtractor.lerpBackdrop(
+        start = baseEffectiveCoverBackdrop,
+        end = targetBackdrop,
+        fraction = kotlin.math.abs(swipePreviewProgress).coerceIn(0f, 1f)
+      )
+    } else {
+      baseEffectiveCoverBackdrop
+    }
+  } else {
+    baseEffectiveCoverBackdrop
   }
 
   val isNowPlayingStageActive = viewMode == ViewMode.MUSIC &&
@@ -522,9 +561,12 @@ private fun CarPlayerMainScreenContent(
               viewMode = viewMode,
               playerSkin = playerSkin,
               coverBackdrop = effectiveCoverBackdrop,
+              previousMedia = adjacentTracks.previous,
+              nextMedia = adjacentTracks.next,
               isWideLayout = isWideLayout,
               isPlaying = isPlaying,
-              isLitePerformanceMode = isLitePerformanceMode
+              isLitePerformanceMode = isLitePerformanceMode,
+              onSwipeProgressChanged = { progress -> swipePreviewProgress = progress }
             )
           }
 
@@ -1146,9 +1188,12 @@ private fun MainPlaybackStage(
   viewMode: ViewMode,
   playerSkin: PlayerSkin,
   coverBackdrop: CoverBackdropPalette,
+  previousMedia: MediaItem?,
+  nextMedia: MediaItem?,
   isWideLayout: Boolean,
   isPlaying: Boolean,
-  isLitePerformanceMode: Boolean
+  isLitePerformanceMode: Boolean,
+  onSwipeProgressChanged: (Float) -> Unit
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val lyricOffsetMs by viewModel.lyricOffsetMs.collectAsStateWithLifecycle()
@@ -1159,6 +1204,8 @@ private fun MainPlaybackStage(
       if (playerSkin == PlayerSkin.COVER_FLOW) {
         CoverAmbienceStage(
           mediaItem = currentMedia,
+          previousMedia = previousMedia,
+          nextMedia = nextMedia,
           backdrop = coverBackdrop,
           isWideLayout = isWideLayout,
           isPlaying = isPlaying,
@@ -1172,6 +1219,7 @@ private fun MainPlaybackStage(
           onSwipeNext = { viewModel.playNext() },
           onSwipePrevious = { viewModel.playPrevious() },
           onDoubleTapPlayPause = { viewModel.togglePlayPause() },
+          onSwipeProgressChanged = onSwipeProgressChanged,
           lyricContent = {
             MainStageLyricHost(
               viewModel = viewModel,
@@ -1200,6 +1248,8 @@ private fun MainPlaybackStage(
           ) {
             VinylDiscView(
               mediaItem = currentMedia,
+              previousMedia = previousMedia,
+              nextMedia = nextMedia,
               isPlaying = isPlaying,
               isLiteMode = isLitePerformanceMode,
               onSwipeNext = { viewModel.playNext() },
@@ -1238,6 +1288,8 @@ private fun MainPlaybackStage(
           ) {
             VinylDiscView(
               mediaItem = currentMedia,
+              previousMedia = previousMedia,
+              nextMedia = nextMedia,
               isPlaying = isPlaying,
               isLiteMode = isLitePerformanceMode,
               onSwipeNext = { viewModel.playNext() },

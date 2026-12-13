@@ -237,5 +237,143 @@ class CoverThemeExtractorTest {
       CoverThemeExtractor.relativeLuminance(nightBackdrop.centerColor) < 0.025f
     )
   }
+
+  @Test
+  fun `lerpBackdrop interpolates colors smoothly and fallback avoids generic blue placeholder`() {
+    val start = CoverThemeExtractor.buildFallbackBackdrop(
+      theme = CarThemePresets.defaultPreset,
+      gradientStart = 0xFF8C2D19,
+      gradientEnd = 0xFF3E1912
+    )
+    val end = CoverThemeExtractor.buildFallbackBackdrop(
+      theme = CarThemePresets.defaultPreset,
+      gradientStart = 0xFF1E5E42,
+      gradientEnd = 0xFF113626
+    )
+
+    assertEquals(start, CoverThemeExtractor.lerpBackdrop(start, end, 0f))
+    assertEquals(end, CoverThemeExtractor.lerpBackdrop(start, end, 1f))
+
+    val mid = CoverThemeExtractor.lerpBackdrop(start, end, 0.5f)
+    assertNotEquals(start.centerColor, mid.centerColor)
+    assertNotEquals(end.centerColor, mid.centerColor)
+
+    // Generic default placeholder blue (0xFF0D324D) should fall back to neutral dark charcoal, not vivid blue
+    val neutral = CoverThemeExtractor.buildFallbackBackdrop(
+      theme = CarThemePresets.defaultPreset,
+      gradientStart = 0xFF0D324D,
+      gradientEnd = 0xFF1B4965
+    )
+    assertTrue(
+      "Neutral fallback should not be strongly blue-dominant (b=${neutral.centerColor.blue}, r=${neutral.centerColor.red})",
+      (neutral.centerColor.blue - neutral.centerColor.red) < 0.08f
+    )
+  }
+
+  @Test
+  fun `adjacentTracks preloads previous and next deterministically and retains backdrop across unresolved cover transitions`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    CoverThemeExtractor.clearCache()
+
+    val coverFile = File(context.cacheDir, "test_swipe_preload_cover.png")
+    val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+    bmp.eraseColor(0xFFC85A32.toInt())
+    FileOutputStream(coverFile).use { out ->
+      bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+    }
+    bmp.recycle()
+
+    try {
+      val preExtracted = CoverThemeExtractor.extractBackdropFromCoverSource(context, coverFile.absolutePath)
+      assertNotNull(preExtracted)
+
+      val viewModel = CarPlayerViewModel()
+      viewModel.selectPlayerSkin(com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW)
+
+      val tracks = listOf(
+        MediaItem(
+          id = "swipe_track_1",
+          title = "第一首",
+          artist = "歌手A",
+          album = "专辑1",
+          durationSec = 180,
+          source = MediaSource.LOCAL,
+          format = "FLAC",
+          audioSpecs = "16bit/44.1kHz",
+          mediaUrl = "",
+          coverUrl = coverFile.absolutePath,
+          gradientStart = 0xFF0D324D,
+          gradientEnd = 0xFF007A87
+        ),
+        MediaItem(
+          id = "swipe_track_2",
+          title = "第二首",
+          artist = "歌手B",
+          album = "专辑2",
+          durationSec = 200,
+          source = MediaSource.WEBDAV,
+          format = "FLAC",
+          audioSpecs = "24bit/96kHz",
+          mediaUrl = "",
+          coverUrl = null, // Simulates uncached cover still loading
+          gradientStart = 0xFF0D324D,
+          gradientEnd = 0xFF007A87
+        ),
+        MediaItem(
+          id = "swipe_track_3",
+          title = "第三首",
+          artist = "歌手C",
+          album = "专辑3",
+          durationSec = 220,
+          source = MediaSource.LOCAL,
+          format = "FLAC",
+          audioSpecs = "16bit/44.1kHz",
+          mediaUrl = "",
+          coverUrl = coverFile.absolutePath,
+          gradientStart = 0xFF0D324D,
+          gradientEnd = 0xFF007A87
+        )
+      )
+
+      viewModel.playFromQueue(
+        tracks = tracks,
+        startTrack = tracks[0],
+        label = "测试列表",
+        groupType = com.liuyuanjun.sonpick.model.LibraryQueueType.CUSTOM_PLAYLIST,
+        groupId = "test_swipe_queue"
+      )
+      assertEquals(preExtracted, viewModel.coverBackdrop.value)
+      assertEquals("swipe_track_3", viewModel.adjacentTracks.value.previous?.id)
+      assertEquals("swipe_track_2", viewModel.adjacentTracks.value.next?.id)
+
+      // Switching to track 2 (unresolved coverUrl == null) must retain the previous warm backdrop instead of flashing null/blue
+      viewModel.playNext()
+      assertEquals("swipe_track_2", viewModel.currentMedia.value.id)
+      assertEquals(
+        "Backdrop should hold previous cover palette while next track cover is resolving",
+        preExtracted,
+        viewModel.coverBackdrop.value
+      )
+      assertEquals("swipe_track_1", viewModel.adjacentTracks.value.previous?.id)
+      assertEquals("swipe_track_3", viewModel.adjacentTracks.value.next?.id)
+
+      // In SHUFFLE mode, playNext() must switch to the exact preloaded adjacentTracks.next
+      viewModel.togglePlaybackMode() // SEQUENCE -> REPEAT_ONE
+      viewModel.togglePlaybackMode() // REPEAT_ONE -> SHUFFLE
+      val preloadedShuffleNext = viewModel.adjacentTracks.value.next
+      assertNotNull("Shuffle mode should pre-resolve a deterministic next track", preloadedShuffleNext)
+      assertNotEquals("swipe_track_2", preloadedShuffleNext?.id)
+      viewModel.playNext()
+      assertEquals(
+        "playNext() in shuffle mode must match the preloaded swipe preview track",
+        preloadedShuffleNext?.id,
+        viewModel.currentMedia.value.id
+      )
+    } finally {
+      coverFile.delete()
+      CoverThemeExtractor.clearCache()
+    }
+  }
 }
+
 

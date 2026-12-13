@@ -111,12 +111,13 @@ enum class DiscDisplayMode(
 
 private enum class SwipeDragCue(
   @StringRes val textRes: Int,
-  val isCommitReady: Boolean
+  val isCommitReady: Boolean,
+  val isNextDirection: Boolean
 ) {
-  RELEASE_NEXT(R.string.disc_release_next, true),
-  RELEASE_PREV(R.string.disc_release_prev, true),
-  SWIPE_LEFT_NEXT(R.string.disc_swipe_left_next, false),
-  SWIPE_RIGHT_PREV(R.string.disc_swipe_right_prev, false)
+  RELEASE_NEXT(R.string.disc_release_next, true, true),
+  RELEASE_PREV(R.string.disc_release_prev, true, false),
+  SWIPE_LEFT_NEXT(R.string.disc_swipe_left_next, false, true),
+  SWIPE_RIGHT_PREV(R.string.disc_swipe_right_prev, false, false)
 }
 
 /**
@@ -136,7 +137,9 @@ fun VinylDiscView(
   onSwipeNext: () -> Unit = {},
   onSwipePrevious: () -> Unit = {},
   onDoubleTapPlayPause: () -> Unit = {},
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  previousMedia: MediaItem? = null,
+  nextMedia: MediaItem? = null
 ) {
   val carTheme = LocalCarTheme.current
   val themePrimary = carTheme.primary
@@ -146,20 +149,22 @@ fun VinylDiscView(
   val latestOnSwipePrevious by rememberUpdatedState(onSwipePrevious)
   val latestOnDoubleTapPlayPause by rememberUpdatedState(onDoubleTapPlayPause)
   val latestIsPlaying by rememberUpdatedState(isPlaying)
+  val latestPreviousMedia by rememberUpdatedState(previousMedia)
+  val latestNextMedia by rememberUpdatedState(nextMedia)
 
   // Display mode state (persists across recompositions)
   var displayMode by rememberSaveable { mutableStateOf(DiscDisplayMode.VINYL) }
   var pendingSingleTapJob by remember { mutableStateOf<Job?>(null) }
-  var gestureFeedbackRes by remember { mutableStateOf<Int?>(null) }
+  var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
 
   val displayTitle = if (mediaItem.id.isBlank()) stringResource(R.string.standby_title) else mediaItem.title
   val displayArtist = if (mediaItem.id.isBlank()) stringResource(R.string.standby_artist) else mediaItem.artist
   val displayAlbum = if (mediaItem.id.isBlank()) stringResource(R.string.standby_audio_specs) else mediaItem.album
 
-  LaunchedEffect(gestureFeedbackRes) {
-    if (gestureFeedbackRes != null) {
+  LaunchedEffect(gestureFeedbackText) {
+    if (gestureFeedbackText != null) {
       delay(900L)
-      gestureFeedbackRes = null
+      gestureFeedbackText = null
     }
   }
 
@@ -221,10 +226,78 @@ fun VinylDiscView(
       val flyOutPx = with(density) { (stageSize * 0.56f).toPx().coerceAtLeast(110f) }
       var dragDirectionCue by remember { mutableStateOf<SwipeDragCue?>(null) }
 
+      val pausedText = stringResource(R.string.disc_paused)
+      val resumeText = stringResource(R.string.disc_resume_play)
+      val defaultNextText = stringResource(R.string.disc_next_track)
+      val defaultPrevText = stringResource(R.string.disc_prev_track)
+      val nextCoverModel = remember(nextMedia?.coverUrl) { resolveCoilCoverModel(nextMedia?.coverUrl) }
+      val prevCoverModel = remember(previousMedia?.coverUrl) { resolveCoilCoverModel(previousMedia?.coverUrl) }
+
+      LaunchedEffect(mediaItem.id) {
+        if (dragOffsetX.value != 0f) {
+          dragOffsetX.snapTo(0f)
+        }
+      }
+
       Box(
         modifier = Modifier.size(stageSize),
         contentAlignment = Alignment.Center
       ) {
+        // Preloaded incoming track cover peeking smoothly underneath while dragging
+        val currentDrag = dragOffsetX.value
+        val incomingTrack = when {
+          currentDrag < -4f -> nextMedia
+          currentDrag > 4f -> previousMedia
+          else -> null
+        }
+        val incomingModel = when {
+          currentDrag < -4f -> nextCoverModel
+          currentDrag > 4f -> prevCoverModel
+          else -> null
+        }
+        if (incomingTrack != null && incomingTrack.id != mediaItem.id) {
+          val revealRatio = (kotlin.math.abs(currentDrag) / maxDragPx).coerceIn(0f, 1f)
+          val previewSize = if (effectiveDisplayMode == DiscDisplayMode.VINYL) vinylBodySize else posterCardSize
+          val previewShape = if (effectiveDisplayMode == DiscDisplayMode.VINYL) CircleShape else RoundedCornerShape(16.dp)
+          val previewContext = LocalContext.current
+          Box(
+            modifier = Modifier
+              .size(previewSize)
+              .graphicsLayer {
+                val scaleVal = if (isLiteMode) 1f else (0.90f + revealRatio * 0.10f)
+                scaleX = scaleVal
+                scaleY = scaleVal
+                alpha = (0.45f + revealRatio * 0.55f).coerceIn(0.45f, 1f)
+              }
+              .clip(previewShape)
+              .background(Color(0xFF161B24))
+              .border(1.dp, themePrimary.copy(alpha = 0.35f), previewShape),
+            contentAlignment = Alignment.Center
+          ) {
+            if (incomingModel != null) {
+              val previewRequest = remember(previewContext, incomingModel) {
+                ImageRequest.Builder(previewContext)
+                  .data(incomingModel)
+                  .crossfade(false)
+                  .build()
+              }
+              AsyncImage(
+                model = previewRequest,
+                contentDescription = incomingTrack.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.size(36.dp)
+              )
+            }
+          }
+        }
+
         // Entire record/poster area supports single tap (toggle Vinyl/Poster),
         // double tap (blind-operation Play/Pause), and tactile follow-finger horizontal swipe (Previous/Next track)
         Box(
@@ -281,40 +354,28 @@ fun VinylDiscView(
                   }
                   when {
                     finalOffset <= -swipeThresholdPx -> {
+                      val targetTitle = latestNextMedia?.title?.takeIf { it.isNotBlank() }
                       swipeScope.launch {
                         dragOffsetX.animateTo(
                           targetValue = -flyOutPx,
-                          animationSpec = tween(durationMillis = 120)
+                          animationSpec = tween(durationMillis = 125)
                         )
                         latestOnSwipeNext()
-                        gestureFeedbackRes = R.string.disc_next_track
-                        dragOffsetX.snapTo(flyOutPx * 0.62f)
-                        dragOffsetX.animateTo(
-                          targetValue = 0f,
-                          animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = Spring.StiffnessMediumLow
-                          )
-                        )
+                        gestureFeedbackText = targetTitle ?: defaultNextText
+                        dragOffsetX.snapTo(0f)
                       }
                     }
 
                     finalOffset >= swipeThresholdPx -> {
+                      val targetTitle = latestPreviousMedia?.title?.takeIf { it.isNotBlank() }
                       swipeScope.launch {
                         dragOffsetX.animateTo(
                           targetValue = flyOutPx,
-                          animationSpec = tween(durationMillis = 120)
+                          animationSpec = tween(durationMillis = 125)
                         )
                         latestOnSwipePrevious()
-                        gestureFeedbackRes = R.string.disc_prev_track
-                        dragOffsetX.snapTo(-flyOutPx * 0.62f)
-                        dragOffsetX.animateTo(
-                          targetValue = 0f,
-                          animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = Spring.StiffnessMediumLow
-                          )
-                        )
+                        gestureFeedbackText = targetTitle ?: defaultPrevText
+                        dragOffsetX.snapTo(0f)
                       }
                     }
 
@@ -339,12 +400,14 @@ fun VinylDiscView(
                     if (!triggeredInLiteMode) {
                       if (accumulatedDragX <= -swipeThresholdPx) {
                         triggeredInLiteMode = true
+                        val targetTitle = latestNextMedia?.title?.takeIf { it.isNotBlank() }
                         latestOnSwipeNext()
-                        gestureFeedbackRes = R.string.disc_next_track
+                        gestureFeedbackText = targetTitle ?: defaultNextText
                       } else if (accumulatedDragX >= swipeThresholdPx) {
                         triggeredInLiteMode = true
+                        val targetTitle = latestPreviousMedia?.title?.takeIf { it.isNotBlank() }
                         latestOnSwipePrevious()
-                        gestureFeedbackRes = R.string.disc_prev_track
+                        gestureFeedbackText = targetTitle ?: defaultPrevText
                       }
                     }
                   } else {
@@ -367,9 +430,9 @@ fun VinylDiscView(
                   // Confirmed double-tap: cancel pending single-tap flip and only toggle Play/Pause
                   pendingSingleTapJob?.cancel()
                   pendingSingleTapJob = null
-                  val nextFeedbackRes = if (latestIsPlaying) R.string.disc_paused else R.string.disc_resume_play
+                  val nextFeedback = if (latestIsPlaying) pausedText else resumeText
                   latestOnDoubleTapPlayPause()
-                  gestureFeedbackRes = nextFeedbackRes
+                  gestureFeedbackText = nextFeedback
                 } else {
                   // Wait briefly to confirm it is not a double-tap before toggling Vinyl/Poster (disabled in Lite Mode)
                   pendingSingleTapJob = swipeScope.launch {
@@ -525,27 +588,32 @@ fun VinylDiscView(
                   }
 
                   // 5. Center Vinyl Album Artwork & Label
+                  val coverModel = remember(mediaItem.coverUrl) {
+                    resolveCoilCoverModel(mediaItem.coverUrl)
+                  }
+                  var coverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
+
                   Box(
                     modifier = Modifier
                       .size(vinylArtSize)
                       .clip(CircleShape)
                       .background(
-                        Brush.linearGradient(
-                          colors = listOf(
-                            Color(mediaItem.gradientStart),
-                            Color(mediaItem.gradientEnd)
+                        if (coverModel != null) {
+                          Brush.linearGradient(listOf(Color(0xFF151A24), Color(0xFF1E2532)))
+                        } else {
+                          Brush.linearGradient(
+                            colors = listOf(
+                              Color(mediaItem.gradientStart),
+                              Color(mediaItem.gradientEnd)
+                            )
                           )
-                        )
+                        }
                       )
                       .border(0.6.dp, Color(0xFF263242).copy(alpha = 0.55f), CircleShape),
                     contentAlignment = Alignment.Center
                   ) {
-                    val coverModel = remember(mediaItem.coverUrl) {
-                      resolveCoilCoverModel(mediaItem.coverUrl)
-                    }
-                    var coverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
 
-                    if (!coverLoaded) {
+                    if (!coverLoaded && coverModel == null) {
                       Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -668,6 +736,11 @@ fun VinylDiscView(
                     )
                 )
 
+                val posterCoverModel = remember(mediaItem.coverUrl) {
+                  resolveCoilCoverModel(mediaItem.coverUrl)
+                }
+                var posterCoverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
+
                 // Main Square Poster Card (Rounded Square, NO Circle Clip)
                 Box(
                   modifier = Modifier
@@ -675,24 +748,23 @@ fun VinylDiscView(
                     .then(if (!isLiteMode) Modifier.shadow(elevation = 20.dp, shape = RoundedCornerShape(16.dp)) else Modifier)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
-                      Brush.linearGradient(
-                        colors = listOf(
-                          Color(mediaItem.gradientStart),
-                          Color(mediaItem.gradientEnd)
+                      if (posterCoverModel != null) {
+                        Brush.linearGradient(listOf(Color(0xFF151A24), Color(0xFF1E2532)))
+                      } else {
+                        Brush.linearGradient(
+                          colors = listOf(
+                            Color(mediaItem.gradientStart),
+                            Color(mediaItem.gradientEnd)
+                          )
                         )
-                      )
+                      }
                     )
                     .border(1.2.dp, CarBorder, RoundedCornerShape(16.dp))
                     .border(0.8.dp, themePrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                     .testTag("poster_album_card"),
                   contentAlignment = Alignment.Center
                 ) {
-                  val posterCoverModel = remember(mediaItem.coverUrl) {
-                    resolveCoilCoverModel(mediaItem.coverUrl)
-                  }
-                  var posterCoverLoaded by remember(mediaItem.coverUrl) { mutableStateOf(false) }
-
-                  if (!posterCoverLoaded) {
+                  if (!posterCoverLoaded && posterCoverModel == null) {
                     Column(
                       modifier = Modifier
                         .fillMaxSize()
@@ -790,11 +862,15 @@ fun VinylDiscView(
         }
         }
 
-        // Transient Blind-Operation & Follow-Finger Swipe Feedback Pill
-        // Retain last non-null cue & styling so text and pill dissolve together cleanly on exit
-        val activeOverlayCueRes = dragDirectionCue?.textRes ?: gestureFeedbackRes
+        // Transient Blind-Operation & Follow-Finger Swipe Feedback Pill (with preloaded track title)
+        val activeOverlayCue = dragDirectionCue?.let { cue ->
+          val baseLabel = stringResource(cue.textRes)
+          val incomingTitle = (if (cue.isNextDirection) nextMedia else previousMedia)
+            ?.title
+            ?.takeIf { it.isNotBlank() && it != mediaItem.title }
+          if (incomingTitle != null) "$baseLabel · $incomingTitle" else baseLabel
+        } ?: gestureFeedbackText
         val isSwipeCommitReady = dragDirectionCue?.isCommitReady == true
-        val activeOverlayCue = activeOverlayCueRes?.let { stringResource(it) }
         var retainedOverlayCue by remember { mutableStateOf("") }
         var retainedCommitReady by remember { mutableStateOf(false) }
         if (activeOverlayCue != null) {
@@ -815,7 +891,9 @@ fun VinylDiscView(
             fadeOut(tween(180, easing = FastOutSlowInEasing)) +
               scaleOut(targetScale = 0.94f, animationSpec = tween(180, easing = FastOutSlowInEasing))
           },
-          modifier = Modifier.align(Alignment.Center)
+          modifier = Modifier
+            .align(Alignment.Center)
+            .padding(horizontal = 10.dp)
         ) {
           val label = retainedOverlayCue
           val commitStyle = retainedCommitReady
@@ -831,15 +909,16 @@ fun VinylDiscView(
                 color = if (commitStyle) Color.White.copy(alpha = 0.8f) else themePrimary.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(14.dp)
               )
-              .padding(horizontal = 16.dp, vertical = 8.dp)
+              .padding(horizontal = 14.dp, vertical = 8.dp)
               .testTag("vinyl_gesture_feedback")
           ) {
             Text(
               text = label,
-              fontSize = 14.sp,
+              fontSize = 13.5.sp,
               fontWeight = FontWeight.Bold,
               color = if (commitStyle) Color(0xFF06101C) else Color.White,
               maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
               softWrap = false
             )
           }

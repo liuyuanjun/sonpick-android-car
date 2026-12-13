@@ -114,6 +114,11 @@ sealed class WebDavTestState {
   data class Error(val result: WebDavConnectivityResult) : WebDavTestState()
 }
 
+data class AdjacentTrackPreview(
+  val previous: MediaItem? = null,
+  val next: MediaItem? = null
+)
+
 class CarPlayerViewModel(
   private val customRepo: WebDavConfigRepository? = null,
   private val customPreloadEngine: CarGaplessPreloadEngine? = null,
@@ -436,6 +441,11 @@ class CarPlayerViewModel(
   val playerSkin: StateFlow<com.liuyuanjun.sonpick.ui.theme.PlayerSkin> = themeController.playerSkin
   val coverBackdrop: StateFlow<com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette?> = themeController.coverBackdrop
 
+  private val _adjacentTracks = MutableStateFlow(AdjacentTrackPreview())
+  val adjacentTracks: StateFlow<AdjacentTrackPreview> = _adjacentTracks.asStateFlow()
+
+  private var pendingNextShuffleTrackId: String? = null
+  private var adjacentObserveJob: Job? = null
   private var sleepTimerJob: Job? = null
   private var healthMonitorJob: Job? = null
   private var speedMonitorJob: Job? = null
@@ -493,6 +503,7 @@ class CarPlayerViewModel(
       CarPlaybackSessionBridge.registerDelegate(playbackCommandDelegate)
       themeController.restorePreferences()
       themeController.observeCurrentMedia(_currentMedia)
+      observeAdjacentTracksForPreload()
       restoreDrivingAndAudioPreferences()
       loadPersistedWebDavConfigs()
       loadFavoriteIds()
@@ -709,18 +720,119 @@ class CarPlayerViewModel(
     }
   }
 
+  private fun observeAdjacentTracksForPreload() {
+    adjacentObserveJob?.cancel()
+    adjacentObserveJob = viewModelScope.launch {
+      kotlinx.coroutines.flow.combine(
+        _currentMedia,
+        _mediaList,
+        _activeQueueContext,
+        _playbackMode
+      ) { _, _, _, _ -> Unit }
+        .collect {
+          refreshAdjacentTrackPreviews()
+        }
+    }
+  }
+
+  internal fun refreshAdjacentTrackPreviews() {
+    val queue = getActivePlaybackQueue()
+    val currentId = _currentMedia.value.id
+    if (queue.isEmpty() || currentId.isBlank()) {
+      pendingNextShuffleTrackId = null
+      _adjacentTracks.value = AdjacentTrackPreview()
+      return
+    }
+
+    val currentIndex = queue.indexOfFirst { it.id == currentId }
+    val rawNext = resolveNextTrackInQueue(queue, currentIndex)
+    val rawPrev = resolvePreviousTrackInQueue(queue, currentIndex)
+
+    val enrichedNext = rawNext?.let { enrichTrackWithCachedCover(it) }
+    val enrichedPrev = rawPrev?.let { enrichTrackWithCachedCover(it) }
+    val preview = AdjacentTrackPreview(
+      previous = enrichedPrev,
+      next = enrichedNext
+    )
+    if (_adjacentTracks.value != preview) {
+      _adjacentTracks.value = preview
+    }
+
+    // Proactively prefetch missing covers for upcoming next & previous tracks
+    enrichedNext?.let { next ->
+      if (next.id != currentId && next.source == MediaSource.WEBDAV && !next.isVideo) {
+        requestTrackCoverIfMissing(next)
+      }
+    }
+    enrichedPrev?.let { prev ->
+      if (prev.id != currentId && prev.id != enrichedNext?.id && prev.source == MediaSource.WEBDAV && !prev.isVideo) {
+        requestTrackCoverIfMissing(prev)
+      }
+    }
+
+    // Pre-warm CoverThemeExtractor spatial backdrop & palette cache so swipe transitions hit in 0ms
+    val coverUrlsToWarm = listOfNotNull(
+      enrichedNext?.coverUrl,
+      enrichedPrev?.coverUrl
+    )
+    if (coverUrlsToWarm.isNotEmpty()) {
+      themeController.prewarmCoverBackdrops(coverUrlsToWarm)
+    }
+  }
+
+  private fun enrichTrackWithCachedCover(item: MediaItem): MediaItem {
+    val cachedCover = preloadEngine?.getCachedCoverPath(item.id)
+    return if (!cachedCover.isNullOrBlank() && cachedCover != item.coverUrl) {
+      item.copy(coverUrl = cachedCover)
+    } else {
+      item
+    }
+  }
+
+  private fun resolveNextTrackInQueue(queue: List<MediaItem>, currentIndex: Int): MediaItem? {
+    if (queue.isEmpty()) return null
+    val nextIndex = when (_playbackMode.value) {
+      PlaybackMode.SEQUENCE -> {
+        pendingNextShuffleTrackId = null
+        (currentIndex + 1) % queue.size
+      }
+      PlaybackMode.REPEAT_ONE -> {
+        pendingNextShuffleTrackId = null
+        if (currentIndex >= 0) currentIndex else 0
+      }
+      PlaybackMode.SHUFFLE -> {
+        val currentId = if (currentIndex >= 0) queue[currentIndex].id else _currentMedia.value.id
+        val existingIdx = pendingNextShuffleTrackId?.let { targetId ->
+          queue.indexOfFirst { it.id == targetId && (queue.size == 1 || it.id != currentId) }
+        } ?: -1
+        if (existingIdx >= 0) {
+          existingIdx
+        } else {
+          val picked = if (queue.size <= 1) {
+            0
+          } else {
+            val rand = Random.nextInt(queue.size)
+            if (rand == currentIndex) (rand + 1) % queue.size else rand
+          }
+          pendingNextShuffleTrackId = queue.getOrNull(picked)?.id
+          picked
+        }
+      }
+    }
+    return queue.getOrNull(nextIndex)
+  }
+
+  private fun resolvePreviousTrackInQueue(queue: List<MediaItem>, currentIndex: Int): MediaItem? {
+    if (queue.isEmpty()) return null
+    val prevIndex = if (currentIndex <= 0) queue.size - 1 else currentIndex - 1
+    return queue.getOrNull(prevIndex)
+  }
+
   fun getUpcomingNextTrack(): MediaItem? {
     val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return null
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
-    val nextIndex = when (_playbackMode.value) {
-      PlaybackMode.SEQUENCE -> (currentIndex + 1) % currentList.size
-      PlaybackMode.REPEAT_ONE -> if (currentIndex >= 0) currentIndex else 0
-      PlaybackMode.SHUFFLE -> {
-        if (currentList.size > 1) (currentIndex + 1) % currentList.size else 0
-      }
-    }
-    return currentList.getOrNull(nextIndex)
+    return resolveNextTrackInQueue(currentList, currentIndex)
   }
 
   fun triggerGaplessPreloadForNextTrack() {
@@ -992,15 +1104,8 @@ class CarPlayerViewModel(
     val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
-    val nextIndex = when (_playbackMode.value) {
-      PlaybackMode.SEQUENCE -> (currentIndex + 1) % currentList.size
-      PlaybackMode.REPEAT_ONE -> if (currentIndex >= 0) currentIndex else 0
-      PlaybackMode.SHUFFLE -> {
-        val rand = Random.nextInt(currentList.size)
-        if (rand == currentIndex && currentList.size > 1) (rand + 1) % currentList.size else rand
-      }
-    }
-    val nextItem = currentList[nextIndex]
+    val nextItem = resolveNextTrackInQueue(currentList, currentIndex) ?: return
+    pendingNextShuffleTrackId = null
     preloadEngine?.onTrackHandoff(nextItem.id)
     selectMedia(nextItem)
   }
@@ -1010,8 +1115,8 @@ class CarPlayerViewModel(
     val currentList = getActivePlaybackQueue()
     if (currentList.isEmpty()) return
     val currentIndex = currentList.indexOfFirst { it.id == _currentMedia.value.id }
-    val prevIndex = if (currentIndex <= 0) currentList.size - 1 else currentIndex - 1
-    val prevItem = currentList[prevIndex]
+    val prevItem = resolvePreviousTrackInQueue(currentList, currentIndex) ?: return
+    pendingNextShuffleTrackId = null
     preloadEngine?.onTrackHandoff(prevItem.id)
     selectMedia(prevItem)
   }
@@ -1183,6 +1288,7 @@ class CarPlayerViewModel(
 
     recordPlayHistory(itemWithCache)
     persistPlaybackProgress(itemWithCache.id, initialSeekSec)
+    refreshAdjacentTrackPreviews()
   }
 
   private fun startEnginePlayback(
@@ -1420,6 +1526,7 @@ class CarPlayerViewModel(
     try {
       progressPrefs?.edit()?.putString(KEY_LAST_PLAYBACK_MODE, _playbackMode.value.name)?.apply()
     } catch (_: Throwable) {}
+    refreshAdjacentTrackPreviews()
   }
 
   fun setVolume(vol: Float) {

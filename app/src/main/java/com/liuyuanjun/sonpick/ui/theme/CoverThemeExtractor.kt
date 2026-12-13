@@ -396,28 +396,58 @@ object CoverThemeExtractor {
   }
 
   /**
+   * Smoothly interpolates two [CoverBackdropPalette] instances during interactive cover swipes.
+   */
+  fun lerpBackdrop(
+    start: CoverBackdropPalette,
+    end: CoverBackdropPalette,
+    fraction: Float
+  ): CoverBackdropPalette {
+    val t = fraction.coerceIn(0f, 1f)
+    if (t <= 0f) return start
+    if (t >= 1f) return end
+    return CoverBackdropPalette(
+      leftColor = blendColors(start.leftColor, end.leftColor, t),
+      centerColor = blendColors(start.centerColor, end.centerColor, t),
+      rightColor = blendColors(start.rightColor, end.rightColor, t),
+      bottomColor = blendColors(start.bottomColor, end.bottomColor, t),
+      highlightColor = blendColors(start.highlightColor, end.highlightColor, t)
+    )
+  }
+
+  /**
    * Graceful atmospheric fallback when a track has no embedded/cached cover artwork.
+   * Avoids harsh default blue placeholders by using a refined low-saturation charcoal backdrop.
    */
   fun buildFallbackBackdrop(
     theme: CarThemePreset,
     gradientStart: Long = 0L,
     gradientEnd: Long = 0L
   ): CoverBackdropPalette {
-    val startColor = if (gradientStart != 0L) Color(gradientStart) else theme.primary
-    val endColor = if (gradientEnd != 0L) Color(gradientEnd) else theme.accent
+    val isGenericPlaceholderBlue = gradientStart == 0L ||
+      gradientStart == 0xFF0D324DL ||
+      gradientStart == 0xFF142C44L ||
+      gradientStart == 0xFF0F172AL
 
-    val left = clampColorToBackdrop(startColor, targetLightness = 0.24f, maxSat = 0.42f)
-    val center = clampColorToBackdrop(blendColors(startColor, endColor, 0.55f), targetLightness = 0.30f, maxSat = 0.46f)
-    val right = clampColorToBackdrop(endColor, targetLightness = 0.22f, maxSat = 0.40f)
-    val bottom = clampColorToBackdrop(blendColors(startColor, endColor, 0.35f), targetLightness = 0.26f, maxSat = 0.42f)
-
-    val rawBackdrop = CoverBackdropPalette(
-      leftColor = left,
-      centerColor = center,
-      rightColor = right,
-      bottomColor = bottom,
-      highlightColor = theme.primary
-    )
+    val rawBackdrop = if (isGenericPlaceholderBlue) {
+      CoverBackdropPalette(
+        leftColor = Color(0xFF181C24),
+        centerColor = Color(0xFF232833),
+        rightColor = Color(0xFF151921),
+        bottomColor = Color(0xFF1B2029),
+        highlightColor = theme.primary
+      )
+    } else {
+      val startColor = Color(gradientStart)
+      val endColor = if (gradientEnd != 0L) Color(gradientEnd) else theme.accent
+      CoverBackdropPalette(
+        leftColor = clampColorToBackdrop(startColor, targetLightness = 0.24f, maxSat = 0.42f),
+        centerColor = clampColorToBackdrop(blendColors(startColor, endColor, 0.55f), targetLightness = 0.30f, maxSat = 0.46f),
+        rightColor = clampColorToBackdrop(endColor, targetLightness = 0.22f, maxSat = 0.40f),
+        bottomColor = clampColorToBackdrop(blendColors(startColor, endColor, 0.35f), targetLightness = 0.26f, maxSat = 0.42f),
+        highlightColor = theme.primary
+      )
+    }
     return applyNightOptics(rawBackdrop, theme.isStealthNightMode)
   }
 

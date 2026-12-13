@@ -73,6 +73,7 @@ internal class CarThemeController(
 
   private var coverThemeJob: Job? = null
   private var coverBackdropJob: Job? = null
+  private var prewarmBackdropJob: Job? = null
   private var coverThemeObserverJob: Job? = null
   private var autoNightMonitorJob: Job? = null
   private var currentMediaProvider: (() -> MediaItem)? = null
@@ -407,32 +408,70 @@ internal class CarThemeController(
     }
   }
 
+  /**
+   * Pre-warms tiny 40x40 thumbnail backdrop & palette extraction in [CoverThemeExtractor]
+   * for upcoming adjacent (next / previous) tracks so cover-swipe transitions hit cache in 0ms
+   * without ever flashing a fallback blue background.
+   */
+  fun prewarmCoverBackdrops(coverUrls: List<String>) {
+    val candidates = coverUrls
+      .map { it.trim() }
+      .filter { raw ->
+        raw.isNotBlank() &&
+          !raw.startsWith("http://", ignoreCase = true) &&
+          !raw.startsWith("https://", ignoreCase = true) &&
+          !CoverThemeExtractor.getCachedBackdrop(raw).first
+      }
+      .distinct()
+    if (candidates.isEmpty()) return
+
+    prewarmBackdropJob?.cancel()
+    prewarmBackdropJob = scope.launch(Dispatchers.Default) {
+      val ctx = try {
+        CarApplication.safeContext ?: CarApplication.instance
+      } catch (_: Throwable) {
+        null
+      }
+      for (url in candidates) {
+        if (!CoverThemeExtractor.getCachedBackdrop(url).first) {
+          CoverThemeExtractor.extractBackdropFromCoverSource(ctx, url)
+        }
+      }
+    }
+  }
+
   private fun applyCoverBackdropForCurrentTrack(immediate: Boolean = false) {
     coverBackdropJob?.cancel()
     if (_playerSkin.value != PlayerSkin.COVER_FLOW) return
 
     val media = currentMediaProvider?.invoke()
-    val coverUrl = media?.coverUrl
-    if (media == null || media.id.isBlank() || media.isVideo || coverUrl.isNullOrBlank()) {
+    if (media == null || media.id.isBlank() || media.isVideo) {
       _coverBackdrop.value = null
+      return
+    }
+
+    val coverUrl = media.coverUrl
+    if (coverUrl.isNullOrBlank() ||
+      coverUrl.startsWith("http://", ignoreCase = true) ||
+      coverUrl.startsWith("https://", ignoreCase = true)
+    ) {
+      // Keep the previous atmospheric backdrop while the new track's cover is downloading/resolving
+      // instead of resetting to null and flashing a harsh blue fallback.
       return
     }
 
     val (cacheHit, cachedBackdrop) = CoverThemeExtractor.getCachedBackdrop(coverUrl)
     if (cacheHit) {
-      _coverBackdrop.value = cachedBackdrop
-      return
-    }
-
-    if (coverUrl.startsWith("http://", ignoreCase = true) || coverUrl.startsWith("https://", ignoreCase = true)) {
-      _coverBackdrop.value = null
+      if (cachedBackdrop != null) {
+        _coverBackdrop.value = cachedBackdrop
+      }
       return
     }
 
     val expectedTrackId = media.id
     coverBackdropJob = scope.launch {
       if (!immediate) {
-        delay(if (_isLitePerformanceMode.value) 120L else 50L)
+        delay(if (_isLitePerformanceMode.value) 60L else 20L)
       }
       val extracted = withContext(Dispatchers.Default) {
         val ctx = try {
@@ -444,13 +483,16 @@ internal class CarThemeController(
       }
       val latestMedia = currentMediaProvider?.invoke()
       if (_playerSkin.value != PlayerSkin.COVER_FLOW || latestMedia?.id != expectedTrackId) return@launch
-      _coverBackdrop.value = extracted
+      if (extracted != null) {
+        _coverBackdrop.value = extracted
+      }
     }
   }
 
   fun cancel() {
     coverThemeJob?.cancel()
     coverBackdropJob?.cancel()
+    prewarmBackdropJob?.cancel()
     coverThemeObserverJob?.cancel()
     autoNightMonitorJob?.cancel()
   }
