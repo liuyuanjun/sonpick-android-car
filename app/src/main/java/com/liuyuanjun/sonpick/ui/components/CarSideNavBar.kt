@@ -52,9 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -448,9 +448,9 @@ internal fun NavRailNowPlayingOrb(
     hasTrack = currentMedia.id.isNotBlank()
   )
 
-  val spinAngle = if (shouldSpin) {
+  val spinAngleState: androidx.compose.runtime.State<Float>? = if (shouldSpin) {
     val infiniteTransition = rememberInfiniteTransition(label = "nav_orb_spin")
-    val angle by infiniteTransition.animateFloat(
+    infiniteTransition.animateFloat(
       initialValue = 0f,
       targetValue = 360f,
       animationSpec = infiniteRepeatable(
@@ -459,9 +459,8 @@ internal fun NavRailNowPlayingOrb(
       ),
       label = "nav_orb_angle"
     )
-    angle
   } else {
-    0f
+    null
   }
 
   val orbVisualAlpha by animateFloatAsState(
@@ -516,7 +515,13 @@ internal fun NavRailNowPlayingOrb(
       modifier = Modifier
         .size(discSize)
         .alpha(orbVisualAlpha)
-        .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
+        .then(
+          if (spinAngleState != null) {
+            Modifier.graphicsLayer { rotationZ = spinAngleState.value }
+          } else {
+            Modifier
+          }
+        )
         .clip(CircleShape)
         .background(
           Brush.linearGradient(

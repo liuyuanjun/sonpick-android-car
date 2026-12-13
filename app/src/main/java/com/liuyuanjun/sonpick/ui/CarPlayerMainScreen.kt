@@ -1156,14 +1156,12 @@ private fun MainPlaybackStage(
 
   when (viewMode) {
     ViewMode.MUSIC -> {
-      val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
       if (playerSkin == PlayerSkin.COVER_FLOW) {
         CoverAmbienceStage(
           mediaItem = currentMedia,
           backdrop = coverBackdrop,
           isWideLayout = isWideLayout,
           isPlaying = isPlaying,
-          currentPositionSec = currentPos,
           lyricOffsetMs = lyricOffsetMs,
           lyricFontSize = lyricFontSize,
           isLiteMode = isLitePerformanceMode,
@@ -1173,7 +1171,20 @@ private fun MainPlaybackStage(
           onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
           onSwipeNext = { viewModel.playNext() },
           onSwipePrevious = { viewModel.playPrevious() },
-          onDoubleTapPlayPause = { viewModel.togglePlayPause() }
+          onDoubleTapPlayPause = { viewModel.togglePlayPause() },
+          lyricContent = {
+            MainStageLyricHost(
+              viewModel = viewModel,
+              lyrics = currentMedia.lyrics,
+              isPlaying = isPlaying,
+              lyricOffsetMs = lyricOffsetMs,
+              lyricFontSize = lyricFontSize,
+              isLiteMode = isLitePerformanceMode,
+              isCoverAmbienceSkin = true,
+              coverHighlightColor = coverBackdrop.highlightColor,
+              alignStart = true
+            )
+          }
         )
       } else if (isWideLayout) {
         Row(
@@ -1203,16 +1214,12 @@ private fun MainPlaybackStage(
               .fillMaxHeight()
               .padding(start = 6.dp)
           ) {
-            LyricView(
+            MainStageLyricHost(
+              viewModel = viewModel,
               lyrics = currentMedia.lyrics,
-              currentPositionSec = currentPos,
               isPlaying = isPlaying,
-              onSeekTo = { viewModel.seekTo(it) },
               lyricOffsetMs = lyricOffsetMs,
-              onAdjustOffset = { viewModel.adjustLyricOffset(it) },
-              onResetOffset = { viewModel.resetLyricOffset() },
               lyricFontSize = lyricFontSize,
-              onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
               isLiteMode = isLitePerformanceMode
             )
           }
@@ -1245,16 +1252,12 @@ private fun MainPlaybackStage(
               .fillMaxWidth()
               .padding(top = 8.dp)
           ) {
-            LyricView(
+            MainStageLyricHost(
+              viewModel = viewModel,
               lyrics = currentMedia.lyrics,
-              currentPositionSec = currentPos,
               isPlaying = isPlaying,
-              onSeekTo = { viewModel.seekTo(it) },
               lyricOffsetMs = lyricOffsetMs,
-              onAdjustOffset = { viewModel.adjustLyricOffset(it) },
-              onResetOffset = { viewModel.resetLyricOffset() },
               lyricFontSize = lyricFontSize,
-              onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
               isLiteMode = isLitePerformanceMode
             )
           }
@@ -1289,6 +1292,36 @@ private fun MainPlaybackStage(
       )
     }
   }
+}
+
+@Composable
+private fun MainStageLyricHost(
+  viewModel: CarPlayerViewModel,
+  lyrics: List<com.liuyuanjun.sonpick.model.LyricLine>,
+  isPlaying: Boolean,
+  lyricOffsetMs: Long,
+  lyricFontSize: com.liuyuanjun.sonpick.model.LyricFontSize,
+  isLiteMode: Boolean,
+  isCoverAmbienceSkin: Boolean = false,
+  coverHighlightColor: androidx.compose.ui.graphics.Color? = null,
+  alignStart: Boolean = false
+) {
+  val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
+  LyricView(
+    lyrics = lyrics,
+    currentPositionSec = currentPos,
+    isPlaying = isPlaying,
+    onSeekTo = { viewModel.seekTo(it) },
+    lyricOffsetMs = lyricOffsetMs,
+    onAdjustOffset = { viewModel.adjustLyricOffset(it) },
+    onResetOffset = { viewModel.resetLyricOffset() },
+    lyricFontSize = lyricFontSize,
+    onCycleLyricFontSize = { viewModel.cycleLyricFontSize() },
+    isLiteMode = isLiteMode,
+    isCoverAmbienceSkin = isCoverAmbienceSkin,
+    coverHighlightColor = coverHighlightColor,
+    alignStart = alignStart
+  )
 }
 
 @Composable

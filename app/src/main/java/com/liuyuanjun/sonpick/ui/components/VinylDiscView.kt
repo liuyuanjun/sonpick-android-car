@@ -164,6 +164,7 @@ fun VinylDiscView(
   }
 
   // Smooth continuous rotation via InfiniteTransition (test-clock friendly) + non-snapshot holder to freeze on pause.
+  // Read animation State strictly inside graphicsLayer{} so spinning never triggers 60fps recomposition of VinylDiscView.
   // In Legacy/Lite Performance Mode, vinyl mode is completely removed (always square poster) to avoid static frozen discs
   // and skip creating the concentric groove Canvas entirely.
   val effectiveDisplayMode = if (isLiteMode) DiscDisplayMode.POSTER else displayMode
@@ -176,9 +177,9 @@ fun VinylDiscView(
   }
   spinState.wasSpinning = shouldSpin
 
-  val spinDelta = if (shouldSpin) {
+  val spinDeltaState: androidx.compose.runtime.State<Float>? = if (shouldSpin) {
     val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin_infinite")
-    val animatedDelta by infiniteTransition.animateFloat(
+    infiniteTransition.animateFloat(
       initialValue = 0f,
       targetValue = 360f,
       animationSpec = infiniteRepeatable(
@@ -187,15 +188,8 @@ fun VinylDiscView(
       ),
       label = "spin_angle_degrees"
     )
-    spinState.lastDelta = animatedDelta
-    animatedDelta
   } else {
-    0f
-  }
-  val spinAngle = if (!isLiteMode && effectiveDisplayMode == DiscDisplayMode.VINYL) {
-    (spinState.baseAngle + spinDelta) % 360f
-  } else {
-    0f
+    null
   }
 
   BoxWithConstraints(
@@ -424,7 +418,13 @@ fun VinylDiscView(
                 Box(
                   modifier = Modifier
                     .size(vinylBodySize)
-                    .then(if (spinAngle != 0f) Modifier.rotate(spinAngle) else Modifier)
+                    .graphicsLayer {
+                      val delta = spinDeltaState?.value ?: 0f
+                      if (spinDeltaState != null) {
+                        spinState.lastDelta = delta
+                      }
+                      rotationZ = (spinState.baseAngle + delta) % 360f
+                    }
                     .then(if (!isLiteMode) Modifier.shadow(elevation = 20.dp, shape = CircleShape) else Modifier)
                     .clip(CircleShape)
                     .background(
@@ -596,11 +596,15 @@ fun VinylDiscView(
                     }
 
                     if (coverModel != null) {
-                      AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
+                      val context = LocalContext.current
+                      val coverRequest = remember(context, coverModel, isLiteMode) {
+                        ImageRequest.Builder(context)
                           .data(coverModel)
                           .crossfade(!isLiteMode)
-                          .build(),
+                          .build()
+                      }
+                      AsyncImage(
+                        model = coverRequest,
                         contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
                         contentScale = ContentScale.Crop,
                         onSuccess = { coverLoaded = true },
@@ -763,11 +767,15 @@ fun VinylDiscView(
                   }
 
                   if (posterCoverModel != null) {
-                    AsyncImage(
-                      model = ImageRequest.Builder(LocalContext.current)
+                    val context = LocalContext.current
+                    val posterRequest = remember(context, posterCoverModel, isLiteMode) {
+                      ImageRequest.Builder(context)
                         .data(posterCoverModel)
                         .crossfade(!isLiteMode)
-                        .build(),
+                        .build()
+                    }
+                    AsyncImage(
+                      model = posterRequest,
                       contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
                       contentScale = ContentScale.Crop,
                       onSuccess = { posterCoverLoaded = true },

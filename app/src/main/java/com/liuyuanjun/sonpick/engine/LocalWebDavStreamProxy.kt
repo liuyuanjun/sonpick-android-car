@@ -3,6 +3,7 @@ package com.liuyuanjun.sonpick.engine
 import android.util.Base64
 import android.util.Log
 import com.liuyuanjun.sonpick.CarApplication
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedInputStream
@@ -17,7 +18,8 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -90,6 +92,12 @@ class LocalWebDavStreamProxy(
     }
 
     internal fun isSameOriginHost(originalUrl: String, targetUrl: String): Boolean {
+      val origHttp = originalUrl.toHttpUrlOrNull()
+      val tgtHttp = targetUrl.toHttpUrlOrNull()
+      if (origHttp != null && tgtHttp != null) {
+        return origHttp.host.equals(tgtHttp.host, ignoreCase = true) &&
+          origHttp.port == tgtHttp.port
+      }
       return try {
         val orig = URI(originalUrl)
         val tgt = URI(targetUrl)
@@ -97,6 +105,17 @@ class LocalWebDavStreamProxy(
           effectivePort(orig) == effectivePort(tgt)
       } catch (_: Throwable) {
         false
+      }
+    }
+
+    internal fun resolveRedirectUrl(baseUrl: String, location: String): String {
+      val trimmedLocation = location.trim()
+      val resolvedViaOkHttp = baseUrl.toHttpUrlOrNull()?.resolve(trimmedLocation)?.toString()
+      if (!resolvedViaOkHttp.isNullOrBlank()) return resolvedViaOkHttp
+      return try {
+        URI(baseUrl).resolve(trimmedLocation).toASCIIString()
+      } catch (_: Throwable) {
+        trimmedLocation
       }
     }
 
@@ -189,8 +208,18 @@ class LocalWebDavStreamProxy(
         serverSocket = sock
         port = sock.localPort
         running = true
-        val pool = Executors.newCachedThreadPool { runnable ->
-          Thread(runnable, "SonpickProxyWorker").apply { isDaemon = true }
+        val pool = ThreadPoolExecutor(
+          2,
+          8,
+          30L,
+          TimeUnit.SECONDS,
+          LinkedBlockingQueue(32),
+          { runnable ->
+            Thread(runnable, "SonpickProxyWorker").apply { isDaemon = true }
+          },
+          ThreadPoolExecutor.DiscardOldestPolicy()
+        ).apply {
+          allowCoreThreadTimeOut(true)
         }
         workerPool = pool
         val thread = Thread({ acceptLoop(sock, pool) }, "SonpickProxyAccept").apply {
@@ -235,6 +264,9 @@ class LocalWebDavStreamProxy(
   private fun handleClientSocket(socket: Socket) {
     try {
       socket.soTimeout = 15_000
+      try {
+        socket.tcpNoDelay = true
+      } catch (_: Throwable) {}
       val input = BufferedInputStream(socket.getInputStream())
       val output = BufferedOutputStream(socket.getOutputStream())
 
@@ -369,14 +401,6 @@ class LocalWebDavStreamProxy(
     }
 
     writeSimpleError(output, 502, "Too Many Redirects")
-  }
-
-  private fun resolveRedirectUrl(baseUrl: String, location: String): String {
-    return try {
-      URI(baseUrl).resolve(location).toASCIIString()
-    } catch (_: Throwable) {
-      location
-    }
   }
 
   private fun extractTokenFromPath(reqPath: String): String? {

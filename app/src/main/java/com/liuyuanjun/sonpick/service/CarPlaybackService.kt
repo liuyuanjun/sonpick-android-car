@@ -20,12 +20,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.liuyuanjun.sonpick.MainActivity
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.widget.CarMusicWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -219,6 +221,7 @@ class CarPlaybackService : Service() {
   private var cachedCoverBitmap: Bitmap? = null
   @Volatile
   private var lastMetadataSignature: String? = null
+  private var coverLoadJob: Job? = null
 
   private val becomingNoisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -281,6 +284,11 @@ class CarPlaybackService : Service() {
   override fun onDestroy() {
     CarPlaybackSessionBridge.activeService = null
     unregisterBecomingNoisyReceiver()
+    coverLoadJob?.cancel()
+    coverLoadJob = null
+    cachedCoverPath = null
+    cachedCoverBitmap = null
+    lastMetadataSignature = null
     try {
       mediaSession?.isActive = false
       mediaSession?.release()
@@ -293,7 +301,7 @@ class CarPlaybackService : Service() {
   fun stopPlaybackAndSelf() {
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopForegroundApi24(STOP_FOREGROUND_REMOVE)
       } else {
         @Suppress("DEPRECATION")
         stopForeground(true)
@@ -324,7 +332,7 @@ class CarPlaybackService : Service() {
         if (isInForeground) {
           try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-              stopForeground(STOP_FOREGROUND_DETACH)
+              stopForegroundApi24(STOP_FOREGROUND_DETACH)
             } else {
               @Suppress("DEPRECATION")
               stopForeground(false)
@@ -338,17 +346,19 @@ class CarPlaybackService : Service() {
       }
     }
 
-    // Asynchronously load local album cover bitmap for Bluetooth AVRCP & MediaStyle notification
+    // Asynchronously load local album cover bitmap for Bluetooth AVRCP & MediaStyle notification.
+    // Cancel any in-flight decode so rapid track skipping never applies a stale cover.
     val targetCover = state.coverPath
     if (!targetCover.isNullOrBlank() && targetCover != cachedCoverPath) {
-      serviceScope.launch {
+      coverLoadJob?.cancel()
+      coverLoadJob = serviceScope.launch {
         val loadedBitmap = withContext(Dispatchers.IO) {
           decodeLocalCoverBitmap(targetCover)
         }
-        cachedCoverPath = targetCover
-        cachedCoverBitmap = loadedBitmap
         val latest = CarPlaybackSessionBridge.latestState.value
         if (latest.coverPath == targetCover) {
+          cachedCoverPath = targetCover
+          cachedCoverBitmap = loadedBitmap
           lastMetadataSignature = "${latest.mediaId}|${latest.title}|${latest.artist}|${latest.album}|${latest.durationMs}|${latest.coverPath}|${loadedBitmap != null}"
           updateMediaSessionMetadata(latest, loadedBitmap)
           val updatedNotification = buildMediaNotification(latest, loadedBitmap)
@@ -362,6 +372,8 @@ class CarPlaybackService : Service() {
         }
       }
     } else if (targetCover.isNullOrBlank()) {
+      coverLoadJob?.cancel()
+      coverLoadJob = null
       cachedCoverPath = null
       cachedCoverBitmap = null
     }
@@ -487,7 +499,7 @@ class CarPlaybackService : Service() {
     }
 
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+      createNotificationBuilderApi26()
     } else {
       @Suppress("DEPRECATION")
       Notification.Builder(this)
@@ -546,11 +558,7 @@ class CarPlaybackService : Service() {
   private fun startForegroundCompat(notification: Notification) {
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        startForeground(
-          NOTIFICATION_ID,
-          notification,
-          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-        )
+        startForegroundApi29(notification)
       } else {
         startForeground(NOTIFICATION_ID, notification)
       }
@@ -562,22 +570,7 @@ class CarPlaybackService : Service() {
 
   private fun createNotificationChannelIfNeeded() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      try {
-        val channel = NotificationChannel(
-          NOTIFICATION_CHANNEL_ID,
-          com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_channel_name, "Hi-Fi Car Playback", context = this),
-          NotificationManager.IMPORTANCE_LOW
-        ).apply {
-          description = com.liuyuanjun.sonpick.util.CarStrings.get(
-            R.string.service_channel_desc,
-            "Keeps lossless music playback running in the background with lockscreen and steering-wheel controls",
-            context = this@CarPlaybackService
-          )
-          setShowBadge(false)
-          lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        notificationManager?.createNotificationChannel(channel)
-      } catch (_: Throwable) {}
+      createNotificationChannelApi26()
     }
   }
 
@@ -586,12 +579,57 @@ class CarPlaybackService : Service() {
     try {
       val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        registerReceiver(becomingNoisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        registerBecomingNoisyReceiverApi33(filter)
       } else {
+        @Suppress("UnspecifiedRegisterReceiverFlag")
         registerReceiver(becomingNoisyReceiver, filter)
       }
       isNoisyReceiverRegistered = true
     } catch (_: Throwable) {}
+  }
+
+  @RequiresApi(Build.VERSION_CODES.N)
+  private fun stopForegroundApi24(flags: Int) {
+    stopForeground(flags)
+  }
+
+  @RequiresApi(Build.VERSION_CODES.O)
+  private fun createNotificationBuilderApi26(): Notification.Builder {
+    return Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+  }
+
+  @RequiresApi(Build.VERSION_CODES.O)
+  private fun createNotificationChannelApi26() {
+    try {
+      val channel = NotificationChannel(
+        NOTIFICATION_CHANNEL_ID,
+        com.liuyuanjun.sonpick.util.CarStrings.get(R.string.service_channel_name, "Hi-Fi Car Playback", context = this),
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        description = com.liuyuanjun.sonpick.util.CarStrings.get(
+          R.string.service_channel_desc,
+          "Keeps lossless music playback running in the background with lockscreen and steering-wheel controls",
+          context = this@CarPlaybackService
+        )
+        setShowBadge(false)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+      }
+      notificationManager?.createNotificationChannel(channel)
+    } catch (_: Throwable) {}
+  }
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun startForegroundApi29(notification: Notification) {
+    startForeground(
+      NOTIFICATION_ID,
+      notification,
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+    )
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  private fun registerBecomingNoisyReceiverApi33(filter: IntentFilter) {
+    registerReceiver(becomingNoisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
   }
 
   private fun unregisterBecomingNoisyReceiver() {

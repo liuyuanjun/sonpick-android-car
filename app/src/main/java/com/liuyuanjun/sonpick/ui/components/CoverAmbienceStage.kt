@@ -102,7 +102,7 @@ fun CoverAmbienceStage(
   backdrop: CoverBackdropPalette,
   isWideLayout: Boolean,
   isPlaying: Boolean,
-  currentPositionSec: Float,
+  currentPositionSec: Float = 0f,
   lyricOffsetMs: Long,
   lyricFontSize: LyricFontSize,
   isLiteMode: Boolean,
@@ -113,7 +113,8 @@ fun CoverAmbienceStage(
   onSwipeNext: () -> Unit,
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  lyricContent: (@Composable () -> Unit)? = null
 ) {
   if (isWideLayout) {
     LandscapeCoverAmbienceStage(
@@ -131,6 +132,7 @@ fun CoverAmbienceStage(
       onSwipeNext = onSwipeNext,
       onSwipePrevious = onSwipePrevious,
       onDoubleTapPlayPause = onDoubleTapPlayPause,
+      lyricContent = lyricContent,
       modifier = modifier
     )
   } else {
@@ -149,6 +151,7 @@ fun CoverAmbienceStage(
       onSwipeNext = onSwipeNext,
       onSwipePrevious = onSwipePrevious,
       onDoubleTapPlayPause = onDoubleTapPlayPause,
+      lyricContent = lyricContent,
       modifier = modifier
     )
   }
@@ -170,6 +173,7 @@ private fun LandscapeCoverAmbienceStage(
   onSwipeNext: () -> Unit,
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
+  lyricContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val displayTitle = if (mediaItem.id.isBlank()) stringResource(R.string.standby_title) else mediaItem.title
@@ -267,21 +271,25 @@ private fun LandscapeCoverAmbienceStage(
           .weight(1f)
           .fillMaxWidth()
       ) {
-        LyricView(
-          lyrics = mediaItem.lyrics,
-          currentPositionSec = currentPositionSec,
-          isPlaying = isPlaying,
-          onSeekTo = onSeekTo,
-          lyricOffsetMs = lyricOffsetMs,
-          onAdjustOffset = onAdjustLyricOffset,
-          onResetOffset = onResetLyricOffset,
-          lyricFontSize = lyricFontSize,
-          onCycleLyricFontSize = onCycleLyricFontSize,
-          isLiteMode = isLiteMode,
-          isCoverAmbienceSkin = true,
-          coverHighlightColor = backdrop.highlightColor,
-          alignStart = true
-        )
+        if (lyricContent != null) {
+          lyricContent()
+        } else {
+          LyricView(
+            lyrics = mediaItem.lyrics,
+            currentPositionSec = currentPositionSec,
+            isPlaying = isPlaying,
+            onSeekTo = onSeekTo,
+            lyricOffsetMs = lyricOffsetMs,
+            onAdjustOffset = onAdjustLyricOffset,
+            onResetOffset = onResetLyricOffset,
+            lyricFontSize = lyricFontSize,
+            onCycleLyricFontSize = onCycleLyricFontSize,
+            isLiteMode = isLiteMode,
+            isCoverAmbienceSkin = true,
+            coverHighlightColor = backdrop.highlightColor,
+            alignStart = true
+          )
+        }
       }
     }
   }
@@ -303,6 +311,7 @@ private fun PortraitCoverAmbienceStage(
   onSwipeNext: () -> Unit,
   onSwipePrevious: () -> Unit,
   onDoubleTapPlayPause: () -> Unit,
+  lyricContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val displayTitle = if (mediaItem.id.isBlank()) stringResource(R.string.standby_title) else mediaItem.title
@@ -413,21 +422,25 @@ private fun PortraitCoverAmbienceStage(
         .weight(0.52f)
         .padding(horizontal = 6.dp)
     ) {
-      LyricView(
-        lyrics = mediaItem.lyrics,
-        currentPositionSec = currentPositionSec,
-        isPlaying = isPlaying,
-        onSeekTo = onSeekTo,
-        lyricOffsetMs = lyricOffsetMs,
-        onAdjustOffset = onAdjustLyricOffset,
-        onResetOffset = onResetLyricOffset,
-        lyricFontSize = lyricFontSize,
-        onCycleLyricFontSize = onCycleLyricFontSize,
-        isLiteMode = isLiteMode,
-        isCoverAmbienceSkin = true,
-        coverHighlightColor = backdrop.highlightColor,
-        alignStart = true
-      )
+      if (lyricContent != null) {
+        lyricContent()
+      } else {
+        LyricView(
+          lyrics = mediaItem.lyrics,
+          currentPositionSec = currentPositionSec,
+          isPlaying = isPlaying,
+          onSeekTo = onSeekTo,
+          lyricOffsetMs = lyricOffsetMs,
+          onAdjustOffset = onAdjustLyricOffset,
+          onResetOffset = onResetLyricOffset,
+          lyricFontSize = lyricFontSize,
+          onCycleLyricFontSize = onCycleLyricFontSize,
+          isLiteMode = isLiteMode,
+          isCoverAmbienceSkin = true,
+          coverHighlightColor = backdrop.highlightColor,
+          alignStart = true
+        )
+      }
     }
   }
 }
@@ -613,11 +626,15 @@ private fun InteractiveCoverArtworkSurface(
     }
 
     if (coverModel != null) {
-      AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
+      val context = LocalContext.current
+      val coverRequest = remember(context, coverModel, isLiteMode) {
+        ImageRequest.Builder(context)
           .data(coverModel)
           .crossfade(!isLiteMode)
-          .build(),
+          .build()
+      }
+      AsyncImage(
+        model = coverRequest,
         contentDescription = stringResource(R.string.disc_cover_cd, displayTitle),
         contentScale = ContentScale.Crop,
         onSuccess = { coverLoaded = true },

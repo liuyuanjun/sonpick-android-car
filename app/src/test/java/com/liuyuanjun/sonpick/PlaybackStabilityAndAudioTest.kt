@@ -211,4 +211,64 @@ class PlaybackStabilityAndAudioTest {
     assertTrue(LyricFontSize.SMALL.inactiveSp < LyricFontSize.MEDIUM.inactiveSp)
     assertTrue(LyricFontSize.MEDIUM.inactiveSp < LyricFontSize.LARGE.inactiveSp)
   }
+
+  @Test
+  fun localWebDavStreamProxyResolvesRelativeAndCjkSpaceRedirectLocations() {
+    val resolvedRelative = LocalWebDavStreamProxy.resolveRedirectUrl(
+      "https://nas.home.local:5244/dav/music/01.flac",
+      "/d/Lossless Album/01 晴天.flac?sign=abc"
+    )
+    assertTrue(resolvedRelative.startsWith("https://nas.home.local:5244/d/"))
+    assertTrue(resolvedRelative.contains("sign=abc"))
+    assertFalse("Resolved URL must percent-encode raw spaces", resolvedRelative.contains(" "))
+
+    val resolvedAbsolute = LocalWebDavStreamProxy.resolveRedirectUrl(
+      "https://nas.home.local:5244/dav/01.flac",
+      "https://cdn.example.com/audio/My Song.flac"
+    )
+    assertEquals("https://cdn.example.com/audio/My%20Song.flac", resolvedAbsolute)
+  }
+
+  @Test
+  fun preloadEngineRejectsHtmlAndXmlErrorPayloadsWhileAcceptingAudioStreams() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val engine = com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine(context)
+    assertTrue(engine.isInvalidAudioErrorContentType("text/html"))
+    assertTrue(engine.isInvalidAudioErrorContentType("application/xhtml+xml"))
+    assertTrue(engine.isInvalidAudioErrorContentType("application/xml"))
+    assertTrue(engine.isInvalidAudioErrorContentType("text/xml"))
+    assertTrue(engine.isInvalidAudioErrorContentType("application/json"))
+    assertTrue(engine.isInvalidAudioErrorContentType("text/plain"))
+
+    assertFalse(engine.isInvalidAudioErrorContentType("audio/flac"))
+    assertFalse(engine.isInvalidAudioErrorContentType("application/octet-stream"))
+    assertFalse(engine.isInvalidAudioErrorContentType(null))
+  }
+
+  @Test
+  fun coverThemeExtractorPopulatesPaletteCacheWhenExtractingBackdropFromFile() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val coverFile = java.io.File(context.cacheDir, "test_backdrop_single_decode.png")
+    com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor.clearCache()
+    try {
+      val bmp = android.graphics.Bitmap.createBitmap(48, 48, android.graphics.Bitmap.Config.ARGB_8888)
+      bmp.eraseColor(android.graphics.Color.rgb(30, 144, 255))
+      java.io.FileOutputStream(coverFile).use { out ->
+        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+      }
+      bmp.recycle()
+
+      val backdrop = com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
+        .extractBackdropFromCoverSource(context, coverFile.absolutePath)
+      assertNotNull(backdrop)
+
+      val (paletteCached, cachedPalette) = com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
+        .getCachedPalette(coverFile.absolutePath)
+      assertTrue("Extracting backdrop should warm paletteCache to prevent duplicate disk decode", paletteCached)
+      assertNotNull(cachedPalette)
+    } finally {
+      coverFile.delete()
+      com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor.clearCache()
+    }
+  }
 }

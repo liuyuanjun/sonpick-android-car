@@ -216,7 +216,7 @@ class LocalMediaScanner(private val context: Context) {
                 (canonical != null && cueConsumedAudioPaths.contains(canonical))
               if (!alreadyConsumedByCue && scannedPaths.add(path)) {
                 physicalFilesScanned++
-                val parsedItem = parseMediaFile(file)
+                val parsedItem = parseMediaFile(file, includeLyrics = false)
                 if (parsedItem != null) {
                   items.add(parsedItem)
                 }
@@ -528,7 +528,7 @@ class LocalMediaScanner(private val context: Context) {
    * 2. Sibling text lyric file: <SongName>.txt.
    * 3. Clean in-car ambient fallback.
    */
-  internal fun parseMediaFile(file: File): MediaItem? {
+  internal fun parseMediaFile(file: File, includeLyrics: Boolean = true): MediaItem? {
     val retriever = MediaMetadataRetriever()
     val parsedFromFilename = FilenameMetadataParser.parse(file.nameWithoutExtension)
     return try {
@@ -555,8 +555,8 @@ class LocalMediaScanner(private val context: Context) {
       // Resolve Cover Art based on Priority
       val coverUrl = resolveCoverArt(file, retriever)
 
-      // Resolve Lyrics based on Priority
-      val lyrics = resolveLyrics(file)
+      // Resolve Lyrics only when requested (bulk scans load lyrics lazily on playback start)
+      val lyrics = if (includeLyrics) resolveLyrics(file) else emptyList()
 
       MediaItem(
         id = "file_${sha256Hex16(file.absolutePath)}",
@@ -587,7 +587,7 @@ class LocalMediaScanner(private val context: Context) {
         trackId,
         file
       ) ?: resolveSiblingCoverArtOnly(file)
-      val lyrics = resolveLyrics(file)
+      val lyrics = if (includeLyrics) resolveLyrics(file) else emptyList()
 
       MediaItem(
         id = trackId,

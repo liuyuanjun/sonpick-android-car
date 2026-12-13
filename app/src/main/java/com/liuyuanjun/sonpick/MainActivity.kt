@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
         addDataScheme("file")
       }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        registerReceiver(usbMediaMountReceiver, filter, Context.RECEIVER_EXPORTED)
+        registerUsbMediaReceiverApi33(filter)
       } else {
         @Suppress("UnspecifiedRegisterReceiverFlag")
         registerReceiver(usbMediaMountReceiver, filter)
@@ -145,6 +145,11 @@ class MainActivity : ComponentActivity() {
     } catch (_: Throwable) {
       isUsbReceiverRegistered = false
     }
+  }
+
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  private fun registerUsbMediaReceiverApi33(filter: IntentFilter) {
+    registerReceiver(usbMediaMountReceiver, filter, Context.RECEIVER_EXPORTED)
   }
 
   private fun unregisterUsbMediaReceiver() {

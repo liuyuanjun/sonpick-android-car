@@ -22,6 +22,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -633,13 +634,24 @@ class CarGaplessPreloadEngine(
         }
 
         if (response.isSuccessful || response.code == 206) {
+          val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase(Locale.US)
+          if (isInvalidAudioErrorContentType(contentType)) {
+            if (tempFile.exists()) tempFile.delete()
+            _preloadStatus.value = PreloadStatus.Error(
+              mediaItem.title,
+              CarStrings.get(R.string.preload_err_incomplete_write, "Invalid media response ($contentType)", context)
+            )
+            return
+          }
+
           val body = response.body
           if (body != null) {
             val isResuming = response.code == 206 && existingBytes > 0L
             val contentRangeTotal = parseContentRangeTotal(response.header("Content-Range"))
             val bodyLen = body.contentLength()
-            val expectedLength = contentRangeTotal
+            val exactExpectedTotal: Long? = contentRangeTotal
               ?: (if (isResuming && bodyLen > 0L) existingBytes + bodyLen else bodyLen.takeIf { it > 0L })
+            val expectedLength = exactExpectedTotal
               ?: mediaItem.contentLength.takeIf { it > 0L }
               ?: (8 * 1024 * 1024L)
 
@@ -666,7 +678,12 @@ class CarGaplessPreloadEngine(
             }
 
             coroutineContext.ensureActive()
-            if (tempFile.exists() && tempFile.length() > 0L) {
+            val finalTempSize = if (tempFile.exists()) tempFile.length() else 0L
+            val isTruncated = exactExpectedTotal != null &&
+              exactExpectedTotal > 0L &&
+              finalTempSize < exactExpectedTotal
+
+            if (finalTempSize > 0L && !isTruncated) {
               finalizeCachedTrackFile(
                 mediaItem = mediaItem,
                 tempFile = tempFile,
@@ -675,6 +692,7 @@ class CarGaplessPreloadEngine(
                 onEvictedTrackIds = onEvictedTrackIds
               )
             } else {
+              // Keep .tmp intact when truncated so next retry can resume cleanly via Range
               _preloadStatus.value = PreloadStatus.Error(
                 mediaItem.title,
                 CarStrings.get(R.string.preload_err_incomplete_write, "Incomplete cache write", context)
@@ -698,6 +716,16 @@ class CarGaplessPreloadEngine(
         activeHttpCall = null
       }
     }
+  }
+
+  internal fun isInvalidAudioErrorContentType(normalizedContentType: String?): Boolean {
+    if (normalizedContentType.isNullOrBlank()) return false
+    return normalizedContentType.startsWith("text/html") ||
+      normalizedContentType.startsWith("application/xhtml") ||
+      normalizedContentType.startsWith("application/xml") ||
+      normalizedContentType.startsWith("text/xml") ||
+      normalizedContentType.startsWith("application/json") ||
+      normalizedContentType.startsWith("text/plain")
   }
 
   private fun parseContentRangeTotal(header: String?): Long? {

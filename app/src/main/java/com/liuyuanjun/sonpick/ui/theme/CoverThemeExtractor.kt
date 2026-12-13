@@ -160,9 +160,21 @@ object CoverThemeExtractor {
     }
 
     val bitmap = decodeTinyThumbnail(context, raw)
+    var extractedGlobalPalette: ExtractedCoverPalette? = null
     val backdrop = if (bitmap != null) {
       try {
-        extractBackdropFromBitmap(bitmap)
+        val (sampledPixels, cols, rows) = sampleGridPixelsFromBitmap(bitmap)
+        if (sampledPixels != null) {
+          extractedGlobalPalette = extractPaletteFromPixels(sampledPixels)
+          extractBackdropFromPixelsInternal(
+            argbPixels = sampledPixels,
+            width = cols,
+            height = rows,
+            precomputedPalette = extractedGlobalPalette
+          )
+        } else {
+          null
+        }
       } finally {
         try {
           if (!bitmap.isRecycled) bitmap.recycle()
@@ -175,6 +187,9 @@ object CoverThemeExtractor {
 
     synchronized(cacheLock) {
       backdropCache[cacheKey] = BackdropCacheEntry(backdrop)
+      if (!paletteCache.containsKey(cacheKey)) {
+        paletteCache[cacheKey] = CacheEntry(extractedGlobalPalette)
+      }
     }
     return backdrop
   }
@@ -183,32 +198,47 @@ object CoverThemeExtractor {
    * Extracts a spatial multi-zone [CoverBackdropPalette] from a small Android [Bitmap].
    */
   fun extractBackdropFromBitmap(bitmap: Bitmap): CoverBackdropPalette? {
+    val (sampledPixels, cols, rows) = sampleGridPixelsFromBitmap(bitmap)
+    if (sampledPixels == null) return null
+    return extractBackdropFromPixels(
+      argbPixels = sampledPixels,
+      width = cols,
+      height = rows
+    )
+  }
+
+  private fun sampleGridPixelsFromBitmap(bitmap: Bitmap): Triple<IntArray?, Int, Int> {
     val w = bitmap.width
     val h = bitmap.height
-    if (w <= 0 || h <= 0) return null
+    if (w <= 0 || h <= 0) return Triple(null, 0, 0)
+
+    val allPixels = IntArray(w * h)
+    bitmap.getPixels(allPixels, 0, w, 0, 0, w, h)
+
+    if (w <= MAX_GRID_SAMPLES_PER_AXIS && h <= MAX_GRID_SAMPLES_PER_AXIS) {
+      return Triple(allPixels, w, h)
+    }
 
     val stepX = max(1, w / MAX_GRID_SAMPLES_PER_AXIS)
     val stepY = max(1, h / MAX_GRID_SAMPLES_PER_AXIS)
     val cols = (w + stepX - 1) / stepX
     val rows = (h + stepY - 1) / stepY
-    val pixels = IntArray(cols * rows)
+    val sampled = IntArray(cols * rows)
 
     var idx = 0
     var y = 0
-    while (y < h && idx < pixels.size) {
+    while (y < h && idx < sampled.size) {
+      val rowOffset = y * w
       var x = 0
-      while (x < w && idx < pixels.size) {
-        pixels[idx++] = bitmap.getPixel(x, y)
+      while (x < w && idx < sampled.size) {
+        sampled[idx++] = allPixels[rowOffset + x]
         x += stepX
       }
       y += stepY
     }
 
-    return extractBackdropFromPixels(
-      argbPixels = if (idx == pixels.size) pixels else pixels.copyOf(idx),
-      width = cols,
-      height = rows
-    )
+    val trimmed = if (idx == sampled.size) sampled else sampled.copyOf(idx)
+    return Triple(trimmed, cols, rows)
   }
 
   /**
@@ -222,8 +252,23 @@ object CoverThemeExtractor {
     height: Int
   ): CoverBackdropPalette? {
     if (argbPixels.isEmpty() || width <= 0 || height <= 0) return null
+    return extractBackdropFromPixelsInternal(
+      argbPixels = argbPixels,
+      width = width,
+      height = height,
+      precomputedPalette = extractPaletteFromPixels(argbPixels)
+    )
+  }
 
-    val globalPalette = extractPaletteFromPixels(argbPixels)
+  private fun extractBackdropFromPixelsInternal(
+    argbPixels: IntArray,
+    width: Int,
+    height: Int,
+    precomputedPalette: ExtractedCoverPalette?
+  ): CoverBackdropPalette? {
+    if (argbPixels.isEmpty() || width <= 0 || height <= 0) return null
+
+    val globalPalette = precomputedPalette
     val hsv = FloatArray(3)
 
     // Accumulators: 0=left, 1=center, 2=right, 3=bottom, 4=all
@@ -380,28 +425,8 @@ object CoverThemeExtractor {
    * Extracts a dominant hue palette from a small Android [Bitmap].
    */
   fun extractPaletteFromBitmap(bitmap: Bitmap): ExtractedCoverPalette? {
-    val w = bitmap.width
-    val h = bitmap.height
-    if (w <= 0 || h <= 0) return null
-
-    val stepX = max(1, w / MAX_GRID_SAMPLES_PER_AXIS)
-    val stepY = max(1, h / MAX_GRID_SAMPLES_PER_AXIS)
-    val cols = (w + stepX - 1) / stepX
-    val rows = (h + stepY - 1) / stepY
-    val pixels = IntArray(cols * rows)
-
-    var idx = 0
-    var y = 0
-    while (y < h && idx < pixels.size) {
-      var x = 0
-      while (x < w && idx < pixels.size) {
-        pixels[idx++] = bitmap.getPixel(x, y)
-        x += stepX
-      }
-      y += stepY
-    }
-
-    val sampled = if (idx == pixels.size) pixels else pixels.copyOf(idx)
+    val (sampled, _, _) = sampleGridPixelsFromBitmap(bitmap)
+    if (sampled == null) return null
     return extractPaletteFromPixels(sampled)
   }
 

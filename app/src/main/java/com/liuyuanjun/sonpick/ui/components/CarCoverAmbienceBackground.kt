@@ -4,15 +4,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette
 
@@ -24,7 +23,8 @@ import com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette
  * - Uses hardware-accelerated linear & radial gradient blooms instead of RenderEffect blur
  *   so Android 5.0–15 devices render identically with negligible GPU fill cost.
  * - Normal mode smoothly cross-fades colors over 550ms on track switches; Lite Mode cuts
- *   instantly for zero animation overhead on low-RAM head units.
+ *   instantly and collapses to a single-pass pre-darkened linear gradient (1x fill vs 6x overdraw)
+ *   for silky frame pacing on low-RAM Mali/PowerVR legacy head units.
  */
 @Composable
 fun CarCoverAmbienceBackground(
@@ -52,18 +52,40 @@ fun CarCoverAmbienceBackground(
     bottomColor = animateColorAsState(backdrop.bottomColor, animSpec, label = "cover_bg_bottom").value
   }
 
-  val baseColor = if (isPortrait) bottomColor else leftColor
-
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(baseColor)
       .testTag("cover_ambience_background")
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val w = size.width
       val h = size.height
       if (w <= 0f || h <= 0f) return@Canvas
+
+      // Lite Mode: single opaque pre-darkened gradient pass (eliminates 5 extra full-screen GPU overdraw passes)
+      if (isLiteMode) {
+        val topDim = if (isStealthNightMode) 0.42f else 0.12f
+        val midDim = if (isStealthNightMode) 0.36f else 0.10f
+        val bottomDim = if (isStealthNightMode) 0.56f else 0.22f
+        if (isPortrait) {
+          drawRect(
+            brush = Brush.verticalGradient(
+              0.0f to lerp(leftColor, Color.Black, topDim),
+              0.48f to lerp(bottomColor, Color.Black, midDim),
+              1.0f to lerp(rightColor, Color.Black, bottomDim)
+            )
+          )
+        } else {
+          drawRect(
+            brush = Brush.horizontalGradient(
+              0.0f to lerp(leftColor, Color.Black, topDim),
+              0.46f to lerp(centerColor, Color.Black, midDim),
+              1.0f to lerp(rightColor, Color.Black, bottomDim)
+            )
+          )
+        }
+        return@Canvas
+      }
 
       if (isPortrait) {
         // Portrait vertical canvas: smooth warm/cool cover-bottom dominance with soft upper/lower depth
