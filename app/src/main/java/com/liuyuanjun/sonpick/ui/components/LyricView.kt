@@ -268,7 +268,7 @@ fun LyricView(
         modifier = Modifier
           .fillMaxSize()
           .testTag("lyric_list"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
         horizontalAlignment = lyricHorizontalAlignment
       ) {
         itemsIndexed(
@@ -294,7 +294,7 @@ fun LyricView(
               }
               .padding(
                 horizontal = if (alignStart) 12.dp else 16.dp,
-                vertical = if (isActive) 10.dp else 4.dp
+                vertical = if (isActive) 8.dp else 3.dp
               ),
             horizontalAlignment = lyricHorizontalAlignment
           ) {
@@ -304,7 +304,7 @@ fun LyricView(
               fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
               color = if (isActive) themePrimary else inactiveLyricColor,
               textAlign = lyricTextAlign,
-              lineHeight = if (isActive) (lyricFontSize.activeSp + 8f).sp else (lyricFontSize.inactiveSp + 7.5f).sp
+              lineHeight = if (isActive) (lyricFontSize.activeSp + 7f).sp else (lyricFontSize.inactiveSp + 6.5f).sp
             )
 
             if (!lyric.translation.isNullOrBlank()) {

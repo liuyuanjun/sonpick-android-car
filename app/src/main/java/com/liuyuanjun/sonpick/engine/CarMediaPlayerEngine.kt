@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.FileInputStream
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -61,7 +62,7 @@ class CarMediaPlayerEngine(
 
   companion object {
     private const val TAG = "CarMediaPlayerEngine"
-    private const val DUCK_VOLUME = 0.2f
+    private const val DUCK_VOLUME = 0.38f
     private const val FULL_VOLUME = 1.0f
 
     @Volatile
@@ -156,10 +157,11 @@ class CarMediaPlayerEngine(
   private var userVolume = 1.0f
   private var stereoBalance = 0.0f // -1.0f (left/driver) .. 0.0f (center) .. +1.0f (right)
   private var audioFadeEnabled = true
-  private var replayGainEnabled = true
+  private var replayGainEnabled = false
   private var trackReplayGainDb: Float? = null
   private var speedVolumeMultiplier = 1.0f
   private var currentFadeScale = 1.0f
+  private val webDavProxy = LocalWebDavStreamProxy()
   private var activeCueStartSec = 0f
   private var activeCueEndSec: Float? = null
   private var onCompletionCallback: (() -> Unit)? = null
@@ -221,7 +223,7 @@ class CarMediaPlayerEngine(
 
   private fun requestAudioFocus(): Int {
     val am = audioManager ?: return AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    return try {
+    val result = try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         requestAudioFocusApi26(am)
       } else {
@@ -235,6 +237,11 @@ class CarMediaPlayerEngine(
     } catch (_: Throwable) {
       AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
+    if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+      // Clear any stale ducking state whenever we explicitly reclaim full audio focus
+      isDucked = false
+    }
+    return result
   }
 
   @RequiresApi(Build.VERSION_CODES.O)
@@ -246,6 +253,7 @@ class CarMediaPlayerEngine(
     val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
       .setAudioAttributes(playbackAttributes)
       .setAcceptsDelayedFocusGain(true)
+      .setWillPauseWhenDucked(false)
       .setOnAudioFocusChangeListener(audioFocusListener)
       .build()
     audioFocusRequestObj = req
@@ -358,26 +366,34 @@ class CarMediaPlayerEngine(
           } catch (_: Throwable) {}
         }
 
-        // Handle URL types
-        if (mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://")) {
-          val headers = mutableMapOf<String, String>()
-          headers["User-Agent"] = "Sonpick-CarAudio/2.0"
-          if (!serverUsername.isNullOrBlank() || !serverPassword.isNullOrBlank()) {
-            val creds = "${serverUsername?.trim().orEmpty()}:${serverPassword.orEmpty()}"
-            val auth = "Basic " + Base64.encodeToString(creds.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            headers["Authorization"] = auth
-          }
-          setDataSource(context, Uri.parse(mediaUrl), headers)
-        } else if (mediaUrl.startsWith("content://")) {
-          setDataSource(context, Uri.parse(mediaUrl))
-        } else {
-          val cleanPath = mediaUrl.removePrefix("file://")
-          val file = File(cleanPath)
-          if (file.exists() && file.canRead()) {
-            setDataSource(cleanPath)
+        // Handle URL types:
+        // 1) Remote HTTP/HTTPS WebDAV -> route via OkHttp loopback proxy (handles self-signed TLS,
+        //    302 cloud redirects, Basic Auth, Range seeking & accurate MIME on Android 5..15)
+        // 2) content:// URI -> open AssetFileDescriptor directly
+        // 3) Local / app-cached file -> pass FileInputStream.fd over Binder so mediaserver never
+        //    hits SELinux/0700 EACCES on app-private cacheDir or USB mount paths
+        if (mediaUrl.startsWith("http://", ignoreCase = true) ||
+          mediaUrl.startsWith("https://", ignoreCase = true)
+        ) {
+          val proxyUrl = webDavProxy.registerStream(
+            remoteUrl = mediaUrl,
+            username = serverUsername,
+            password = serverPassword
+          )
+          if (proxyUrl != null) {
+            setDataSource(proxyUrl)
           } else {
-            setDataSource(mediaUrl)
+            val headers = mutableMapOf<String, String>()
+            headers["User-Agent"] = "Sonpick-CarAudio/2.0"
+            if (!serverUsername.isNullOrBlank() || !serverPassword.isNullOrBlank()) {
+              val creds = "${serverUsername?.trim().orEmpty()}:${serverPassword.orEmpty()}"
+              val auth = "Basic " + Base64.encodeToString(creds.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+              headers["Authorization"] = auth
+            }
+            setDataSource(context, Uri.parse(mediaUrl), headers)
           }
+        } else {
+          applyLocalDataSource(this, mediaUrl)
         }
 
         attachActivePlayerListeners(this)
@@ -446,12 +462,46 @@ class CarMediaPlayerEngine(
     }
   }
 
+  private fun applyLocalDataSource(mp: MediaPlayer, mediaUrl: String) {
+    if (mediaUrl.startsWith("content://", ignoreCase = true)) {
+      val uri = Uri.parse(mediaUrl)
+      val openedViaAfd = try {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+          if (afd.declaredLength < 0L) {
+            mp.setDataSource(afd.fileDescriptor)
+          } else {
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.declaredLength)
+          }
+          true
+        } ?: false
+      } catch (_: Throwable) {
+        false
+      }
+      if (!openedViaAfd) {
+        mp.setDataSource(context, uri)
+      }
+      return
+    }
+
+    val cleanPath = mediaUrl.removePrefix("file://")
+    val file = File(cleanPath)
+    if (file.exists() && file.isFile && file.canRead()) {
+      FileInputStream(file).use { fis ->
+        mp.setDataSource(fis.fd)
+      }
+    } else {
+      mp.setDataSource(mediaUrl)
+    }
+  }
+
   private fun configureBaseMediaPlayer(mp: MediaPlayer) {
     try {
       mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
     } catch (_: Exception) {}
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+    // On Android 5.0-7.1 car head units, STREAM_MUSIC ensures OEM MCU audio switchers
+    // properly route & unmute the Android media channel; on Android 8+ use AudioAttributes.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       mp.setAudioAttributes(
         AudioAttributes.Builder()
           .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -543,9 +593,33 @@ class CarMediaPlayerEngine(
     onCompletionCallback?.invoke()
   }
 
+  internal fun shouldAttachHardwareDspEffects(): Boolean {
+    if (!isEqEnabled) return false
+    val hasActiveBands = currentEqBands?.any { kotlin.math.abs(it) >= 0.05f } == true
+    return hasActiveBands ||
+      currentBassBoostStrength >= 0.01f ||
+      currentSurroundStrength >= 0.01f ||
+      currentLoudnessStrength >= 0.01f
+  }
+
   private fun initAudioEffectsAndReapply(sessionId: Int) {
     if (sessionId == 0) return
     releaseAudioEffectsOnly()
+
+    // Bit-transparent bypass: when EQ is disabled or flat (0 dB across all sliders),
+    // DO NOT instantiate hardware AudioEffects on the session. Many car head-unit AudioFlinger
+    // HALs apply -6..-12 dB headroom attenuation or error out whenever AudioEffects are attached.
+    if (!shouldAttachHardwareDspEffects()) {
+      _dspHardwareStatus.value = AudioDspHardwareStatus(isAttached = false)
+      applyEffectiveVolume()
+      return
+    }
+
+    val bands = currentEqBands ?: listOf(0f, 0f, 0f, 0f, 0f)
+    val needEq = bands.any { kotlin.math.abs(it) >= 0.05f }
+    val needBass = currentBassBoostStrength >= 0.01f
+    val needSurround = currentSurroundStrength >= 0.01f
+    val needLoudness = currentLoudnessStrength >= 0.01f
 
     var eqSupported = false
     var hwBandCount = 5
@@ -554,45 +628,53 @@ class CarMediaPlayerEngine(
     var virtSupported = false
     var loudSupported = false
 
-    try {
-      val eq = android.media.audiofx.Equalizer(0, sessionId)
-      equalizer = eq
-      eqSupported = true
-      val count = eq.numberOfBands.toInt().coerceAtLeast(1)
-      hwBandCount = count
-      hwBandFreqs = List(count) { bandIdx ->
-        (eq.getCenterFreq(bandIdx.toShort()) / 1000).coerceAtLeast(20)
+    if (needEq) {
+      try {
+        val eq = android.media.audiofx.Equalizer(0, sessionId)
+        equalizer = eq
+        eqSupported = true
+        val count = eq.numberOfBands.toInt().coerceAtLeast(1)
+        hwBandCount = count
+        hwBandFreqs = List(count) { bandIdx ->
+          (eq.getCenterFreq(bandIdx.toShort()) / 1000).coerceAtLeast(20)
+        }
+      } catch (e: Throwable) {
+        Log.w(TAG, "Equalizer 初始化失败 (部分车机不支持): ${e.message}")
       }
-    } catch (e: Throwable) {
-      Log.w(TAG, "Equalizer 初始化失败 (部分车机不支持): ${e.message}")
     }
 
-    try {
-      val bb = android.media.audiofx.BassBoost(0, sessionId)
-      bassBoostEffect = bb
-      bbSupported = bb.strengthSupported
-    } catch (e: Throwable) {
-      Log.w(TAG, "BassBoost 初始化失败: ${e.message}")
+    if (needBass) {
+      try {
+        val bb = android.media.audiofx.BassBoost(0, sessionId)
+        bassBoostEffect = bb
+        bbSupported = bb.strengthSupported
+      } catch (e: Throwable) {
+        Log.w(TAG, "BassBoost 初始化失败: ${e.message}")
+      }
     }
 
-    try {
-      val virt = android.media.audiofx.Virtualizer(0, sessionId)
-      virtualizerEffect = virt
-      virtSupported = virt.strengthSupported
-    } catch (e: Throwable) {
-      Log.w(TAG, "Virtualizer 初始化失败: ${e.message}")
+    if (needSurround) {
+      try {
+        val virt = android.media.audiofx.Virtualizer(0, sessionId)
+        virtualizerEffect = virt
+        virtSupported = virt.strengthSupported
+      } catch (e: Throwable) {
+        Log.w(TAG, "Virtualizer 初始化失败: ${e.message}")
+      }
     }
 
-    try {
-      val loud = android.media.audiofx.LoudnessEnhancer(sessionId)
-      loudnessEnhancerEffect = loud
-      loudSupported = true
-    } catch (e: Throwable) {
-      Log.w(TAG, "LoudnessEnhancer 初始化失败: ${e.message}")
+    if (needLoudness) {
+      try {
+        val loud = android.media.audiofx.LoudnessEnhancer(sessionId)
+        loudnessEnhancerEffect = loud
+        loudSupported = true
+      } catch (e: Throwable) {
+        Log.w(TAG, "LoudnessEnhancer 初始化失败: ${e.message}")
+      }
     }
 
     _dspHardwareStatus.value = AudioDspHardwareStatus(
-      isAttached = true,
+      isAttached = eqSupported || bbSupported || virtSupported || loudSupported,
       equalizerSupported = eqSupported,
       hardwareBandCount = hwBandCount,
       bandCenterFreqHz = hwBandFreqs,
@@ -602,7 +684,7 @@ class CarMediaPlayerEngine(
     )
 
     applyEqualizerToHardware(
-      bands = currentEqBands ?: listOf(0f, 0f, 0f, 0f, 0f),
+      bands = bands,
       bassBoostStrength = currentBassBoostStrength,
       surroundStrength = currentSurroundStrength,
       loudnessStrength = currentLoudnessStrength
@@ -694,14 +776,19 @@ class CarMediaPlayerEngine(
   private fun startFadeIn() {
     volumeFadeJob?.cancel()
     volumeFadeJob = scope.launch {
-      val steps = 8
-      for (i in 1..steps) {
-        currentFadeScale = (i.toFloat() / steps.toFloat()).coerceIn(0.06f, 1.0f)
-        applyEffectiveVolume()
-        if (i < steps) delay(25L)
+      try {
+        val steps = 8
+        for (i in 1..steps) {
+          currentFadeScale = (i.toFloat() / steps.toFloat()).coerceIn(0.06f, 1.0f)
+          applyEffectiveVolume()
+          if (i < steps) delay(25L)
+        }
+      } finally {
+        if (playWhenReady) {
+          currentFadeScale = 1.0f
+          applyEffectiveVolume()
+        }
       }
-      currentFadeScale = 1.0f
-      applyEffectiveVolume()
     }
   }
 
@@ -823,17 +910,20 @@ class CarMediaPlayerEngine(
   }
 
   /**
-   * 总音效开关（A/B 干湿直通对比）：关闭时彻底旁路硬件 Equalizer/BassBoost/Virtualizer/LoudnessEnhancer。
+   * 总音效开关（A/B 干湿直通对比）：关闭时彻底旁路并释放硬件 Equalizer/BassBoost/Virtualizer/LoudnessEnhancer。
    */
   fun setEqualizerEnabled(enabled: Boolean) {
     isEqEnabled = enabled
-    applyEqualizerToHardware(
-      bands = currentEqBands ?: listOf(0f, 0f, 0f, 0f, 0f),
-      bassBoostStrength = currentBassBoostStrength,
-      surroundStrength = currentSurroundStrength,
-      loudnessStrength = currentLoudnessStrength
-    )
-    applyEffectiveVolume()
+    val sessionId = if (isMainPlayerPrepared) getAudioSessionId() else 0
+    if (sessionId != 0) {
+      initAudioEffectsAndReapply(sessionId)
+    } else {
+      if (!shouldAttachHardwareDspEffects()) {
+        releaseAudioEffectsOnly()
+        _dspHardwareStatus.value = AudioDspHardwareStatus(isAttached = false)
+      }
+      applyEffectiveVolume()
+    }
   }
 
   /**
@@ -858,13 +948,16 @@ class CarMediaPlayerEngine(
     currentBassBoostStrength = bassBoostStrength.coerceIn(0f, 1f)
     currentSurroundStrength = surroundStrength.coerceIn(0f, 1f)
     currentLoudnessStrength = loudnessStrength.coerceIn(0f, 1f)
-    applyEqualizerToHardware(
-      bands = currentEqBands!!,
-      bassBoostStrength = currentBassBoostStrength,
-      surroundStrength = currentSurroundStrength,
-      loudnessStrength = currentLoudnessStrength
-    )
-    applyEffectiveVolume()
+    val sessionId = if (isMainPlayerPrepared) getAudioSessionId() else 0
+    if (sessionId != 0) {
+      initAudioEffectsAndReapply(sessionId)
+    } else {
+      if (!shouldAttachHardwareDspEffects()) {
+        releaseAudioEffectsOnly()
+        _dspHardwareStatus.value = AudioDspHardwareStatus(isAttached = false)
+      }
+      applyEffectiveVolume()
+    }
   }
 
   private fun applyEqualizerToHardware(
@@ -973,7 +1066,9 @@ class CarMediaPlayerEngine(
     try {
       val nextMp = MediaPlayer().apply {
         configureBaseMediaPlayer(this)
-        setDataSource(cleanPath)
+        FileInputStream(file).use { fis ->
+          setDataSource(fis.fd)
+        }
         setOnPreparedListener { preparedNext ->
           if (preparedNext !== nextMediaPlayer) return@setOnPreparedListener
           isNextPlayerPrepared = true
@@ -1018,6 +1113,7 @@ class CarMediaPlayerEngine(
   fun release() {
     releasePlayer()
     abandonAudioFocus()
+    webDavProxy.shutdown()
   }
 
   private fun releasePlayer() {

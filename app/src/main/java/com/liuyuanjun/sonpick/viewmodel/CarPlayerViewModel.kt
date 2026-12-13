@@ -140,7 +140,7 @@ class CarPlayerViewModel(
   private val _playbackMode = MutableStateFlow(PlaybackMode.SEQUENCE)
   val playbackMode: StateFlow<PlaybackMode> = _playbackMode.asStateFlow()
 
-  private val _volume = MutableStateFlow(0.75f)
+  private val _volume = MutableStateFlow(1.0f)
   val volume: StateFlow<Float> = _volume.asStateFlow()
 
   private val _isMuted = MutableStateFlow(false)
@@ -364,7 +364,7 @@ class CarPlayerViewModel(
   private val _isAudioFadeEnabled = MutableStateFlow(true)
   val isAudioFadeEnabled: StateFlow<Boolean> = _isAudioFadeEnabled.asStateFlow()
 
-  private val _isReplayGainEnabled = MutableStateFlow(true)
+  private val _isReplayGainEnabled = MutableStateFlow(false)
   val isReplayGainEnabled: StateFlow<Boolean> = _isReplayGainEnabled.asStateFlow()
 
   private val _stereoBalance = MutableStateFlow(0f)
@@ -1154,32 +1154,15 @@ class CarPlayerViewModel(
     val effectiveUrl = cachedFile ?: itemWithCache.mediaUrl
 
     if (effectiveUrl.isNotBlank()) {
-      playerEngine?.setDataSource(
-        mediaUrl = effectiveUrl,
-        estimatedDuration = itemWithCache.durationSec,
-        serverUsername = matchedConfig?.username,
-        serverPassword = matchedConfig?.password,
+      startEnginePlayback(
+        item = itemWithCache,
+        effectiveUrl = effectiveUrl,
+        usedCachedFile = cachedFile,
+        matchedConfig = matchedConfig,
         autoPlay = true,
         initialSeekSec = initialSeekSec,
-        cueStartSec = itemWithCache.cueStartSec,
-        cueEndSec = itemWithCache.cueEndSec,
-        replayGainDb = itemWithCache.replayGainDb,
-        onCompleted = { playNext() },
-        onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) },
-        onError = { errDetail ->
-          _isPlaying.value = false
-          syncMediaSessionState()
-          setScanWarning(
-            CarStrings.format(
-              R.string.vm_playback_failed_warning,
-              "Unable to play \"%s\" (%s)",
-              itemWithCache.title,
-              errDetail
-            )
-          )
-        }
+        allowCacheFallback = true
       )
-      resolveTrackReplayGainAsync(itemWithCache, effectiveUrl)
     }
     syncMediaSessionState()
 
@@ -1200,6 +1183,135 @@ class CarPlayerViewModel(
 
     recordPlayHistory(itemWithCache)
     persistPlaybackProgress(itemWithCache.id, initialSeekSec)
+  }
+
+  private fun startEnginePlayback(
+    item: MediaItem,
+    effectiveUrl: String,
+    usedCachedFile: String?,
+    matchedConfig: WebDavConfig?,
+    autoPlay: Boolean,
+    initialSeekSec: Float,
+    allowCacheFallback: Boolean
+  ) {
+    playerEngine?.setDataSource(
+      mediaUrl = effectiveUrl,
+      estimatedDuration = item.durationSec,
+      serverUsername = matchedConfig?.username,
+      serverPassword = matchedConfig?.password,
+      autoPlay = autoPlay,
+      initialSeekSec = initialSeekSec,
+      cueStartSec = item.cueStartSec,
+      cueEndSec = item.cueEndSec,
+      replayGainDb = item.replayGainDb,
+      onCompleted = { playNext() },
+      onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) },
+      onError = { errDetail ->
+        handleEnginePlaybackError(
+          item = item,
+          usedCachedFile = usedCachedFile,
+          matchedConfig = matchedConfig,
+          errDetail = errDetail,
+          initialSeekSec = initialSeekSec,
+          allowCacheFallback = allowCacheFallback
+        )
+      }
+    )
+    resolveTrackReplayGainAsync(item, effectiveUrl)
+  }
+
+  private fun handleEnginePlaybackError(
+    item: MediaItem,
+    usedCachedFile: String?,
+    matchedConfig: WebDavConfig?,
+    errDetail: String,
+    initialSeekSec: Float,
+    allowCacheFallback: Boolean
+  ) {
+    if (_currentMedia.value.id != item.id) return
+
+    // 1. If a cached local file failed to decode, evict the potentially truncated/corrupt cache entry
+    //    and fall back once to live WebDAV streaming via the loopback OkHttp proxy.
+    if (!usedCachedFile.isNullOrBlank() &&
+      item.source == MediaSource.WEBDAV &&
+      item.mediaUrl.startsWith("http", ignoreCase = true)
+    ) {
+      viewModelScope.launch(Dispatchers.IO) {
+        preloadEngine?.removeTrackFromCache(item.id)
+        onTracksEvictedFromCache(listOf(item.id))
+      }
+      if (allowCacheFallback) {
+        startEnginePlayback(
+          item = item.copy(localCachedPath = null, cachedFileSizeBytes = 0L),
+          effectiveUrl = item.mediaUrl,
+          usedCachedFile = null,
+          matchedConfig = matchedConfig,
+          autoPlay = true,
+          initialSeekSec = initialSeekSec,
+          allowCacheFallback = false
+        )
+        return
+      }
+    }
+
+    // 2. If live WebDAV streaming failed on a quirky car head unit / non-seekable server,
+    //    automatically download via OkHttp to local cache and play via FileDescriptor once.
+    val preloader = preloadEngine
+    if (allowCacheFallback &&
+      usedCachedFile.isNullOrBlank() &&
+      preloader != null &&
+      item.source == MediaSource.WEBDAV &&
+      item.mediaUrl.startsWith("http", ignoreCase = true)
+    ) {
+      _isPlaying.value = false
+      syncMediaSessionState()
+      setScanWarning(
+        CarStrings.format(
+          R.string.vm_playback_buffering_fallback,
+          "Stream limited, auto-caching \"%s\" locally…",
+          item.title
+        )
+      )
+      preloader.downloadTrackForOffline(
+        mediaItem = item,
+        serverUsername = matchedConfig?.username,
+        serverPassword = matchedConfig?.password,
+        onTrackCached = { trackId, localPath, sizeBytes ->
+          onTrackCachedLocally(trackId, localPath, sizeBytes)
+          viewModelScope.launch(Dispatchers.Main) {
+            if (_currentMedia.value.id == trackId && File(localPath).let { it.exists() && it.length() > 0L }) {
+              _isPlaying.value = true
+              _scanMessage.value = null
+              startEnginePlayback(
+                item = _currentMedia.value.copy(localCachedPath = localPath, cachedFileSizeBytes = sizeBytes),
+                effectiveUrl = localPath,
+                usedCachedFile = localPath,
+                matchedConfig = matchedConfig,
+                autoPlay = true,
+                initialSeekSec = initialSeekSec,
+                allowCacheFallback = false
+              )
+              syncMediaSessionState()
+            }
+          }
+        },
+        onEvictedTrackIds = { evictedIds ->
+          onTracksEvictedFromCache(evictedIds)
+        }
+      )
+      return
+    }
+
+    _isPlaying.value = false
+    syncMediaSessionState()
+    setScanWarning(
+      CarStrings.format(
+        R.string.vm_playback_failed_warning,
+        "Unable to play \"%s\" (%s)",
+        item.title,
+        errDetail
+      )
+    )
   }
 
   /**
@@ -1607,7 +1719,7 @@ class CarPlayerViewModel(
       _isKeepScreenOnEnabled.value = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
       _isAutoHideControlsBarEnabled.value = prefs.getBoolean(KEY_AUTO_HIDE_CONTROLS_BAR, false)
       _isAudioFadeEnabled.value = prefs.getBoolean(KEY_AUDIO_FADE_ENABLED, true)
-      _isReplayGainEnabled.value = prefs.getBoolean(KEY_REPLAY_GAIN_ENABLED, true)
+      _isReplayGainEnabled.value = prefs.getBoolean(KEY_REPLAY_GAIN_ENABLED, false)
       _isEqEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, true)
       _isAntiClippingEnabled.value = prefs.getBoolean(KEY_ANTI_CLIPPING_ENABLED, true)
       _stereoBalance.value = prefs.getFloat(KEY_STEREO_BALANCE, 0f).coerceIn(-1f, 1f)
@@ -1624,6 +1736,7 @@ class CarPlayerViewModel(
         }
       }
 
+      playerEngine?.setVolume(if (_isMuted.value) 0f else _volume.value)
       playerEngine?.setAudioFadeEnabled(_isAudioFadeEnabled.value)
       playerEngine?.setReplayGainEnabled(_isReplayGainEnabled.value)
       playerEngine?.setEqualizerEnabled(_isEqEnabled.value)
@@ -2509,34 +2622,21 @@ class CarPlayerViewModel(
             _currentPositionSec.value = position
             _isPlaying.value = shouldAutoResume
             val cfg = resolveConfigForMedia(media)
-            val effectiveUrl = preloadEngine?.getCachedFilePath(media.id) ?: media.localCachedPath ?: media.mediaUrl
+            val cachedRestorePath = preloadEngine?.getCachedFilePath(media.id)
+              ?: media.localCachedPath?.takeIf { path ->
+                path.isNotBlank() && File(path).let { it.exists() && it.length() > 0L }
+              }
+            val effectiveUrl = cachedRestorePath ?: media.mediaUrl
             if (effectiveUrl.isNotBlank()) {
-              playerEngine?.setDataSource(
-                mediaUrl = effectiveUrl,
-                estimatedDuration = media.durationSec,
-                serverUsername = cfg?.username,
-                serverPassword = cfg?.password,
+              startEnginePlayback(
+                item = media,
+                effectiveUrl = effectiveUrl,
+                usedCachedFile = cachedRestorePath,
+                matchedConfig = cfg,
                 autoPlay = shouldAutoResume,
                 initialSeekSec = position,
-                cueStartSec = media.cueStartSec,
-                cueEndSec = media.cueEndSec,
-                replayGainDb = media.replayGainDb,
-                onCompleted = { playNext() },
-                onGaplessTransition = { handedOffId -> onHardwareGaplessTransition(handedOffId) },
-                onError = { errDetail ->
-                  _isPlaying.value = false
-                  syncMediaSessionState()
-                  setScanWarning(
-                    CarStrings.format(
-                      R.string.vm_playback_failed_warning,
-                      "Unable to play \"%s\" (%s)",
-                      media.title,
-                      errDetail
-                    )
-                  )
-                }
+                allowCacheFallback = shouldAutoResume
               )
-              resolveTrackReplayGainAsync(media, effectiveUrl)
             }
             if (media.lyrics.isEmpty()) {
               fetchTrackLyrics(media, cfg)

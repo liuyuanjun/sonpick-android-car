@@ -38,9 +38,9 @@ enum class LyricFontSize(
   val translationActiveSp: Float,
   val translationInactiveSp: Float
 ) {
-  SMALL(R.string.lyric_size_small, "S", 17f, 13f, 11.5f, 10f),
-  MEDIUM(R.string.lyric_size_medium, "M", 20f, 14.5f, 13f, 11f),
-  LARGE(R.string.lyric_size_large, "L", 24f, 16.5f, 14.5f, 12f);
+  SMALL(R.string.lyric_size_small, "S", 14.5f, 11.5f, 10f, 9f),
+  MEDIUM(R.string.lyric_size_medium, "M", 17f, 13f, 11.5f, 10f),
+  LARGE(R.string.lyric_size_large, "L", 20f, 14.5f, 13f, 11f);
 
   val label: String
     get() = CarStrings.get(labelRes, fallbackLabel)

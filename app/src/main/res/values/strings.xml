@@ -964,6 +964,7 @@
     <string name="settings_toast_cache_cleared">Cleared local audio preload cache</string>
     <string name="settings_toast_language_changed">Language updated: %1$s</string>
     <string name="vm_playback_failed_warning">Unable to play \"%1$s\" (%2$s)</string>
+    <string name="vm_playback_buffering_fallback">Stream limited, auto-caching \"%1$s\" locally…</string>
     <string name="cloud_queue_label">Private Cloud</string>
     <string name="cloud_toggle_password_cd">Toggle password visibility</string>
     <string name="webdav_back_to_list_btn">Back to List</string>
