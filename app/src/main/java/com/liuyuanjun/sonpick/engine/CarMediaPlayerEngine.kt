@@ -291,6 +291,28 @@ class CarMediaPlayerEngine(
   }
 
   /**
+   * Pre-warms the WebDAV connection pool, 302 redirect cache, and initial 256 KB audio header
+   * for an upcoming remote track so track skips & cover swipes start near-instantly.
+   */
+  fun prefetchWebDavTrackHead(
+    mediaUrl: String,
+    serverUsername: String?,
+    serverPassword: String?,
+    isLiteMode: Boolean = false
+  ) {
+    if (isLiteMode) return
+    if (!mediaUrl.startsWith("http://", ignoreCase = true) &&
+      !mediaUrl.startsWith("https://", ignoreCase = true)
+    ) return
+    webDavProxy.prefetchStreamHead(
+      remoteUrl = mediaUrl,
+      username = serverUsername,
+      password = serverPassword,
+      isLiteMode = false
+    )
+  }
+
+  /**
    * Sets up and prepares real media source (local file or WebDAV stream).
    *
    * @param autoPlay If true, playback starts automatically once async preparation completes.

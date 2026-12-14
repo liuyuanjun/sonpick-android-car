@@ -758,10 +758,22 @@ class CarPlayerViewModel(
       _adjacentTracks.value = preview
     }
 
-    // Proactively prefetch missing covers for upcoming next & previous tracks
+    // Proactively prefetch missing covers and initial audio head (256 KB) for upcoming tracks
     enrichedNext?.let { next ->
       if (next.id != currentId && next.source == MediaSource.WEBDAV && !next.isVideo) {
         requestTrackCoverIfMissing(next)
+        if (!isLitePerformanceMode.value &&
+          next.mediaUrl.startsWith("http", ignoreCase = true) &&
+          preloadEngine?.getCachedFilePath(next.id).isNullOrBlank()
+        ) {
+          val matchedConfig = resolveConfigForMedia(next)
+          playerEngine?.prefetchWebDavTrackHead(
+            mediaUrl = next.mediaUrl,
+            serverUsername = matchedConfig?.username,
+            serverPassword = matchedConfig?.password,
+            isLiteMode = false
+          )
+        }
       }
     }
     enrichedPrev?.let { prev ->

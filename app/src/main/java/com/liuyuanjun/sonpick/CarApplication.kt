@@ -107,6 +107,10 @@ class CarApplication : Application(), ImageLoaderFactory {
       Coil.imageLoader(this).memoryCache?.clear()
     } catch (_: Throwable) {
     }
+    try {
+      com.liuyuanjun.sonpick.engine.LocalWebDavStreamProxy.trimMemoryCaches()
+    } catch (_: Throwable) {
+    }
   }
 
   companion object {
@@ -123,7 +127,7 @@ class CarApplication : Application(), ImageLoaderFactory {
     val sharedHttpClient: OkHttpClient by lazy {
       OkHttpClient.Builder()
         .apply { com.liuyuanjun.sonpick.webdav.TrustAllCertsHelper.run { trustSelfSignedCertificates() } }
-        .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)

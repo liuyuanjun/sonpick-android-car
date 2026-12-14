@@ -271,4 +271,167 @@ class PlaybackStabilityAndAudioTest {
       com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor.clearCache()
     }
   }
+
+  @Test
+  fun localWebDavStreamProxyChunksOpenEndedGetAndCachesRedirectAndPrefetchedHead() {
+    val fullPayload = ByteArray(200) { idx -> ((idx * 37) and 0xFF).toByte() }
+    val originHits = java.util.concurrent.atomic.AtomicInteger(0)
+    val cdnRanges = java.util.Collections.synchronizedList(mutableListOf<String?>())
+    var cdnVersion = 1
+    var expireV1 = false
+
+    val mockClient = OkHttpClient.Builder()
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .addInterceptor { chain ->
+        val req = chain.request()
+        val url = req.url.toString()
+        if (url.startsWith("https://nas.home.local:5244/")) {
+          originHits.incrementAndGet()
+          Response.Builder()
+            .request(req)
+            .protocol(Protocol.HTTP_1_1)
+            .code(302)
+            .message("Found")
+            .header("Location", "https://cdn.cloud.example/signed/v$cdnVersion/track.flac")
+            .body(ByteArray(0).toResponseBody(null))
+            .build()
+        } else {
+          if (expireV1 && url.contains("/v1/")) {
+            return@addInterceptor Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(403)
+              .message("Forbidden")
+              .body(ByteArray(0).toResponseBody(null))
+              .build()
+          }
+          val range = req.header("Range")
+          cdnRanges.add(range)
+          val parsed = LocalWebDavStreamProxy.parseClientRange(range)
+          val start = parsed?.start?.toInt() ?: 0
+          val end = minOf(parsed?.end?.toInt() ?: (fullPayload.size - 1), fullPayload.size - 1)
+          val slice = fullPayload.copyOfRange(start, end + 1)
+          Response.Builder()
+            .request(req)
+            .protocol(Protocol.HTTP_1_1)
+            .code(206)
+            .message("Partial Content")
+            .header("Content-Type", "application/octet-stream")
+            .header("Content-Range", "bytes $start-$end/${fullPayload.size}")
+            .header("Content-Length", slice.size.toString())
+            .header("Accept-Ranges", "bytes")
+            .body(slice.toResponseBody("application/octet-stream".toMediaType()))
+            .build()
+        }
+      }
+      .build()
+
+    val proxy = LocalWebDavStreamProxy(
+      clientProvider = { mockClient },
+      initialChunkBytes = 64,
+      streamChunkBytes = 64
+    )
+    try {
+      val remoteUrl = "https://nas.home.local:5244/dav/music/chunked.flac"
+
+      // 1. Lite Mode must skip background head prefetch completely
+      proxy.prefetchStreamHead(remoteUrl, "user", "pass", isLiteMode = true)
+      assertFalse(proxy.hasCachedHead(remoteUrl))
+      assertEquals(0, originHits.get())
+
+      // 2. Standard prefetch warms head cache (0..63) + caches 302 direct CDN URL
+      assertTrue(proxy.prefetchStreamHeadSync(remoteUrl, "user", "pass"))
+      assertTrue(proxy.hasCachedHead(remoteUrl))
+      assertEquals("https://cdn.cloud.example/signed/v1/track.flac", proxy.getCachedRedirectUrl(remoteUrl))
+      assertEquals(1, originHits.get())
+      assertEquals(listOf("bytes=0-63"), cdnRanges.toList())
+
+      val localUrl = proxy.registerStream(remoteUrl, "user", "pass")!!
+
+      // 3. HEAD request is answered directly from prefetched metadata with ZERO network calls
+      val headConn = URL(localUrl).openConnection() as HttpURLConnection
+      headConn.requestMethod = "HEAD"
+      assertEquals(200, headConn.responseCode)
+      assertEquals("200", headConn.getHeaderField("Content-Length"))
+      assertEquals("audio/flac", headConn.getHeaderField("Content-Type"))
+      headConn.disconnect()
+      assertEquals(1, originHits.get())
+      assertEquals(1, cdnRanges.size)
+
+      // 4. Small probe inside prefetched head (bytes=0-31) serves from memory with ZERO network calls
+      val probeConn = URL(localUrl).openConnection() as HttpURLConnection
+      probeConn.setRequestProperty("Range", "bytes=0-31")
+      assertEquals(206, probeConn.responseCode)
+      assertEquals("bytes 0-31/200", probeConn.getHeaderField("Content-Range"))
+      val probeBytes = probeConn.inputStream.readBytes()
+      probeConn.disconnect()
+      assertTrue(fullPayload.copyOfRange(0, 32).contentEquals(probeBytes))
+      assertEquals(1, originHits.get())
+      assertEquals(1, cdnRanges.size)
+
+      // 5. Full open-ended GET streams cached head (0..63) first, then fetches remaining chunks
+      //    (64..127, 128..191, 192..199) directly from cached CDN URL without hitting origin NAS again!
+      val fullConn = URL(localUrl).openConnection() as HttpURLConnection
+      assertEquals(200, fullConn.responseCode)
+      assertEquals("200", fullConn.getHeaderField("Content-Length"))
+      val streamedAll = fullConn.inputStream.readBytes()
+      fullConn.disconnect()
+      assertTrue("Full chunked stream must match original payload byte-for-byte", fullPayload.contentEquals(streamedAll))
+      assertEquals("Cached 302 redirect should avoid extra origin NAS hops", 1, originHits.get())
+      assertEquals(
+        listOf("bytes=0-63", "bytes=64-127", "bytes=128-191", "bytes=192-199"),
+        cdnRanges.toList()
+      )
+
+      // 6. When cached signed v1 CDN URL expires (403), proxy evicts cache and seamlessly re-resolves v2
+      expireV1 = true
+      cdnVersion = 2
+      val seekConn = URL(localUrl).openConnection() as HttpURLConnection
+      seekConn.setRequestProperty("Range", "bytes=150-169")
+      assertEquals(206, seekConn.responseCode)
+      val seekBytes = seekConn.inputStream.readBytes()
+      seekConn.disconnect()
+      assertTrue(fullPayload.copyOfRange(150, 170).contentEquals(seekBytes))
+      assertEquals("Expired signed CDN URL should re-resolve once from origin", 2, originHits.get())
+      assertEquals("https://cdn.cloud.example/signed/v2/track.flac", proxy.getCachedRedirectUrl(remoteUrl))
+    } finally {
+      proxy.shutdown()
+    }
+  }
+
+  @Test
+  fun localWebDavStreamProxyFallsBackCleanlyWhenUpstreamIgnoresRangeWith200Ok() {
+    val payload = "RAW-NON-RANGE-FLAC-STREAM-CONTENT".toByteArray(Charsets.ISO_8859_1)
+    val mockClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .header("Content-Type", "audio/flac")
+          .header("Content-Length", payload.size.toString())
+          .body(payload.toResponseBody("audio/flac".toMediaType()))
+          .build()
+      }
+      .build()
+
+    val proxy = LocalWebDavStreamProxy(
+      clientProvider = { mockClient },
+      initialChunkBytes = 8,
+      streamChunkBytes = 8
+    )
+    try {
+      val localUrl = proxy.registerStream("https://legacy-nas.local/music/old.flac", null, null)!!
+      val conn = URL(localUrl).openConnection() as HttpURLConnection
+      assertEquals(200, conn.responseCode)
+      val received = conn.inputStream.readBytes()
+      conn.disconnect()
+      assertTrue(payload.contentEquals(received))
+    } finally {
+      proxy.shutdown()
+    }
+  }
 }
+
