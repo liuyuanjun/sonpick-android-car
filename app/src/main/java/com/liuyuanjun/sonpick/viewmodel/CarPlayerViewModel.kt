@@ -593,6 +593,8 @@ class CarPlayerViewModel(
 
     // 4. Live playback position updates -> deduplicated 10s persistence + predictive gapless look-ahead
     engineObserveJobs += viewModelScope.launch {
+      var lastPreloadTriggerKey = ""
+      var lastGaplessBindKey = ""
       engine.currentPositionSec.collect { enginePos ->
         val current = _currentMedia.value
         if (current.id.isBlank() || !_isPlaying.value) return@collect
@@ -613,18 +615,26 @@ class CarPlayerViewModel(
         val duration = effectiveDur.toFloat()
         // In-Car Predictive Look-Ahead: Preload next song when remaining time <= 18s or progress >= 82%
         if (duration > 0f && (duration - enginePos <= 18f || enginePos / duration >= 0.82f)) {
-          val upcoming = getUpcomingNextTrack()
+          val upcoming = _adjacentTracks.value.next ?: getUpcomingNextTrack()
           if (upcoming != null && upcoming.id != current.id) {
-            if (!isTrackPreloaded(upcoming.id) &&
-              preloadEngine?.downloadingTrackId?.value != upcoming.id
-            ) {
-              triggerGaplessPreloadForNextTrack()
+            val readyPath = preloadEngine?.getIndexedCachePath(upcoming.id)
+              ?: upcoming.localCachedPath
+              ?: upcoming.mediaUrl.takeIf { !it.startsWith("http", ignoreCase = true) && !it.startsWith("content://", ignoreCase = true) }
+            if (readyPath.isNullOrBlank()) {
+              if (!isTrackPreloaded(upcoming.id) &&
+                preloadEngine?.downloadingTrackId?.value != upcoming.id
+              ) {
+                val triggerKey = "${current.id}|${upcoming.id}"
+                if (lastPreloadTriggerKey != triggerKey) {
+                  lastPreloadTriggerKey = triggerKey
+                  triggerGaplessPreloadForNextTrack()
+                }
+              }
             } else if (!upcoming.isVideo && _playbackMode.value != PlaybackMode.SHUFFLE) {
               // Only bind hardware audio gapless handoff for non-video, deterministic next tracks
-              val readyPath = preloadEngine?.getIndexedCachePath(upcoming.id)
-                ?: upcoming.localCachedPath
-                ?: upcoming.mediaUrl.takeIf { !it.startsWith("http", ignoreCase = true) && !it.startsWith("content://", ignoreCase = true) }
-              if (!readyPath.isNullOrBlank()) {
+              val bindKey = "${current.id}|${upcoming.id}|$readyPath"
+              if (lastGaplessBindKey != bindKey) {
+                lastGaplessBindKey = bindKey
                 engine.prepareNextMedia(readyPath, upcoming.id)
               }
             }

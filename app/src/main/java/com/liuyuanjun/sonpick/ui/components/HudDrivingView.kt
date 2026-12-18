@@ -169,13 +169,11 @@ fun HudDrivingView(
       modifier = Modifier
         .weight(0.50f)
         .fillMaxSize()
-        .clip(CarUiTokens.ContainerShape)
-        .background(
-          Brush.verticalGradient(
-            colors = listOf(
-              CarSurface,
-              CarBg.copy(alpha = 0.96f)
-            )
+        .then(
+          if (isLiteMode) Modifier.background(CarSurface, CarUiTokens.ContainerShape)
+          else Modifier.background(
+            Brush.verticalGradient(colors = listOf(CarSurface, CarBg)),
+            CarUiTokens.ContainerShape
           )
         )
         .border(1.dp, CarBorder.copy(alpha = 0.85f), CarUiTokens.ContainerShape)
@@ -214,8 +212,7 @@ fun HudDrivingView(
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
-            .clip(CarUiTokens.ChipShape)
-            .background(gpsStatusColor.copy(alpha = 0.14f))
+            .background(gpsStatusColor.copy(alpha = 0.14f), CarUiTokens.ChipShape)
             .border(0.7.dp, gpsStatusColor.copy(alpha = 0.45f), CarUiTokens.ChipShape)
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("hud_gps_status")
@@ -259,68 +256,79 @@ fun HudDrivingView(
           contentAlignment = Alignment.Center
         ) {
           val amberColor = CarAmber
+          val pointerPath = remember { Path() }
           Canvas(modifier = Modifier.fillMaxSize()) {
             val radius = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
 
-            // Outer ambient cockpit halo
-            drawCircle(
-              brush = Brush.radialGradient(
-                colors = listOf(
-                  themePrimary.copy(alpha = 0.14f),
-                  ringBgColor.copy(alpha = 0.35f),
-                  Color.Transparent
+            // Outer ambient cockpit halo (skipped in Lite Mode to avoid radial gradient fill overhead)
+            if (!isLiteMode) {
+              drawCircle(
+                brush = Brush.radialGradient(
+                  colors = listOf(
+                    themePrimary.copy(alpha = 0.14f),
+                    ringBgColor.copy(alpha = 0.35f),
+                    Color.Transparent
+                  ),
+                  center = center,
+                  radius = radius
                 ),
-                center = center,
-                radius = radius
-              ),
-              radius = radius,
-              center = center
-            )
+                radius = radius,
+                center = center
+              )
+            }
 
             // Inner dark instrument face
             drawCircle(
-              color = ringBgColor.copy(alpha = 0.72f),
+              color = if (isLiteMode) ringBgColor else ringBgColor.copy(alpha = 0.72f),
               radius = radius * 0.78f,
               center = center
             )
 
             // Rotating compass tick ring (-bearing so heading points straight up at 12 o'clock)
             val compassRotation = if (hasBearing) -animatedBearing else 0f
+            val outerR = radius * 0.94f
+            val innerCardinalR = radius * 0.81f
+            val innerMajorR = radius * 0.85f
+            val innerMinorR = radius * 0.89f
+            val northStrokeW = 3.2.dp.toPx()
+            val cardinalStrokeW = 2.4.dp.toPx()
+            val majorStrokeW = 1.5.dp.toPx()
+            val minorStrokeW = 1.dp.toPx()
+            val cardinalColor = themePrimary.copy(alpha = 0.9f)
+            val majorColor = ringTickBright.copy(alpha = 0.65f)
+            val minorColor = ringTickMuted.copy(alpha = 0.28f)
+
             rotate(degrees = compassRotation, pivot = center) {
-              for (deg in 0 until 360 step 5) {
-                val isCardinal = deg % 90 == 0
-                val isMajor = deg % 30 == 0
-                val rad = Math.toRadians((deg - 90).toDouble())
-                val outerR = radius * 0.94f
+              for (tick in HUD_COMPASS_TICKS) {
                 val innerR = when {
-                  isCardinal -> radius * 0.81f
-                  isMajor -> radius * 0.85f
-                  else -> radius * 0.89f
+                  tick.isCardinal -> innerCardinalR
+                  tick.isMajor -> innerMajorR
+                  else -> innerMinorR
                 }
                 val start = Offset(
-                  center.x + (cos(rad) * innerR).toFloat(),
-                  center.y + (sin(rad) * innerR).toFloat()
+                  center.x + tick.cosVal * innerR,
+                  center.y + tick.sinVal * innerR
                 )
                 val end = Offset(
-                  center.x + (cos(rad) * outerR).toFloat(),
-                  center.y + (sin(rad) * outerR).toFloat()
+                  center.x + tick.cosVal * outerR,
+                  center.y + tick.sinVal * outerR
                 )
                 val tickColor = when {
-                  deg == 0 -> amberColor // True North accent
-                  isCardinal -> themePrimary.copy(alpha = 0.9f)
-                  isMajor -> ringTickBright.copy(alpha = 0.65f)
-                  else -> ringTickMuted.copy(alpha = 0.28f)
+                  tick.deg == 0 -> amberColor // True North accent
+                  tick.isCardinal -> cardinalColor
+                  tick.isMajor -> majorColor
+                  else -> minorColor
                 }
                 drawLine(
                   color = tickColor,
                   start = start,
                   end = end,
                   strokeWidth = when {
-                    deg == 0 -> 3.2.dp.toPx()
-                    isCardinal -> 2.4.dp.toPx()
-                    isMajor -> 1.5.dp.toPx()
-                    else -> 1.dp.toPx()
+                    tick.deg == 0 -> northStrokeW
+                    tick.isCardinal -> cardinalStrokeW
+                    tick.isMajor -> majorStrokeW
+                    else -> minorStrokeW
                   },
                   cap = StrokeCap.Round
                 )
@@ -352,30 +360,41 @@ fun HudDrivingView(
             )
 
             if (animatedSpeedFraction > 0.005f) {
-              drawArc(
-                brush = Brush.sweepGradient(
-                  colors = listOf(themePrimary.copy(alpha = 0.55f), themePrimary, amberColor),
-                  center = center
-                ),
-                startAngle = 150f,
-                sweepAngle = 240f * animatedSpeedFraction,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = arcStroke
-              )
+              if (isLiteMode) {
+                drawArc(
+                  color = themePrimary,
+                  startAngle = 150f,
+                  sweepAngle = 240f * animatedSpeedFraction,
+                  useCenter = false,
+                  topLeft = arcTopLeft,
+                  size = arcSize,
+                  style = arcStroke
+                )
+              } else {
+                drawArc(
+                  brush = Brush.sweepGradient(
+                    colors = listOf(themePrimary.copy(alpha = 0.55f), themePrimary, amberColor),
+                    center = center
+                  ),
+                  startAngle = 150f,
+                  sweepAngle = 240f * animatedSpeedFraction,
+                  useCenter = false,
+                  topLeft = arcTopLeft,
+                  size = arcSize,
+                  style = arcStroke
+                )
+              }
             }
 
             // Fixed 12 o'clock heading-up pointer triangle (car nose direction)
             val pointerTipY = center.y - radius * 0.99f
             val pointerBaseY = center.y - radius * 0.90f
             val pointerHalfW = 5.dp.toPx()
-            val pointerPath = Path().apply {
-              moveTo(center.x, pointerTipY)
-              lineTo(center.x - pointerHalfW, pointerBaseY)
-              lineTo(center.x + pointerHalfW, pointerBaseY)
-              close()
-            }
+            pointerPath.reset()
+            pointerPath.moveTo(center.x, pointerTipY)
+            pointerPath.lineTo(center.x - pointerHalfW, pointerBaseY)
+            pointerPath.lineTo(center.x + pointerHalfW, pointerBaseY)
+            pointerPath.close()
             drawPath(
               path = pointerPath,
               color = if (hasBearing) themePrimary else ringTickMuted.copy(alpha = 0.5f)
@@ -427,8 +446,10 @@ fun HudDrivingView(
         Row(
           modifier = Modifier
             .weight(1f)
-            .clip(CarUiTokens.CardShape)
-            .background(CarSurfaceVariant.copy(alpha = 0.85f))
+            .background(
+              if (isLiteMode) CarSurfaceVariant else CarSurfaceVariant.copy(alpha = 0.85f),
+              CarUiTokens.CardShape
+            )
             .border(0.8.dp, CarBorder.copy(alpha = 0.75f), CarUiTokens.CardShape)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("hud_heading_tile"),
@@ -470,8 +491,10 @@ fun HudDrivingView(
         Row(
           modifier = Modifier
             .weight(1f)
-            .clip(CarUiTokens.CardShape)
-            .background(CarSurfaceVariant.copy(alpha = 0.85f))
+            .background(
+              if (isLiteMode) CarSurfaceVariant else CarSurfaceVariant.copy(alpha = 0.85f),
+              CarUiTokens.CardShape
+            )
             .border(0.8.dp, CarBorder.copy(alpha = 0.75f), CarUiTokens.CardShape)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("hud_altitude_tile"),
@@ -519,8 +542,10 @@ fun HudDrivingView(
       modifier = Modifier
         .weight(0.50f)
         .fillMaxSize()
-        .clip(CarUiTokens.ContainerShape)
-        .background(CarSurfaceVariant.copy(alpha = 0.9f))
+        .background(
+          if (isLiteMode) CarSurfaceVariant else CarSurfaceVariant.copy(alpha = 0.9f),
+          CarUiTokens.ContainerShape
+        )
         .border(1.dp, CarBorder.copy(alpha = 0.85f), CarUiTokens.ContainerShape)
         .padding(18.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -555,6 +580,8 @@ fun HudDrivingView(
               ImageRequest.Builder(context)
                 .data(coverModel)
                 .crossfade(!isLiteMode)
+                .allowRgb565(isLiteMode)
+                .size(192)
                 .build()
             }
             AsyncImage(
@@ -616,9 +643,13 @@ fun HudDrivingView(
           modifier = Modifier
             .size(88.dp)
             .clip(CircleShape)
-            .background(
-              Brush.radialGradient(
-                colors = listOf(themePrimary, themePrimary.copy(alpha = 0.72f))
+            .then(
+              if (isLiteMode) Modifier.background(themePrimary, CircleShape)
+              else Modifier.background(
+                Brush.radialGradient(
+                  colors = listOf(themePrimary, themePrimary.copy(alpha = 0.72f))
+                ),
+                CircleShape
               )
             )
             .clickable { onPlayPauseToggle() }
@@ -661,4 +692,23 @@ fun HudDrivingView(
       )
     }
   }
+}
+
+private data class HudCompassTick(
+  val deg: Int,
+  val isCardinal: Boolean,
+  val isMajor: Boolean,
+  val cosVal: Float,
+  val sinVal: Float
+)
+
+private val HUD_COMPASS_TICKS: List<HudCompassTick> = (0 until 360 step 5).map { deg ->
+  val rad = Math.toRadians((deg - 90).toDouble())
+  HudCompassTick(
+    deg = deg,
+    isCardinal = deg % 90 == 0,
+    isMajor = deg % 30 == 0,
+    cosVal = cos(rad).toFloat(),
+    sinVal = sin(rad).toFloat()
+  )
 }

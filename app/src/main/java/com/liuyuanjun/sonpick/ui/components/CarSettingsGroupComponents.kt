@@ -40,6 +40,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 
 /**
  * Crisp section heading above grouped settings cards.
@@ -80,7 +81,7 @@ fun SettingsSectionHeader(
 fun SettingsGroupCard(
   modifier: Modifier = Modifier,
   borderColor: Color = CarBorder.copy(alpha = 0.85f),
-  backgroundColor: Color = CarSurfaceVariant.copy(alpha = 0.62f),
+  backgroundColor: Color = if (LocalIsLitePerformanceMode.current) CarSurface else CarSurfaceVariant.copy(alpha = 0.62f),
   content: @Composable ColumnScope.() -> Unit
 ) {
   Column(
@@ -144,8 +145,10 @@ fun SettingsToggleRow(
       Box(
         modifier = Modifier
           .size(34.dp)
-          .clip(CircleShape)
-          .background(if (checked) accentColor.copy(alpha = 0.2f) else CarSurface),
+          .background(
+            if (checked) accentColor.copy(alpha = 0.2f) else CarSurface,
+            CircleShape
+          ),
         contentAlignment = Alignment.Center
       ) {
         Icon(
@@ -172,8 +175,10 @@ fun SettingsToggleRow(
           if (!inlineTag.isNullOrBlank()) {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (checked) accentColor.copy(alpha = 0.18f) else CarSurface)
+                .background(
+                  if (checked) accentColor.copy(alpha = 0.18f) else CarSurface,
+                  RoundedCornerShape(4.dp)
+                )
                 .padding(horizontal = 5.dp, vertical = 1.5.dp)
             ) {
               Text(

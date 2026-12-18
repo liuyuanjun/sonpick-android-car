@@ -106,8 +106,7 @@ fun CarSubScreenHeader(
           Box(
             modifier = Modifier
               .size(CarUiTokens.HeaderActionVisualHeight)
-              .clip(CarUiTokens.CardShape)
-              .background(CarSurfaceVariant.copy(alpha = 0.88f))
+              .background(CarSurfaceVariant, CarUiTokens.CardShape)
               .border(0.8.dp, CarBorder.copy(alpha = 0.8f), CarUiTokens.CardShape),
             contentAlignment = Alignment.Center
           ) {
@@ -162,8 +161,7 @@ fun CarSubScreenHeader(
             Box(
               modifier = Modifier
                 .size(CarUiTokens.HeaderActionVisualHeight)
-                .clip(CarUiTokens.CardShape)
-                .background(CarSurfaceVariant.copy(alpha = 0.82f))
+                .background(CarSurfaceVariant, CarUiTokens.CardShape)
                 .border(0.8.dp, CarBorder.copy(alpha = 0.75f), CarUiTokens.CardShape),
               contentAlignment = Alignment.Center
             ) {
@@ -207,8 +205,10 @@ fun CarHeaderActionButton(
     Row(
       modifier = Modifier
         .height(CarUiTokens.HeaderActionVisualHeight)
-        .clip(CarUiTokens.CardShape)
-        .background(if (enabled) containerColor else containerColor.copy(alpha = 0.4f))
+        .background(
+          if (enabled) containerColor else containerColor.copy(alpha = 0.4f),
+          CarUiTokens.CardShape
+        )
         .then(
           if (borderColor != Color.Transparent) {
             Modifier.border(0.8.dp, borderColor, CarUiTokens.CardShape)
@@ -284,8 +284,7 @@ fun CarAutoDismissToast(
     if (text.isBlank()) return@AnimatedVisibility
     Row(
       modifier = Modifier
-        .clip(CarUiTokens.CardShape)
-        .background(CarSurface.copy(alpha = 0.96f))
+        .background(CarSurface, CarUiTokens.CardShape)
         .border(1.dp, accentColor.copy(alpha = 0.65f), CarUiTokens.CardShape)
         .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),

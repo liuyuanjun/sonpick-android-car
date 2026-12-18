@@ -123,19 +123,23 @@ fun CarBottomNavBar(
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .background(
-        if (isTranslucentBackdrop) {
-          Brush.verticalGradient(
-            colors = listOf(
-              Color.Black.copy(alpha = 0.10f),
-              Color.Black.copy(alpha = 0.24f)
+      .then(
+        when {
+          isTranslucentBackdrop -> Modifier.background(
+            Brush.verticalGradient(
+              colors = listOf(
+                Color.Black.copy(alpha = 0.10f),
+                Color.Black.copy(alpha = 0.24f)
+              )
             )
           )
-        } else {
-          Brush.verticalGradient(
-            colors = listOf(
-              CarSurface.copy(alpha = 0.98f),
-              CarBg.copy(alpha = 0.99f)
+          isLiteMode -> Modifier.background(CarSurface)
+          else -> Modifier.background(
+            Brush.verticalGradient(
+              colors = listOf(
+                CarSurface,
+                CarBg
+              )
             )
           )
         }
@@ -166,6 +170,7 @@ fun CarBottomNavBar(
         isActive = isMusicLibraryOpen,
         activeColor = themePrimary,
         isTranslucentBackdrop = isTranslucentBackdrop,
+        isLiteMode = isLiteMode,
         onClick = onToggleMusicLibrary,
         testTag = "nav_item_library",
         modifier = Modifier.weight(1f)
@@ -178,6 +183,7 @@ fun CarBottomNavBar(
         isActive = isWebDavOpen,
         activeColor = themePrimary,
         isTranslucentBackdrop = isTranslucentBackdrop,
+        isLiteMode = isLiteMode,
         onClick = onOpenWebDav,
         testTag = "nav_item_webdav",
         modifier = Modifier.weight(1f)
@@ -213,6 +219,7 @@ fun CarBottomNavBar(
         isActive = currentViewMode == ViewMode.HUD_DRIVING && !isMusicLibraryOpen && !isSettingsOpen,
         activeColor = themePrimary,
         isTranslucentBackdrop = isTranslucentBackdrop,
+        isLiteMode = isLiteMode,
         onClick = onToggleHudDriving,
         testTag = "nav_item_hud",
         modifier = Modifier.weight(1f)
@@ -225,6 +232,7 @@ fun CarBottomNavBar(
         isActive = isSettingsOpen,
         activeColor = themePrimary,
         isTranslucentBackdrop = isTranslucentBackdrop,
+        isLiteMode = isLiteMode,
         badgeText = settingsBadgeText,
         badgeColor = settingsBadgeColor,
         badgeTestTag = settingsBadgeTag,
@@ -243,6 +251,7 @@ private fun BottomNavDockItem(
   isActive: Boolean,
   activeColor: Color,
   isTranslucentBackdrop: Boolean = false,
+  isLiteMode: Boolean = false,
   onClick: () -> Unit,
   testTag: String,
   modifier: Modifier = Modifier,
@@ -250,51 +259,57 @@ private fun BottomNavDockItem(
   badgeColor: Color = CarAmber,
   badgeTestTag: String? = null
 ) {
-  val animatedTopBg by animateColorAsState(
-    targetValue = when {
-      isActive && isTranslucentBackdrop -> Color.White.copy(alpha = 0.16f)
-      isActive -> activeColor.copy(alpha = 0.20f)
-      else -> Color.Transparent
-    },
+  val targetTopBg = when {
+    isActive && isTranslucentBackdrop -> Color.White.copy(alpha = 0.16f)
+    isActive -> activeColor.copy(alpha = 0.20f)
+    else -> Color.Transparent
+  }
+  val targetBottomBg = when {
+    isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.10f)
+    isActive -> activeColor.copy(alpha = 0.08f)
+    else -> Color.Transparent
+  }
+  val targetBorder = when {
+    isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.50f)
+    isActive -> activeColor.copy(alpha = 0.38f)
+    else -> Color.Transparent
+  }
+  val targetIconTint = when {
+    isActive -> activeColor
+    isTranslucentBackdrop -> Color.White.copy(alpha = 0.86f)
+    else -> CarTextSecondary
+  }
+  val targetLabelTint = when {
+    isActive -> activeColor
+    isTranslucentBackdrop -> Color.White.copy(alpha = 0.68f)
+    else -> CarTextMuted
+  }
+
+  val animatedTopBg = if (isLiteMode) targetTopBg else animateColorAsState(
+    targetValue = targetTopBg,
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_bg_top"
-  )
-  val animatedBottomBg by animateColorAsState(
-    targetValue = when {
-      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.10f)
-      isActive -> activeColor.copy(alpha = 0.08f)
-      else -> Color.Transparent
-    },
+  ).value
+  val animatedBottomBg = if (isLiteMode) targetBottomBg else animateColorAsState(
+    targetValue = targetBottomBg,
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_bg_bottom"
-  )
-  val animatedBorder by animateColorAsState(
-    targetValue = when {
-      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.50f)
-      isActive -> activeColor.copy(alpha = 0.38f)
-      else -> Color.Transparent
-    },
+  ).value
+  val animatedBorder = if (isLiteMode) targetBorder else animateColorAsState(
+    targetValue = targetBorder,
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_border"
-  )
-  val iconTint by animateColorAsState(
-    targetValue = when {
-      isActive -> activeColor
-      isTranslucentBackdrop -> Color.White.copy(alpha = 0.86f)
-      else -> CarTextSecondary
-    },
+  ).value
+  val iconTint = if (isLiteMode) targetIconTint else animateColorAsState(
+    targetValue = targetIconTint,
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_icon_tint"
-  )
-  val labelTint by animateColorAsState(
-    targetValue = when {
-      isActive -> activeColor
-      isTranslucentBackdrop -> Color.White.copy(alpha = 0.68f)
-      else -> CarTextMuted
-    },
+  ).value
+  val labelTint = if (isLiteMode) targetLabelTint else animateColorAsState(
+    targetValue = targetLabelTint,
     animationSpec = tween(durationMillis = 180),
     label = "bottom_nav_label_tint"
-  )
+  ).value
 
   val pillShape = RoundedCornerShape(12.dp)
 
@@ -303,12 +318,23 @@ private fun BottomNavDockItem(
       .height(54.dp)
       .defaultMinSize(minWidth = CarUiTokens.MinTouchTarget, minHeight = CarUiTokens.MinTouchTarget)
       .clip(pillShape)
-      .background(
-        Brush.verticalGradient(
-          colors = listOf(animatedTopBg, animatedBottomBg)
-        )
+      .then(
+        when {
+          animatedTopBg == Color.Transparent && animatedBottomBg == Color.Transparent -> Modifier
+          isLiteMode -> Modifier.background(animatedTopBg, pillShape)
+          else -> Modifier.background(
+            Brush.verticalGradient(colors = listOf(animatedTopBg, animatedBottomBg)),
+            pillShape
+          )
+        }
       )
-      .border(width = 0.9.dp, color = animatedBorder, shape = pillShape)
+      .then(
+        if (animatedBorder != Color.Transparent) {
+          Modifier.border(width = 0.9.dp, color = animatedBorder, shape = pillShape)
+        } else {
+          Modifier
+        }
+      )
       .clickable(onClick = onClick)
       .testTag(testTag),
     contentAlignment = Alignment.Center
@@ -320,8 +346,7 @@ private fun BottomNavDockItem(
           .align(Alignment.TopCenter)
           .padding(top = 3.dp)
           .size(width = 22.dp, height = 2.5.dp)
-          .clip(RoundedCornerShape(1.25.dp))
-          .background(activeColor)
+          .background(activeColor, RoundedCornerShape(1.25.dp))
       )
     }
 
@@ -332,8 +357,7 @@ private fun BottomNavDockItem(
           .align(Alignment.TopEnd)
           .padding(top = 3.dp, end = 6.dp)
           .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier)
-          .clip(RoundedCornerShape(6.dp))
-          .background(badgeColor)
+          .background(badgeColor, RoundedCornerShape(6.dp))
           .padding(horizontal = 4.dp, vertical = 1.5.dp),
         contentAlignment = Alignment.Center
       ) {

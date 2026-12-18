@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -97,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.data.db.PlayHistoryEntity
 import com.liuyuanjun.sonpick.model.AlbumGroup
@@ -126,6 +128,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.util.CarStrings
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -277,14 +280,18 @@ fun MusicLibraryScreen(
     }
   }
 
+  val isLiteMode = LocalIsLitePerformanceMode.current
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(
-        Brush.verticalGradient(
-          colors = listOf(
-            CarBg.copy(alpha = 0.96f),
-            CarSurface.copy(alpha = 0.94f)
+      .then(
+        if (isLiteMode) Modifier.background(CarBg)
+        else Modifier.background(
+          Brush.verticalGradient(
+            colors = listOf(
+              CarBg,
+              CarSurface
+            )
           )
         )
       )
@@ -2089,6 +2096,8 @@ internal fun AlbumArtThumbnail(
   contentDescription: String,
   modifier: Modifier = Modifier
 ) {
+  val isLiteMode = LocalIsLitePerformanceMode.current
+  val context = LocalContext.current
   Box(
     modifier = modifier.background(
       Brush.linearGradient(
@@ -2104,8 +2113,7 @@ internal fun AlbumArtThumbnail(
     Box(
       modifier = Modifier
         .fillMaxSize(0.68f)
-        .clip(CircleShape)
-        .background(Color.Black.copy(alpha = 0.35f))
+        .background(Color.Black.copy(alpha = 0.35f), CircleShape)
         .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
       contentAlignment = Alignment.Center
     ) {
@@ -2119,8 +2127,16 @@ internal fun AlbumArtThumbnail(
 
     val coverModel = resolveCoilCoverModel(coverUrl)
     if (coverModel != null) {
+      val imageRequest = remember(context, coverModel, isLiteMode) {
+        ImageRequest.Builder(context)
+          .data(coverModel)
+          .size(256)
+          .crossfade(!isLiteMode)
+          .allowRgb565(isLiteMode)
+          .build()
+      }
       AsyncImage(
-        model = coverModel,
+        model = imageRequest,
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()
@@ -2138,20 +2154,22 @@ internal fun ArtistAvatar(
   size: Dp,
   highlightBorder: Boolean
 ) {
+  val isLiteMode = LocalIsLitePerformanceMode.current
+  val context = LocalContext.current
   val initial = remember(name) {
     name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "♪"
   }
   Box(
     modifier = Modifier
       .size(size)
-      .clip(CircleShape)
       .background(
         Brush.linearGradient(
           colors = listOf(
             Color(gradientStart),
             Color(gradientEnd)
           )
-        )
+        ),
+        CircleShape
       )
       .border(
         width = if (highlightBorder) 1.5.dp else 1.dp,
@@ -2168,8 +2186,16 @@ internal fun ArtistAvatar(
     )
     val coverModel = resolveCoilCoverModel(coverUrl)
     if (coverModel != null) {
+      val imageRequest = remember(context, coverModel, isLiteMode) {
+        ImageRequest.Builder(context)
+          .data(coverModel)
+          .size(256)
+          .crossfade(!isLiteMode)
+          .allowRgb565(isLiteMode)
+          .build()
+      }
       AsyncImage(
-        model = coverModel,
+        model = imageRequest,
         contentDescription = stringResource(R.string.library_artist_avatar_cd, name),
         contentScale = ContentScale.Crop,
         modifier = Modifier
@@ -2184,8 +2210,7 @@ internal fun ArtistAvatar(
 private fun SourceMiniBadge(source: MediaSource) {
   Box(
     modifier = Modifier
-      .clip(RoundedCornerShape(5.dp))
-      .background(CarSurfaceVariant.copy(alpha = 0.9f))
+      .background(CarSurfaceVariant, RoundedCornerShape(5.dp))
       .padding(horizontal = 6.dp, vertical = 2.dp)
   ) {
     Text(

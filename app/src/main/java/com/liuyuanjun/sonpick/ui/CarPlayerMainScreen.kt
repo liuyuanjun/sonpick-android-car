@@ -115,6 +115,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CoverBackdropPalette
 import com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.ui.theme.PlayerSkin
 import com.liuyuanjun.sonpick.util.AppLanguage
 import com.liuyuanjun.sonpick.util.AppLocaleManager
@@ -138,11 +139,14 @@ fun CarPlayerMainScreen(
   modifier: Modifier = Modifier
 ) {
   val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+  val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsStateWithLifecycle()
   ProvideAppLanguage(language = appLanguage) {
-    CarPlayerMainScreenContent(
-      viewModel = viewModel,
-      modifier = modifier
-    )
+    CompositionLocalProvider(LocalIsLitePerformanceMode provides isLitePerformanceMode) {
+      CarPlayerMainScreenContent(
+        viewModel = viewModel,
+        modifier = modifier
+      )
+    }
   }
 }
 
@@ -401,15 +405,17 @@ private fun CarPlayerMainScreenContent(
         val req = coil.request.ImageRequest.Builder(context)
           .data(model)
           .size(decodeSize)
+          .allowRgb565(isLitePerformanceMode)
           .build()
         imageLoader.enqueue(req)
       }
   }
 
   // Live horizontal swipe preview ratio: -1f..0f (dragging left -> next), 0f..+1f (dragging right -> previous)
-  var swipePreviewProgress by remember(currentMedia.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+  // Stored in MutableFloatState without reading .floatValue in CarPlayerMainScreenContent so drags never trigger root recomposition.
+  val swipePreviewProgressState = remember(currentMedia.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
-  val baseEffectiveCoverBackdrop = remember(
+  val effectiveCoverBackdrop = remember(
     rawCoverBackdrop,
     currentTheme,
     currentMedia.gradientStart,
@@ -423,21 +429,24 @@ private fun CarPlayerMainScreenContent(
     CoverThemeExtractor.applyNightOptics(baseBackdrop, currentTheme.isStealthNightMode)
   }
 
-  val effectiveCoverBackdrop = if (!isLitePerformanceMode && kotlin.math.abs(swipePreviewProgress) > 0.02f) {
-    val targetTrack = if (swipePreviewProgress < 0f) adjacentTracks.next else adjacentTracks.previous
-    val targetBackdrop = CoverThemeExtractor.getCachedBackdrop(targetTrack?.coverUrl).second
+  val prevEffectiveCoverBackdrop = remember(
+    adjacentTracks.previous?.coverUrl,
+    currentTheme.isStealthNightMode,
+    isLitePerformanceMode
+  ) {
+    if (isLitePerformanceMode) null
+    else CoverThemeExtractor.getCachedBackdrop(adjacentTracks.previous?.coverUrl).second
       ?.let { CoverThemeExtractor.applyNightOptics(it, currentTheme.isStealthNightMode) }
-    if (targetBackdrop != null) {
-      CoverThemeExtractor.lerpBackdrop(
-        start = baseEffectiveCoverBackdrop,
-        end = targetBackdrop,
-        fraction = kotlin.math.abs(swipePreviewProgress).coerceIn(0f, 1f)
-      )
-    } else {
-      baseEffectiveCoverBackdrop
-    }
-  } else {
-    baseEffectiveCoverBackdrop
+  }
+
+  val nextEffectiveCoverBackdrop = remember(
+    adjacentTracks.next?.coverUrl,
+    currentTheme.isStealthNightMode,
+    isLitePerformanceMode
+  ) {
+    if (isLitePerformanceMode) null
+    else CoverThemeExtractor.getCachedBackdrop(adjacentTracks.next?.coverUrl).second
+      ?.let { CoverThemeExtractor.applyNightOptics(it, currentTheme.isStealthNightMode) }
   }
 
   val isNowPlayingStageActive = viewMode == ViewMode.MUSIC &&
@@ -527,7 +536,10 @@ private fun CarPlayerMainScreenContent(
         backdrop = effectiveCoverBackdrop,
         isPortrait = useBottomNav,
         isStealthNightMode = currentTheme.isStealthNightMode,
-        isLiteMode = isLitePerformanceMode
+        isLiteMode = isLitePerformanceMode,
+        previousBackdrop = prevEffectiveCoverBackdrop,
+        nextBackdrop = nextEffectiveCoverBackdrop,
+        swipeProgressProvider = { swipePreviewProgressState.floatValue }
       )
     } else {
       CarAmbientWaveBackground(
@@ -566,7 +578,7 @@ private fun CarPlayerMainScreenContent(
               isWideLayout = isWideLayout,
               isPlaying = isPlaying,
               isLitePerformanceMode = isLitePerformanceMode,
-              onSwipeProgressChanged = { progress -> swipePreviewProgress = progress }
+              onSwipeProgressChanged = { progress -> swipePreviewProgressState.floatValue = progress }
             )
           }
 
@@ -1155,8 +1167,7 @@ private fun CarPlayerMainScreenContent(
       val themePrimary = LocalCarTheme.current.primary
       Row(
         modifier = Modifier
-          .clip(RoundedCornerShape(20.dp))
-          .background(CarSurface.copy(alpha = 0.94f))
+          .background(CarSurface, RoundedCornerShape(20.dp))
           .border(1.dp, themePrimary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
           .padding(horizontal = 14.dp, vertical = 8.dp)
           .testTag("car_status_banner"),
@@ -1455,22 +1466,21 @@ private fun ImmersiveCollapsedProgressBarHost(
       modifier = Modifier
         .width(38.dp)
         .height(3.5.dp)
-        .clip(RoundedCornerShape(2.dp))
-        .background(handleColor)
+        .background(handleColor, RoundedCornerShape(2.dp))
     )
     Spacer(modifier = Modifier.height(6.dp))
-    Box(
+    Canvas(
       modifier = Modifier
         .fillMaxWidth()
         .height(3.dp)
-        .background(trackColor)
     ) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth(fraction = fraction)
-          .height(3.dp)
-          .background(themePrimary)
-      )
+      drawRect(color = trackColor)
+      if (fraction > 0f) {
+        drawRect(
+          color = themePrimary,
+          size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height)
+        )
+      }
     }
   }
 }

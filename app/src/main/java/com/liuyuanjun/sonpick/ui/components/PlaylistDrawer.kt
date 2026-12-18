@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
@@ -73,6 +75,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.Sync
 import com.liuyuanjun.sonpick.ui.theme.CarGreen
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import androidx.compose.material.icons.filled.OfflineBolt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -99,6 +102,8 @@ fun PlaylistDrawer(
   onClose: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val isLiteMode = LocalIsLitePerformanceMode.current
+  val context = LocalContext.current
   var searchQuery by remember { mutableStateOf("") }
 
   val filteredItems = remember(mediaList, searchQuery) {
@@ -116,8 +121,8 @@ fun PlaylistDrawer(
   Column(
     modifier = modifier
       .fillMaxHeight()
-      .shadow(elevation = 24.dp)
-      .background(CarSurface.copy(alpha = 0.98f))
+      .then(if (!isLiteMode) Modifier.shadow(elevation = 24.dp) else Modifier.border(1.dp, CarBorder))
+      .background(CarSurface)
       .padding(14.dp)
       .testTag("playlist_drawer")
   ) {
@@ -211,8 +216,7 @@ fun PlaylistDrawer(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(6.dp))
-          .background(CarCyan.copy(alpha = 0.12f))
+          .background(CarCyan.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
           .padding(horizontal = 10.dp, vertical = 5.dp)
       ) {
         Text(
@@ -229,8 +233,7 @@ fun PlaylistDrawer(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(8.dp))
-          .background(CarCyan.copy(alpha = 0.14f))
+          .background(CarCyan.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
           .border(0.8.dp, CarCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
           .padding(horizontal = 10.dp, vertical = 6.dp)
           .testTag("playlist_active_queue_banner"),
@@ -361,8 +364,7 @@ fun PlaylistDrawer(
         modifier = Modifier
           .fillMaxWidth()
           .weight(1f)
-          .clip(RoundedCornerShape(12.dp))
-          .background(CarSurfaceVariant.copy(alpha = 0.35f))
+          .background(CarSurfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
           .padding(20.dp)
           .testTag("playlist_empty_state"),
         contentAlignment = Alignment.Center
@@ -436,12 +438,11 @@ fun PlaylistDrawer(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
           ) {
-            // Icon / Cover Thumbnail
+            // Icon / Cover Thumbnail (avoid double CircleShape clip on scroll)
             Box(
               modifier = Modifier
                 .size(36.dp)
-                .clip(CircleShape)
-                .background(if (isSelected) CarCyan.copy(alpha = 0.2f) else CarSurfaceVariant),
+                .background(if (isSelected) CarCyan.copy(alpha = 0.2f) else CarSurfaceVariant, CircleShape),
               contentAlignment = Alignment.Center
             ) {
               Icon(
@@ -450,10 +451,18 @@ fun PlaylistDrawer(
                 tint = if (isSelected) CarCyan else CarTextSecondary,
                 modifier = Modifier.size(18.dp)
               )
-              val coverModel = resolveCoilCoverModel(item.coverUrl)
+              val coverModel = remember(item.coverUrl) { resolveCoilCoverModel(item.coverUrl) }
               if (coverModel != null) {
+                val request = remember(coverModel, isLiteMode) {
+                  ImageRequest.Builder(context)
+                    .data(coverModel)
+                    .size(128)
+                    .crossfade(!isLiteMode)
+                    .allowRgb565(isLiteMode)
+                    .build()
+                }
                 AsyncImage(
-                  model = coverModel,
+                  model = request,
                   contentDescription = stringResource(R.string.disc_cover_cd, item.title),
                   contentScale = ContentScale.Crop,
                   modifier = Modifier
@@ -508,8 +517,7 @@ fun PlaylistDrawer(
             if (isTrackPreloaded(item.id)) {
               Box(
                 modifier = Modifier
-                  .clip(RoundedCornerShape(4.dp))
-                  .background(CarGreen.copy(alpha = 0.18f))
+                  .background(CarGreen.copy(alpha = 0.18f), RoundedCornerShape(4.dp))
                   .padding(horizontal = 5.dp, vertical = 2.dp)
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -533,8 +541,7 @@ fun PlaylistDrawer(
             // Source Tag
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(CarSurface)
+                .background(CarSurface, RoundedCornerShape(4.dp))
                 .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
               Text(

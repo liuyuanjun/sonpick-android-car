@@ -67,6 +67,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -81,6 +82,7 @@ fun EqResponseCurveCanvas(
   modifier: Modifier = Modifier
 ) {
   val carTheme = LocalCarTheme.current
+  val isLiteMode = LocalIsLitePerformanceMode.current
   val curveColor = if (isEqEnabled) carTheme.primary else CarTextMuted
   val nodeHighlight = if (isEqEnabled) CarAmber else CarTextMuted
   val gridColor = CarBorder.copy(alpha = 0.7f)
@@ -94,13 +96,15 @@ fun EqResponseCurveCanvas(
       List(5) { idx -> bands.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
     }
   }
+  val dash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+  val strokePath = remember { Path() }
+  val fillPath = remember { Path() }
 
   Canvas(
     modifier = modifier
       .fillMaxWidth()
       .height(68.dp)
-      .clip(CarUiTokens.ChipShape)
-      .background(CarSurface.copy(alpha = 0.72f))
+      .background(if (isLiteMode) CarSurface else CarSurface.copy(alpha = 0.72f), CarUiTokens.ChipShape)
       .border(1.dp, CarBorder.copy(alpha = 0.6f), CarUiTokens.ChipShape)
       .testTag("eq_curve_canvas")
   ) {
@@ -111,7 +115,6 @@ fun EqResponseCurveCanvas(
     val centerY = padV + plotH * 0.5f
 
     // +/- 6 dB dashed gridlines and 0 dB center reference
-    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
     val upperY = padV + plotH * 0.25f
     val lowerY = padV + plotH * 0.75f
     drawLine(gridColor, Offset(padH, upperY), Offset(size.width - padH, upperY), strokeWidth = 1f, pathEffect = dash)
@@ -127,23 +130,21 @@ fun EqResponseCurveCanvas(
     }
 
     // Build smooth cubic Bézier path through the 5 frequency control points
-    val strokePath = Path().apply {
-      moveTo(points.first().x, points.first().y)
-      for (i in 0 until points.size - 1) {
-        val p0 = points[i]
-        val p1 = points[i + 1]
-        val ctrlX = (p0.x + p1.x) * 0.5f
-        cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
-      }
+    strokePath.reset()
+    strokePath.moveTo(points.first().x, points.first().y)
+    for (i in 0 until points.size - 1) {
+      val p0 = points[i]
+      val p1 = points[i + 1]
+      val ctrlX = (p0.x + p1.x) * 0.5f
+      strokePath.cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
     }
 
     // Subtle vertical gradient fill between curve and 0 dB center axis
-    val fillPath = Path().apply {
-      addPath(strokePath)
-      lineTo(points.last().x, centerY)
-      lineTo(points.first().x, centerY)
-      close()
-    }
+    fillPath.reset()
+    fillPath.addPath(strokePath)
+    fillPath.lineTo(points.last().x, centerY)
+    fillPath.lineTo(points.first().x, centerY)
+    fillPath.close()
     drawPath(
       path = fillPath,
       brush = Brush.verticalGradient(
@@ -263,11 +264,14 @@ fun CabinSoundstageCard(
   val isCenterFocus = abs(clampedBalance) < 0.20f
   val isPassengerFocus = clampedBalance >= 0.20f
 
+  val isLiteMode = LocalIsLitePerformanceMode.current
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .clip(CarUiTokens.CardShape)
-      .background(CarSurfaceVariant.copy(alpha = 0.65f))
+      .background(
+        if (isLiteMode) CarSurface else CarSurfaceVariant.copy(alpha = 0.65f),
+        CarUiTokens.CardShape
+      )
       .border(1.dp, CarBorder, CarUiTokens.CardShape)
       .padding(CarUiTokens.CardInnerPadding),
     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -305,8 +309,7 @@ fun CabinSoundstageCard(
           Spacer(modifier = Modifier.width(8.dp))
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(6.dp))
-              .background(CarSurface)
+              .background(CarSurface, RoundedCornerShape(6.dp))
               .border(1.dp, CarBorder, RoundedCornerShape(6.dp))
               .clickable { onSetStereoBalance(0f) }
               .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -429,8 +432,7 @@ private fun SoundFocusPresetChip(
   Box(
     modifier = modifier
       .defaultMinSize(minHeight = CarUiTokens.MinTouchTarget)
-      .clip(CarUiTokens.ChipShape)
-      .background(if (selected) accentColor else CarBg)
+      .background(if (selected) accentColor else CarBg, CarUiTokens.ChipShape)
       .border(
         width = 1.dp,
         color = if (selected) accentColor else CarBorder,
@@ -463,8 +465,7 @@ private fun CabinSweetSpotVisualizer(
 
   Canvas(
     modifier = modifier
-      .clip(CarUiTokens.ChipShape)
-      .background(CarBg)
+      .background(CarBg, CarUiTokens.ChipShape)
       .border(1.dp, outlineColor, CarUiTokens.ChipShape)
       .testTag("eq_cabin_stage_visualizer")
   ) {
@@ -619,8 +620,7 @@ fun SaveCustomEqPresetDialog(
             modifier = Modifier
               .weight(1f)
               .defaultMinSize(minHeight = 40.dp)
-              .clip(CarUiTokens.ChipShape)
-              .background(CarSurfaceVariant)
+              .background(CarSurfaceVariant, CarUiTokens.ChipShape)
               .border(BorderStroke(1.dp, CarBorder), CarUiTokens.ChipShape)
               .clickable { presetName = tag }
               .padding(horizontal = 6.dp, vertical = 6.dp),

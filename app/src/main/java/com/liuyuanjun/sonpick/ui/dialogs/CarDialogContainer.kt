@@ -30,6 +30,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarSurface
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 
 /**
  * Android 11+ Safe Custom Dialog Shell.
@@ -49,6 +50,7 @@ fun CarDialogContainer(
   actions: @Composable () -> Unit,
   content: @Composable BoxScope.() -> Unit
 ) {
+  val isLiteMode = LocalIsLitePerformanceMode.current
   Dialog(
     onDismissRequest = onDismissRequest,
     properties = DialogProperties(
@@ -68,7 +70,7 @@ fun CarDialogContainer(
       contentColor = CarTextPrimary,
       border = BorderStroke(1.dp, CarBorder),
       tonalElevation = 0.dp,
-      shadowElevation = 12.dp
+      shadowElevation = if (isLiteMode) 0.dp else 12.dp
     ) {
       CompositionLocalProvider(LocalContentColor provides CarTextPrimary) {
         ProvideTextStyle(value = TextStyle(color = CarTextPrimary)) {

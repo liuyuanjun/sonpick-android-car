@@ -668,7 +668,9 @@ fun VinylDiscView(
                       val coverRequest = remember(context, coverModel, isLiteMode) {
                         ImageRequest.Builder(context)
                           .data(coverModel)
+                          .size(if (isLiteMode) 512 else 768)
                           .crossfade(!isLiteMode)
+                          .allowRgb565(isLiteMode)
                           .build()
                       }
                       AsyncImage(
@@ -703,8 +705,7 @@ fun VinylDiscView(
                       Box(
                         modifier = Modifier
                           .size(spindleHoleSize)
-                          .clip(CircleShape)
-                          .background(Color(0xFF0F172A))
+                          .background(Color(0xFF0F172A), CircleShape)
                           .border(1.dp, Color(0xFFCBD5E1), CircleShape)
                       )
                     }
@@ -719,22 +720,24 @@ fun VinylDiscView(
                 modifier = Modifier.size(stageSize),
                 contentAlignment = Alignment.Center
               ) {
-                // Ambient Backlight Glow
-                Box(
-                  modifier = Modifier
-                    .size(posterGlowSize)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                      Brush.radialGradient(
-                        colors = listOf(
-                          Color(mediaItem.gradientStart).copy(alpha = 0.45f),
-                          themePrimary.copy(alpha = 0.20f),
-                          Color.Transparent
+                // Ambient Backlight Glow (skipped in Lite Mode to save radial gradient overdraw)
+                if (!isLiteMode) {
+                  Box(
+                    modifier = Modifier
+                      .size(posterGlowSize)
+                      .background(
+                        Brush.radialGradient(
+                          colors = listOf(
+                            Color(mediaItem.gradientStart).copy(alpha = 0.45f),
+                            themePrimary.copy(alpha = 0.20f),
+                            Color.Transparent
+                          ),
+                          radius = 340f * scale
                         ),
-                        radius = 340f * scale
+                        RoundedCornerShape(20.dp)
                       )
-                    )
-                )
+                  )
+                }
 
                 val posterCoverModel = remember(mediaItem.coverUrl) {
                   resolveCoilCoverModel(mediaItem.coverUrl)
@@ -779,8 +782,7 @@ fun VinylDiscView(
                       ) {
                         Box(
                           modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.45f))
+                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                           Text(
@@ -843,6 +845,8 @@ fun VinylDiscView(
                     val posterRequest = remember(context, posterCoverModel, isLiteMode) {
                       ImageRequest.Builder(context)
                         .data(posterCoverModel)
+                        .size(if (isLiteMode) 512 else 768)
+                        .allowRgb565(isLiteMode)
                         .crossfade(!isLiteMode)
                         .build()
                     }
@@ -899,10 +903,10 @@ fun VinylDiscView(
           val commitStyle = retainedCommitReady
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(14.dp))
               .background(
                 if (commitStyle) themePrimary.copy(alpha = 0.90f)
-                else Color.Black.copy(alpha = 0.78f)
+                else Color.Black.copy(alpha = 0.78f),
+                RoundedCornerShape(14.dp)
               )
               .border(
                 width = if (commitStyle) 1.4.dp else 1.dp,
@@ -971,8 +975,7 @@ fun VinylDiscView(
           Spacer(modifier = Modifier.width(6.dp))
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(5.dp))
-              .background(sourceTint.copy(alpha = 0.14f))
+              .background(sourceTint.copy(alpha = 0.14f), RoundedCornerShape(5.dp))
               .border(0.7.dp, sourceTint.copy(alpha = 0.40f), RoundedCornerShape(5.dp))
               .padding(horizontal = 6.dp, vertical = 2.dp)
               .testTag("vinyl_source_badge")

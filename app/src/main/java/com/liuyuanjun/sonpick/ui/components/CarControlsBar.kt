@@ -1,5 +1,6 @@
 package com.liuyuanjun.sonpick.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -112,19 +115,23 @@ fun CarControlsBar(
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .background(
-        if (isTranslucentBackdrop) {
-          Brush.verticalGradient(
-            colors = listOf(
-              Color.Transparent,
-              Color.Black.copy(alpha = 0.26f)
+      .then(
+        when {
+          isTranslucentBackdrop -> Modifier.background(
+            Brush.verticalGradient(
+              colors = listOf(
+                Color.Transparent,
+                Color.Black.copy(alpha = 0.26f)
+              )
             )
           )
-        } else {
-          Brush.verticalGradient(
-            colors = listOf(
-              CarSurface.copy(alpha = 0.80f),
-              CarBg.copy(alpha = 0.92f)
+          isLiteMode -> Modifier.background(CarSurface)
+          else -> Modifier.background(
+            Brush.verticalGradient(
+              colors = listOf(
+                CarSurface,
+                CarBg
+              )
             )
           )
         }
@@ -137,8 +144,7 @@ fun CarControlsBar(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(8.dp))
-          .background(CarRed.copy(alpha = 0.18f))
+          .background(CarRed.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
           .padding(vertical = 4.dp)
           .testTag("reverse_mute_banner"),
         contentAlignment = Alignment.Center
@@ -177,21 +183,24 @@ fun CarControlsBar(
         contentAlignment = Alignment.Center
       ) {
         val bufferFraction = (bufferedPositionSec / safeDuration).coerceIn(0f, 1f)
+        val trackBgColor = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.24f) else CarBorder
+        val bufferFillColor = themePrimary.copy(alpha = 0.42f)
 
-        // Buffer bar representation underneath
-        Box(
+        // Zero-layout Canvas buffer bar representation underneath
+        Canvas(
           modifier = Modifier
             .fillMaxWidth()
             .height(3.dp)
-            .clip(RoundedCornerShape(1.5.dp))
-            .background(if (isTranslucentBackdrop) Color.White.copy(alpha = 0.24f) else CarBorder)
         ) {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth(fraction = bufferFraction)
-              .height(3.dp)
-              .background(themePrimary.copy(alpha = 0.42f))
-          )
+          val radius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+          drawRoundRect(color = trackBgColor, cornerRadius = radius)
+          if (bufferFraction > 0.001f) {
+            drawRoundRect(
+              color = bufferFillColor,
+              size = Size(size.width * bufferFraction, size.height),
+              cornerRadius = radius
+            )
+          }
         }
 
         Slider(
@@ -416,8 +425,7 @@ private fun AudioQualitySpecPill(
     Row(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
-        .clip(CarUiTokens.CardShape)
-        .background(pillBackground)
+        .background(pillBackground, CarUiTokens.CardShape)
         .border(
           width = if (isTranslucentBackdrop) 0.8.dp else 0.9.dp,
           color = pillBorder,
@@ -488,8 +496,7 @@ private fun TransportButtonsRow(
       Box(
         modifier = Modifier
           .size(44.dp)
-          .clip(CircleShape)
-          .background(skipSurfaceColor)
+          .background(skipSurfaceColor, CircleShape)
           .then(skipBorderModifier),
         contentAlignment = Alignment.Center
       ) {
@@ -509,9 +516,13 @@ private fun TransportButtonsRow(
         else Modifier
       )
       .clip(CircleShape)
-      .background(
-        Brush.radialGradient(
-          colors = listOf(themePrimary, themePrimary.copy(alpha = 0.80f))
+      .then(
+        if (isLiteMode) Modifier.background(themePrimary, CircleShape)
+        else Modifier.background(
+          Brush.radialGradient(
+            colors = listOf(themePrimary, themePrimary.copy(alpha = 0.80f))
+          ),
+          CircleShape
         )
       )
       .clickable { onPlayPauseToggle() }
@@ -540,8 +551,7 @@ private fun TransportButtonsRow(
       Box(
         modifier = Modifier
           .size(44.dp)
-          .clip(CircleShape)
-          .background(skipSurfaceColor)
+          .background(skipSurfaceColor, CircleShape)
           .then(skipBorderModifier),
         contentAlignment = Alignment.Center
       ) {
@@ -575,10 +585,10 @@ private fun PlaybackModePill(
     Row(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
-        .clip(CarUiTokens.CardShape)
         .background(
           if (isTranslucentBackdrop) Color.White.copy(alpha = 0.10f)
-          else CarSurfaceVariant.copy(alpha = 0.75f)
+          else CarSurfaceVariant.copy(alpha = 0.75f),
+          CarUiTokens.CardShape
         )
         .then(
           if (isTranslucentBackdrop) {
@@ -635,10 +645,10 @@ private fun VolumeSliderPill(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
-        .clip(CarUiTokens.CardShape)
         .background(
           if (isTranslucentBackdrop) Color.White.copy(alpha = 0.10f)
-          else CarSurfaceVariant.copy(alpha = 0.75f)
+          else CarSurfaceVariant.copy(alpha = 0.75f),
+          CarUiTokens.CardShape
         )
         .then(
           if (isTranslucentBackdrop) {
@@ -695,10 +705,10 @@ private fun PlaylistDrawerTriggerPill(
     Row(
       modifier = Modifier
         .height(CarUiTokens.ControlsBarPillVisualHeight)
-        .clip(CarUiTokens.CardShape)
         .background(
           if (isTranslucentBackdrop) Color.White.copy(alpha = 0.10f)
-          else CarSurfaceVariant.copy(alpha = 0.75f)
+          else CarSurfaceVariant.copy(alpha = 0.75f),
+          CarUiTokens.CardShape
         )
         .then(
           if (isTranslucentBackdrop) {

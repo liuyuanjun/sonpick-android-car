@@ -88,6 +88,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarBorder
 import com.liuyuanjun.sonpick.ui.theme.CarCyan
 import com.liuyuanjun.sonpick.ui.theme.CarGreen
 import com.liuyuanjun.sonpick.ui.theme.CarSurface
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.ui.theme.CarSurfaceVariant
 import com.liuyuanjun.sonpick.ui.theme.CarTextMuted
 import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
@@ -223,8 +224,7 @@ internal fun SongsListContent(
               ) {
                 Box(
                   modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(CarCyan.copy(alpha = 0.16f))
+                    .background(CarCyan.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                   Text(
@@ -318,12 +318,19 @@ private fun LibrarySongRowCard(
     track.format.trim().uppercase() in setOf("FLAC", "WAV", "DSD", "DSF", "DFF", "ALAC", "APE", "AIFF", "HI-RES")
   }
 
+  val isLiteMode = LocalIsLitePerformanceMode.current
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .defaultMinSize(minHeight = 58.dp)
       .clip(rowShape)
-      .background(if (isCurrent) CarCyan.copy(alpha = 0.14f) else CarSurface.copy(alpha = 0.72f))
+      .background(
+        when {
+          isCurrent -> CarCyan.copy(alpha = 0.14f)
+          isLiteMode -> CarSurface
+          else -> CarSurface.copy(alpha = 0.72f)
+        }
+      )
       .border(
         width = if (isCurrent) 1.dp else 0.6.dp,
         color = if (isCurrent) CarCyan.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.05f),
@@ -402,9 +409,9 @@ private fun LibrarySongRowCard(
     if (!audioBadge.isNullOrBlank()) {
       Box(
         modifier = Modifier
-          .clip(RoundedCornerShape(5.dp))
           .background(
-            if (isLossless) CarAmber.copy(alpha = 0.14f) else CarSurfaceVariant.copy(alpha = 0.9f)
+            if (isLossless) CarAmber.copy(alpha = 0.14f) else CarSurfaceVariant,
+            RoundedCornerShape(5.dp)
           )
           .border(
             0.5.dp,
@@ -573,12 +580,19 @@ private fun ArtistCircleGridCard(
       onRequestTrackCover(leadCloudTrack)
     }
   }
+  val isLiteMode = LocalIsLitePerformanceMode.current
   val cardShape = RoundedCornerShape(16.dp)
   Column(
     modifier = Modifier
       .fillMaxWidth()
       .clip(cardShape)
-      .background(if (isActive) CarCyan.copy(alpha = 0.14f) else CarSurface.copy(alpha = 0.72f))
+      .background(
+        when {
+          isActive -> CarCyan.copy(alpha = 0.14f)
+          isLiteMode -> CarSurface
+          else -> CarSurface.copy(alpha = 0.72f)
+        }
+      )
       .border(
         width = if (isActive) 1.2.dp else 0.7.dp,
         color = if (isActive) CarCyan.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f),
@@ -689,7 +703,7 @@ internal fun FloatingMiniPlayerBadge(
     modifier = modifier
       .size(60.dp)
       .clip(CircleShape)
-      .background(CarSurface.copy(alpha = 0.94f))
+      .background(CarSurface)
       .border(
         width = 2.dp,
         color = if (isPlaying) CarCyan else CarBorder,
@@ -704,14 +718,14 @@ internal fun FloatingMiniPlayerBadge(
       modifier = Modifier
         .size(52.dp)
         .graphicsLayer { rotationZ = rotationDeg }
-        .clip(CircleShape)
         .background(
           Brush.linearGradient(
             colors = listOf(
               Color(currentMedia.gradientStart),
               Color(currentMedia.gradientEnd)
             )
-          )
+          ),
+          CircleShape
         ),
       contentAlignment = Alignment.Center
     ) {
@@ -725,7 +739,9 @@ internal fun FloatingMiniPlayerBadge(
         val imageRequest = remember(coverModel, isLiteMode) {
           ImageRequest.Builder(context)
             .data(coverModel)
+            .size(160)
             .crossfade(!isLiteMode)
+            .allowRgb565(isLiteMode)
             .build()
         }
         AsyncImage(
@@ -741,8 +757,7 @@ internal fun FloatingMiniPlayerBadge(
       Box(
         modifier = Modifier
           .size(10.dp)
-          .clip(CircleShape)
-          .background(CarSurface.copy(alpha = 0.9f))
+          .background(CarSurface, CircleShape)
           .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
       )
     }
@@ -753,8 +768,7 @@ internal fun FloatingMiniPlayerBadge(
         .align(Alignment.BottomEnd)
         .padding(3.dp)
         .size(20.dp)
-        .clip(CircleShape)
-        .background(if (isPlaying) CarCyan else CarSurfaceVariant)
+        .background(if (isPlaying) CarCyan else CarSurfaceVariant, CircleShape)
         .border(1.dp, CarSurface, CircleShape),
       contentAlignment = Alignment.Center
     ) {

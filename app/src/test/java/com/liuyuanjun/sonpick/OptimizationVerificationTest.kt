@@ -1,23 +1,31 @@
 package com.liuyuanjun.sonpick
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.liuyuanjun.sonpick.data.EqualizerPresetRepository
+import com.liuyuanjun.sonpick.engine.AudioCoverExtractor
 import com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine
 import com.liuyuanjun.sonpick.engine.CarMediaPlayerEngine
 import com.liuyuanjun.sonpick.lyric.LrcParser
 import com.liuyuanjun.sonpick.model.WebDavConfig
+import com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
 import com.liuyuanjun.sonpick.viewmodel.TrackMetadataResolver
 import com.liuyuanjun.sonpick.webdav.WebDavEngine
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30])
@@ -148,5 +156,121 @@ class OptimizationVerificationTest {
     reloadedEngine.removeTrackFromCache("track_test_1")
     assertFalse(reloadedEngine.isTrackReady("track_test_1"))
     assertFalse(fakeAudio.exists())
+  }
+
+  @Test
+  fun audioCoverExtractorParsesId3FlacAndMp4WithoutIntermediateTagCopies() {
+    val fakeJpeg = ByteArray(128) { idx ->
+      when (idx) {
+        0 -> 0xFF.toByte()
+        1 -> 0xD8.toByte()
+        2 -> 0xFF.toByte()
+        3 -> 0xE0.toByte()
+        else -> (idx and 0x7F).toByte()
+      }
+    }
+
+    // 1. ID3v2.3 APIC frame
+    val apicPayload = ByteArrayOutputStream().apply {
+      write(0) // ISO-8859-1 encoding
+      write("image/jpeg\u0000".toByteArray(Charsets.ISO_8859_1))
+      write(3) // front cover
+      write(0) // empty description
+      write(fakeJpeg)
+    }.toByteArray()
+    val apicSize = apicPayload.size
+    val id3TagSize = 10 + apicSize
+    val id3Buffer = ByteArrayOutputStream().apply {
+      write("ID3".toByteArray(Charsets.ISO_8859_1))
+      write(3) // v2.3
+      write(0)
+      write(0) // flags
+      write(intArrayOf(
+        (id3TagSize ushr 21) and 0x7F,
+        (id3TagSize ushr 14) and 0x7F,
+        (id3TagSize ushr 7) and 0x7F,
+        id3TagSize and 0x7F
+      ).fold(ByteArray(0)) { acc, b -> acc + b.toByte() })
+      write("APIC".toByteArray(Charsets.ISO_8859_1))
+      write(byteArrayOf(
+        ((apicSize ushr 24) and 0xFF).toByte(),
+        ((apicSize ushr 16) and 0xFF).toByte(),
+        ((apicSize ushr 8) and 0xFF).toByte(),
+        (apicSize and 0xFF).toByte()
+      ))
+      write(byteArrayOf(0, 0))
+      write(apicPayload)
+    }.toByteArray()
+    assertArrayEquals(fakeJpeg, AudioCoverExtractor.extractCoverBytesFromBuffer(id3Buffer))
+
+    // 2. FLAC METADATA_BLOCK_PICTURE (block type 6)
+    val flacPicPayload = ByteArrayOutputStream().apply {
+      fun writeBe32(v: Int) = write(byteArrayOf(
+        ((v ushr 24) and 0xFF).toByte(),
+        ((v ushr 16) and 0xFF).toByte(),
+        ((v ushr 8) and 0xFF).toByte(),
+        (v and 0xFF).toByte()
+      ))
+      writeBe32(3) // front cover
+      val mime = "image/jpeg".toByteArray(Charsets.UTF_8)
+      writeBe32(mime.size)
+      write(mime)
+      writeBe32(0) // desc len
+      writeBe32(100)
+      writeBe32(100)
+      writeBe32(24)
+      writeBe32(0)
+      writeBe32(fakeJpeg.size)
+      write(fakeJpeg)
+    }.toByteArray()
+    val flacLen = flacPicPayload.size
+    val flacBuffer = ByteArrayOutputStream().apply {
+      write("fLaC".toByteArray(Charsets.ISO_8859_1))
+      write(0x86) // last block + type 6 (PICTURE)
+      write(byteArrayOf(
+        ((flacLen ushr 16) and 0xFF).toByte(),
+        ((flacLen ushr 8) and 0xFF).toByte(),
+        (flacLen and 0xFF).toByte()
+      ))
+      write(flacPicPayload)
+    }.toByteArray()
+    assertArrayEquals(fakeJpeg, AudioCoverExtractor.extractCoverBytesFromBuffer(flacBuffer))
+
+    // 3. MP4/M4A covr atom
+    val mp4Buffer = ByteArrayOutputStream().apply {
+      write("ftypM4A ".toByteArray(Charsets.ISO_8859_1))
+      write("covr".toByteArray(Charsets.ISO_8859_1))
+      write(ByteArray(12))
+      write(fakeJpeg)
+    }.toByteArray()
+    assertArrayEquals(fakeJpeg, AudioCoverExtractor.extractCoverBytesFromBuffer(mp4Buffer))
+  }
+
+  @Test
+  fun coverThemeExtractorCachedLookupResolvesPurelyInMemoryWithoutDiskStat() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    CoverThemeExtractor.clearCache()
+
+    val tempCover = File(context.cacheDir, "test_cached_lookup_cover.png")
+    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+    bitmap.eraseColor(Color.rgb(220, 48, 64))
+    FileOutputStream(tempCover).use { out ->
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+    bitmap.recycle()
+
+    val extractedPalette = CoverThemeExtractor.extractFromCoverSource(context, tempCover.absolutePath)
+    val extractedBackdrop = CoverThemeExtractor.extractBackdropFromCoverSource(context, tempCover.absolutePath)
+    assertNotNull(extractedPalette)
+    assertNotNull(extractedBackdrop)
+
+    // Delete file to confirm getCachedPalette/getCachedBackdrop no longer depend on disk stat()
+    assertTrue(tempCover.delete())
+    val (paletteHit, cachedPalette) = CoverThemeExtractor.getCachedPalette("file://${tempCover.absolutePath}")
+    val (backdropHit, cachedBackdrop) = CoverThemeExtractor.getCachedBackdrop(tempCover.absolutePath)
+    assertTrue(paletteHit)
+    assertTrue(backdropHit)
+    assertEquals(extractedPalette, cachedPalette)
+    assertEquals(extractedBackdrop, cachedBackdrop)
   }
 }

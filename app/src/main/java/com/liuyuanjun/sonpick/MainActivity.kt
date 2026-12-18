@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
       val currentTheme by viewModel.currentTheme.collectAsState()
       val isKeepScreenOn by viewModel.isKeepScreenOnEnabled.collectAsState()
       val viewMode by viewModel.currentViewMode.collectAsState()
+      val isLitePerformanceMode by viewModel.isLitePerformanceMode.collectAsState()
 
       LaunchedEffect(isKeepScreenOn, viewMode) {
         val shouldKeepScreenOn = isKeepScreenOn || viewMode == ViewMode.HUD_DRIVING
@@ -64,7 +65,10 @@ class MainActivity : ComponentActivity() {
         }
       }
 
-      MyApplicationTheme(themePreset = currentTheme) {
+      MyApplicationTheme(
+        themePreset = currentTheme,
+        isLitePerformanceMode = isLitePerformanceMode
+      ) {
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = CarBg

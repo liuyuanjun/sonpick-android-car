@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -27,13 +28,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -99,12 +105,14 @@ fun LyricView(
     }
   }
 
-  // 应用歌词偏移量（正值表示歌词延后，因此等效播放时间减去偏移）
-  val effectivePositionSec = (currentPositionSec - lyricOffsetMs / 1000f).coerceAtLeast(0f)
+  val latestPositionSec by rememberUpdatedState(currentPositionSec)
 
-  // O(log N) 二分查找当前正在播放的歌词行索引
-  val activeIndex = remember(lyrics, effectivePositionSec) {
-    LrcParser.findActiveIndex(lyrics, effectivePositionSec).coerceAtLeast(0)
+  // O(log N) 二分查找当前正在播放的歌词行索引，通过 derivedStateOf 避免每次 350ms 进度刷新在行未切换时重绘整页歌词
+  val activeIndex by remember(lyrics, lyricOffsetMs) {
+    derivedStateOf {
+      val effectivePositionSec = (latestPositionSec - lyricOffsetMs / 1000f).coerceAtLeast(0f)
+      LrcParser.findActiveIndex(lyrics, effectivePositionSec).coerceAtLeast(0)
+    }
   }
 
   // 当高亮歌词变化且用户未在手动滑动时自动滚动居中
@@ -149,8 +157,7 @@ fun LyricView(
           ) {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(chipBg)
+                .background(chipBg, RoundedCornerShape(6.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
@@ -172,10 +179,10 @@ fun LyricView(
           ) {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
                 .background(
                   if (lyricOffsetMs != 0L) themePrimary.copy(alpha = 0.22f)
-                  else chipMutedBg
+                  else chipMutedBg,
+                  RoundedCornerShape(6.dp)
                 )
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
@@ -204,8 +211,7 @@ fun LyricView(
           ) {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(chipBg)
+                .background(chipBg, RoundedCornerShape(6.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
@@ -227,8 +233,10 @@ fun LyricView(
           ) {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (isCoverAmbienceSkin) Color.Black.copy(alpha = 0.22f) else themePrimary.copy(alpha = 0.14f))
+                .background(
+                  if (isCoverAmbienceSkin) Color.Black.copy(alpha = 0.22f) else themePrimary.copy(alpha = 0.14f),
+                  RoundedCornerShape(6.dp)
+                )
                 .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
               Text(
@@ -280,13 +288,13 @@ fun LyricView(
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(12.dp))
               .background(
-                when {
+                color = when {
                   !isActive -> Color.Transparent
                   isCoverAmbienceSkin -> Color.Black.copy(alpha = 0.14f)
                   else -> themePrimary.copy(alpha = 0.12f)
-                }
+                },
+                shape = RoundedCornerShape(12.dp)
               )
               .clickable {
                 manualScrollHoldUntilMs = 0L
@@ -332,10 +340,9 @@ fun AnimatedAudioSpectrum(
   modifier: Modifier = Modifier
 ) {
   val themePrimary = barColor ?: LocalCarTheme.current.primary
-  val heights = if (isPlaying && !isLiteMode) {
+  if (isPlaying && !isLiteMode) {
     val infiniteTransition = rememberInfiniteTransition(label = "spectrum")
-
-    val bar1 by infiniteTransition.animateFloat(
+    val bar1 = infiniteTransition.animateFloat(
       initialValue = 0.3f,
       targetValue = 0.9f,
       animationSpec = infiniteRepeatable(
@@ -344,7 +351,7 @@ fun AnimatedAudioSpectrum(
       ),
       label = "bar1"
     )
-    val bar2 by infiniteTransition.animateFloat(
+    val bar2 = infiniteTransition.animateFloat(
       initialValue = 0.8f,
       targetValue = 0.2f,
       animationSpec = infiniteRepeatable(
@@ -353,7 +360,7 @@ fun AnimatedAudioSpectrum(
       ),
       label = "bar2"
     )
-    val bar3 by infiniteTransition.animateFloat(
+    val bar3 = infiniteTransition.animateFloat(
       initialValue = 0.4f,
       targetValue = 1.0f,
       animationSpec = infiniteRepeatable(
@@ -362,7 +369,7 @@ fun AnimatedAudioSpectrum(
       ),
       label = "bar3"
     )
-    val bar4 by infiniteTransition.animateFloat(
+    val bar4 = infiniteTransition.animateFloat(
       initialValue = 0.9f,
       targetValue = 0.35f,
       animationSpec = infiniteRepeatable(
@@ -371,26 +378,45 @@ fun AnimatedAudioSpectrum(
       ),
       label = "bar4"
     )
-    floatArrayOf(bar1, bar2, bar3, bar4)
-  } else if (isPlaying) {
-    STATIC_PLAYING_SPECTRUM
+    // Draw directly in Canvas inside DrawScope so 60fps bar animations incur zero Compose Measure/Layout passes
+    Canvas(
+      modifier = modifier
+        .width(21.dp)
+        .height(18.dp)
+    ) {
+      val barWidth = 3.dp.toPx()
+      val gap = 3.dp.toPx()
+      val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+      val values = floatArrayOf(bar1.value, bar2.value, bar3.value, bar4.value)
+      for (i in 0 until 4) {
+        val h = size.height * values[i].coerceIn(0.1f, 1f)
+        drawRoundRect(
+          color = themePrimary,
+          topLeft = Offset(x = i * (barWidth + gap), y = size.height - h),
+          size = Size(width = barWidth, height = h),
+          cornerRadius = radius
+        )
+      }
+    }
   } else {
-    STATIC_IDLE_SPECTRUM
-  }
-
-  Row(
-    modifier = modifier.height(18.dp),
-    verticalAlignment = Alignment.Bottom,
-    horizontalArrangement = Arrangement.spacedBy(3.dp)
-  ) {
-    heights.forEach { h ->
-      Box(
-        modifier = Modifier
-          .width(3.dp)
-          .height((18 * h).dp)
-          .clip(RoundedCornerShape(2.dp))
-          .background(themePrimary)
-      )
+    val staticHeights = if (isPlaying) STATIC_PLAYING_SPECTRUM else STATIC_IDLE_SPECTRUM
+    Canvas(
+      modifier = modifier
+        .width(21.dp)
+        .height(18.dp)
+    ) {
+      val barWidth = 3.dp.toPx()
+      val gap = 3.dp.toPx()
+      val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+      for (i in 0 until 4) {
+        val h = size.height * staticHeights[i]
+        drawRoundRect(
+          color = themePrimary,
+          topLeft = Offset(x = i * (barWidth + gap), y = size.height - h),
+          size = Size(width = barWidth, height = h),
+          cornerRadius = radius
+        )
+      }
     }
   }
 }

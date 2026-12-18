@@ -153,8 +153,7 @@ fun AlphabetIndexBar(
       modifier = Modifier
         .width(24.dp)
         .fillMaxHeight()
-        .clip(RoundedCornerShape(12.dp))
-        .background(CarSurfaceVariant.copy(alpha = 0.72f))
+        .background(CarSurfaceVariant.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
         .border(0.7.dp, CarBorder.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
         .padding(vertical = innerVerticalPaddingDp)
     ) {
@@ -174,8 +173,7 @@ fun AlphabetIndexBar(
               .weight(1f)
               .fillMaxWidth()
               .padding(horizontal = 2.dp)
-              .clip(CircleShape)
-              .background(if (isActive) CarCyan else Color.Transparent)
+              .background(if (isActive) CarCyan else Color.Transparent, CircleShape)
               .testTag("alphabet_letter_$letter"),
             contentAlignment = Alignment.Center
           ) {
@@ -233,8 +231,7 @@ fun AlphabetScrubBubble(
   Box(
     modifier = modifier
       .size(62.dp)
-      .clip(CircleShape)
-      .background(CarSurface.copy(alpha = 0.94f))
+      .background(CarSurface, CircleShape)
       .border(1.8.dp, CarCyan, CircleShape)
       .testTag("alphabet_scrub_bubble"),
     contentAlignment = Alignment.Center

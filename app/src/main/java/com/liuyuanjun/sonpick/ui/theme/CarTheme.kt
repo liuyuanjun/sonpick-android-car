@@ -286,6 +286,8 @@ object CarThemePresets {
 
 val LocalCarTheme = compositionLocalOf { CarThemePresets.defaultPreset }
 
+val LocalIsLitePerformanceMode = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 object CarTheme {
   val colors: CarThemePreset
     @Composable

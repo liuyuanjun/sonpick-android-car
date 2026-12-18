@@ -72,12 +72,19 @@ object CoverThemeExtractor {
     }
   }
 
+  private val resolvedKeyBySource = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+      return size > MAX_CACHE_ENTRIES * 2
+    }
+  }
+
   /**
    * Checks if a cover source already has a cached extraction result without touching disk.
    */
   fun getCachedPalette(coverUrl: String?): Pair<Boolean, ExtractedCoverPalette?> {
-    val key = buildCacheKey(coverUrl) ?: return false to null
+    val raw = normalizeLookupSource(coverUrl) ?: return false to null
     synchronized(cacheLock) {
+      val key = resolveCachedLookupKeyLocked(raw)
       val entry = paletteCache[key] ?: return false to null
       return true to entry.palette
     }
@@ -87,8 +94,9 @@ object CoverThemeExtractor {
    * Checks if a cover source already has a cached spatial backdrop palette without touching disk.
    */
   fun getCachedBackdrop(coverUrl: String?): Pair<Boolean, CoverBackdropPalette?> {
-    val key = buildCacheKey(coverUrl) ?: return false to null
+    val raw = normalizeLookupSource(coverUrl) ?: return false to null
     synchronized(cacheLock) {
+      val key = resolveCachedLookupKeyLocked(raw)
       val entry = backdropCache[key] ?: return false to null
       return true to entry.backdrop
     }
@@ -101,6 +109,7 @@ object CoverThemeExtractor {
     synchronized(cacheLock) {
       paletteCache.clear()
       backdropCache.clear()
+      resolvedKeyBySource.clear()
     }
   }
 
@@ -119,6 +128,7 @@ object CoverThemeExtractor {
 
     val cacheKey = buildCacheKey(raw) ?: return null
     synchronized(cacheLock) {
+      recordSourceKeyLocked(raw, cacheKey)
       paletteCache[cacheKey]?.let { return it.palette }
     }
 
@@ -137,6 +147,7 @@ object CoverThemeExtractor {
     }
 
     synchronized(cacheLock) {
+      recordSourceKeyLocked(raw, cacheKey)
       paletteCache[cacheKey] = CacheEntry(palette)
     }
     return palette
@@ -156,6 +167,7 @@ object CoverThemeExtractor {
 
     val cacheKey = buildCacheKey(raw) ?: return null
     synchronized(cacheLock) {
+      recordSourceKeyLocked(raw, cacheKey)
       backdropCache[cacheKey]?.let { return it.backdrop }
     }
 
@@ -186,6 +198,7 @@ object CoverThemeExtractor {
     }
 
     synchronized(cacheLock) {
+      recordSourceKeyLocked(raw, cacheKey)
       backdropCache[cacheKey] = BackdropCacheEntry(backdrop)
       if (!paletteCache.containsKey(cacheKey)) {
         paletteCache[cacheKey] = CacheEntry(extractedGlobalPalette)
@@ -768,11 +781,32 @@ object CoverThemeExtractor {
     return sampleSize.coerceAtLeast(1)
   }
 
-  private fun buildCacheKey(coverUrl: String?): String? {
+  private fun normalizeLookupSource(coverUrl: String?): String? {
     val raw = coverUrl?.trim()?.takeIf { it.isNotBlank() } ?: return null
     if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
       return null
     }
+    return raw
+  }
+
+  private fun recordSourceKeyLocked(raw: String, cacheKey: String) {
+    resolvedKeyBySource[raw] = cacheKey
+    if (!raw.startsWith("content://", ignoreCase = true)) {
+      val filePath = raw.removePrefix("file://")
+      resolvedKeyBySource[filePath] = cacheKey
+    }
+  }
+
+  private fun resolveCachedLookupKeyLocked(raw: String): String {
+    resolvedKeyBySource[raw]?.let { return it }
+    if (!raw.startsWith("content://", ignoreCase = true)) {
+      resolvedKeyBySource[raw.removePrefix("file://")]?.let { return it }
+    }
+    return raw
+  }
+
+  private fun buildCacheKey(coverUrl: String?): String? {
+    val raw = normalizeLookupSource(coverUrl) ?: return null
     if (raw.startsWith("content://", ignoreCase = true)) {
       return raw
     }

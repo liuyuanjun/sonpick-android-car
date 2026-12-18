@@ -83,6 +83,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.viewmodel.ViewMode
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -144,20 +145,23 @@ fun CarSideNavBar(
     modifier = modifier
       .width(CarUiTokens.PrimaryNavRailWidth)
       .fillMaxHeight()
-      .background(
-        if (isTranslucentBackdrop) {
-          // Clean, airy uniform veil (no dated black gradient) so cover diffusion flows seamlessly
-          Brush.verticalGradient(
-            colors = listOf(
-              Color.White.copy(alpha = 0.04f),
-              Color.Black.copy(alpha = 0.06f)
+      .then(
+        when {
+          isTranslucentBackdrop -> Modifier.background(
+            Brush.verticalGradient(
+              colors = listOf(
+                Color.White.copy(alpha = 0.04f),
+                Color.Black.copy(alpha = 0.06f)
+              )
             )
           )
-        } else {
-          Brush.horizontalGradient(
-            colors = listOf(
-              CarSurface.copy(alpha = 0.98f),
-              CarBg.copy(alpha = 0.95f)
+          isLiteMode -> Modifier.background(CarSurface)
+          else -> Modifier.background(
+            Brush.horizontalGradient(
+              colors = listOf(
+                CarSurface,
+                CarBg
+              )
             )
           )
         }
@@ -220,42 +224,57 @@ fun CarSideNavBar(
       Column(
         horizontalAlignment = Alignment.CenterHorizontally
       ) {
-        val badgeBorderColor by animateColorAsState(
-          targetValue = when {
-            isTranslucentBackdrop && isNowPlayingActive -> themePrimary.copy(alpha = 0.65f)
-            isTranslucentBackdrop -> Color.White.copy(alpha = 0.22f)
-            isNowPlayingActive -> themePrimary.copy(alpha = 0.65f)
-            else -> Color.White.copy(alpha = 0.10f)
-          },
-          animationSpec = tween(durationMillis = 200),
-          label = "brand_badge_border"
-        )
+        val targetBadgeBorderColor = when {
+          isTranslucentBackdrop && isNowPlayingActive -> themePrimary.copy(alpha = 0.65f)
+          isTranslucentBackdrop -> Color.White.copy(alpha = 0.22f)
+          isNowPlayingActive -> themePrimary.copy(alpha = 0.65f)
+          else -> CarBorder
+        }
+        val badgeBorderColor = if (isLiteMode) {
+          targetBadgeBorderColor
+        } else {
+          animateColorAsState(
+            targetValue = targetBadgeBorderColor,
+            animationSpec = tween(durationMillis = 200),
+            label = "brand_badge_border"
+          ).value
+        }
+        val badgeShape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
 
         Box(
           modifier = Modifier
             .size(width = 50.dp, height = brandBadgeHeight)
-            .clip(RoundedCornerShape(if (isCompact) 10.dp else 12.dp))
-            .background(
-              if (isTranslucentBackdrop) {
-                Brush.linearGradient(
-                  colors = listOf(
-                    Color.White.copy(alpha = if (isNowPlayingActive) 0.18f else 0.11f),
-                    themePrimary.copy(alpha = if (isNowPlayingActive) 0.20f else 0.08f)
-                  )
+            .clip(badgeShape)
+            .then(
+              when {
+                isTranslucentBackdrop -> Modifier.background(
+                  Brush.linearGradient(
+                    colors = listOf(
+                      Color.White.copy(alpha = if (isNowPlayingActive) 0.18f else 0.11f),
+                      themePrimary.copy(alpha = if (isNowPlayingActive) 0.20f else 0.08f)
+                    )
+                  ),
+                  badgeShape
                 )
-              } else {
-                Brush.linearGradient(
-                  colors = listOf(
-                    themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
-                    CarSurfaceVariant
-                  )
+                isLiteMode -> Modifier.background(
+                  if (isNowPlayingActive) CarSurfaceVariant else CarSurface,
+                  badgeShape
+                )
+                else -> Modifier.background(
+                  Brush.linearGradient(
+                    colors = listOf(
+                      themePrimary.copy(alpha = if (isNowPlayingActive) 0.34f else 0.22f),
+                      CarSurfaceVariant
+                    )
+                  ),
+                  badgeShape
                 )
               }
             )
             .border(
               width = if (isTranslucentBackdrop) 0.8.dp else 1.dp,
               color = badgeBorderColor,
-              shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
+              shape = badgeShape
             )
             .clickable { onReturnToNowPlaying() }
             .testTag("nav_brand_home"),
@@ -463,23 +482,32 @@ internal fun NavRailNowPlayingOrb(
     null
   }
 
-  val orbVisualAlpha by animateFloatAsState(
-    targetValue = if (isQuietNowPlaying) 0.56f else 1f,
-    animationSpec = tween(durationMillis = 220),
-    label = "nav_orb_alpha"
-  )
+  val orbVisualAlpha = if (isLiteMode) {
+    1f
+  } else {
+    animateFloatAsState(
+      targetValue = if (isQuietNowPlaying) 0.56f else 1f,
+      animationSpec = tween(durationMillis = 220),
+      label = "nav_orb_alpha"
+    ).value
+  }
 
-  val ringColor by animateColorAsState(
-    targetValue = when {
-      isBarTucked -> activeColor
-      !isNowPlayingActive && isPlaying -> activeColor
-      !isNowPlayingActive -> activeColor.copy(alpha = 0.65f)
-      isTranslucentBackdrop -> Color.White.copy(alpha = 0.34f)
-      else -> CarBorder.copy(alpha = 0.72f)
-    },
-    animationSpec = tween(durationMillis = 220),
-    label = "nav_orb_ring"
-  )
+  val targetRingColor = when {
+    isBarTucked -> activeColor
+    !isNowPlayingActive && isPlaying -> activeColor
+    !isNowPlayingActive -> activeColor.copy(alpha = 0.65f)
+    isTranslucentBackdrop -> Color.White.copy(alpha = 0.34f)
+    else -> CarBorder.copy(alpha = 0.72f)
+  }
+  val ringColor = if (isLiteMode) {
+    targetRingColor
+  } else {
+    animateColorAsState(
+      targetValue = targetRingColor,
+      animationSpec = tween(durationMillis = 220),
+      label = "nav_orb_ring"
+    ).value
+  }
 
   val orbDescription = when {
     isBarTucked -> stringResource(R.string.nav_orb_expand_controls)
@@ -514,7 +542,10 @@ internal fun NavRailNowPlayingOrb(
     Box(
       modifier = Modifier
         .size(discSize)
-        .alpha(orbVisualAlpha)
+        .then(
+          if (!isLiteMode && orbVisualAlpha < 0.99f) Modifier.alpha(orbVisualAlpha)
+          else Modifier
+        )
         .then(
           if (spinAngleState != null) {
             Modifier.graphicsLayer { rotationZ = spinAngleState.value }
@@ -556,6 +587,7 @@ internal fun NavRailNowPlayingOrb(
           ImageRequest.Builder(context)
             .data(coverModel)
             .crossfade(!isLiteMode)
+            .allowRgb565(isLiteMode)
             .size(128)
             .build()
         }
@@ -571,8 +603,10 @@ internal fun NavRailNowPlayingOrb(
       Box(
         modifier = Modifier
           .size(if (isCompactOrb) 8.dp else 10.dp)
-          .clip(CircleShape)
-          .background(if (isTranslucentBackdrop) Color.Black.copy(alpha = 0.55f) else CarBg.copy(alpha = 0.92f))
+          .background(
+            if (isTranslucentBackdrop) Color.Black.copy(alpha = 0.55f) else CarBg,
+            CircleShape
+          )
           .border(
             width = 1.dp,
             color = when {
@@ -604,9 +638,11 @@ internal fun NavRailNowPlayingOrb(
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .size(badgeSize)
-        .alpha(if (isQuietNowPlaying) 0.80f else 1f)
-        .clip(CircleShape)
-        .background(badgeBgColor)
+        .then(
+          if (!isLiteMode && isQuietNowPlaying) Modifier.alpha(0.80f)
+          else Modifier
+        )
+        .background(badgeBgColor, CircleShape)
         .border(1.5.dp, badgeRimColor, CircleShape)
         .then(if (isBarTucked) Modifier.testTag("nav_orb_expand_indicator") else Modifier),
       contentAlignment = Alignment.Center
@@ -641,6 +677,7 @@ private fun NavRailItem(
   isActive: Boolean,
   activeColor: Color,
   isTranslucentBackdrop: Boolean = false,
+  isLiteMode: Boolean = LocalIsLitePerformanceMode.current,
   itemHeight: Dp = 54.dp,
   iconSize: Dp = 22.dp,
   compact: Boolean = false,
@@ -650,51 +687,57 @@ private fun NavRailItem(
   badgeColor: Color = CarAmber,
   badgeTestTag: String? = null
 ) {
-  val animatedTopBg by animateColorAsState(
-    targetValue = when {
-      isActive && isTranslucentBackdrop -> Color.White.copy(alpha = 0.16f)
-      isActive -> activeColor.copy(alpha = 0.22f)
-      else -> Color.Transparent
-    },
+  val targetTopBg = when {
+    isActive && isTranslucentBackdrop -> Color.White.copy(alpha = 0.16f)
+    isActive -> activeColor.copy(alpha = 0.22f)
+    else -> Color.Transparent
+  }
+  val targetBottomBg = when {
+    isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.12f)
+    isActive -> activeColor.copy(alpha = 0.10f)
+    else -> Color.Transparent
+  }
+  val targetBorder = when {
+    isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.55f)
+    isActive -> activeColor.copy(alpha = 0.42f)
+    else -> Color.Transparent
+  }
+  val targetIconTint = when {
+    isActive -> activeColor
+    isTranslucentBackdrop -> Color.White.copy(alpha = 0.86f)
+    else -> CarTextSecondary
+  }
+  val targetLabelTint = when {
+    isActive -> activeColor
+    isTranslucentBackdrop -> Color.White.copy(alpha = 0.68f)
+    else -> CarTextMuted
+  }
+
+  val animatedTopBg = if (isLiteMode) targetTopBg else animateColorAsState(
+    targetValue = targetTopBg,
     animationSpec = tween(durationMillis = 200),
     label = "nav_bg_top_anim"
-  )
-  val animatedBottomBg by animateColorAsState(
-    targetValue = when {
-      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.12f)
-      isActive -> activeColor.copy(alpha = 0.10f)
-      else -> Color.Transparent
-    },
+  ).value
+  val animatedBottomBg = if (isLiteMode) targetBottomBg else animateColorAsState(
+    targetValue = targetBottomBg,
     animationSpec = tween(durationMillis = 200),
     label = "nav_bg_bottom_anim"
-  )
-  val animatedBorder by animateColorAsState(
-    targetValue = when {
-      isActive && isTranslucentBackdrop -> activeColor.copy(alpha = 0.55f)
-      isActive -> activeColor.copy(alpha = 0.42f)
-      else -> Color.Transparent
-    },
+  ).value
+  val animatedBorder = if (isLiteMode) targetBorder else animateColorAsState(
+    targetValue = targetBorder,
     animationSpec = tween(durationMillis = 200),
     label = "nav_border_anim"
-  )
-  val iconTint by animateColorAsState(
-    targetValue = when {
-      isActive -> activeColor
-      isTranslucentBackdrop -> Color.White.copy(alpha = 0.86f)
-      else -> CarTextSecondary
-    },
+  ).value
+  val iconTint = if (isLiteMode) targetIconTint else animateColorAsState(
+    targetValue = targetIconTint,
     animationSpec = tween(durationMillis = 200),
     label = "nav_tint_anim"
-  )
-  val labelTint by animateColorAsState(
-    targetValue = when {
-      isActive -> activeColor
-      isTranslucentBackdrop -> Color.White.copy(alpha = 0.68f)
-      else -> CarTextMuted
-    },
+  ).value
+  val labelTint = if (isLiteMode) targetLabelTint else animateColorAsState(
+    targetValue = targetLabelTint,
     animationSpec = tween(durationMillis = 200),
     label = "nav_label_tint_anim"
-  )
+  ).value
 
   val pillShape = RoundedCornerShape(if (compact) 12.dp else 15.dp)
 
@@ -702,12 +745,23 @@ private fun NavRailItem(
     modifier = Modifier
       .size(width = 62.dp, height = itemHeight)
       .clip(pillShape)
-      .background(
-        Brush.verticalGradient(
-          colors = listOf(animatedTopBg, animatedBottomBg)
-        )
+      .then(
+        when {
+          animatedTopBg == Color.Transparent && animatedBottomBg == Color.Transparent -> Modifier
+          isLiteMode -> Modifier.background(animatedTopBg, pillShape)
+          else -> Modifier.background(
+            Brush.verticalGradient(colors = listOf(animatedTopBg, animatedBottomBg)),
+            pillShape
+          )
+        }
       )
-      .border(width = 0.9.dp, color = animatedBorder, shape = pillShape)
+      .then(
+        if (animatedBorder != Color.Transparent) {
+          Modifier.border(width = 0.9.dp, color = animatedBorder, shape = pillShape)
+        } else {
+          Modifier
+        }
+      )
       .clickable { onClick() }
       .testTag(testTag),
     contentAlignment = Alignment.Center
@@ -719,8 +773,7 @@ private fun NavRailItem(
           .align(Alignment.CenterStart)
           .padding(start = 3.dp)
           .size(width = 3.dp, height = if (compact) 20.dp else 24.dp)
-          .clip(RoundedCornerShape(1.5.dp))
-          .background(activeColor)
+          .background(activeColor, RoundedCornerShape(1.5.dp))
       )
     }
 
@@ -731,8 +784,7 @@ private fun NavRailItem(
           .align(Alignment.TopEnd)
           .padding(top = if (compact) 2.dp else 4.dp, end = 4.dp)
           .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier)
-          .clip(RoundedCornerShape(6.dp))
-          .background(badgeColor)
+          .background(badgeColor, RoundedCornerShape(6.dp))
           .padding(horizontal = 4.dp, vertical = 1.5.dp),
         contentAlignment = Alignment.Center
       ) {

@@ -282,15 +282,13 @@ fun CarThemeSettingsContent(
                     Box(
                       modifier = Modifier
                         .size(9.dp)
-                        .clip(CircleShape)
-                        .background(currentTheme.primary)
+                        .background(currentTheme.primary, CircleShape)
                         .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                     )
                     Box(
                       modifier = Modifier
                         .size(9.dp)
-                        .clip(CircleShape)
-                        .background(currentTheme.accent)
+                        .background(currentTheme.accent, CircleShape)
                         .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                     )
                   }
@@ -333,8 +331,7 @@ fun CarThemeSettingsContent(
                   Box(
                     modifier = Modifier
                       .size(34.dp)
-                      .clip(CircleShape)
-                      .background(themePrimary.copy(alpha = 0.16f)),
+                      .background(themePrimary.copy(alpha = 0.16f), CircleShape),
                     contentAlignment = Alignment.Center
                   ) {
                     Icon(
@@ -444,8 +441,7 @@ fun CarThemeSettingsContent(
                   Box(
                     modifier = Modifier
                       .size(34.dp)
-                      .clip(CircleShape)
-                      .background(accent.color)
+                      .background(accent.color, CircleShape)
                       .border(
                         width = if (isSelected) 2.5.dp else 1.dp,
                         color = if (isSelected) Color.White else Color(0x66FFFFFF),
@@ -484,8 +480,7 @@ fun CarThemeSettingsContent(
           trailing = {
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(CarCyan.copy(alpha = 0.15f))
+                .background(CarCyan.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
@@ -516,6 +511,7 @@ fun CarThemeSettingsContent(
               preset = preset,
               isSelected = isSelected,
               compactGridMode = useTwoColumnPresets,
+              isLitePerformanceMode = isLitePerformanceMode,
               onClick = { onSelectPreset(preset) },
               modifier = Modifier.weight(1f)
             )
@@ -534,13 +530,19 @@ private fun ThemePresetCard(
   preset: CarThemePreset,
   isSelected: Boolean,
   compactGridMode: Boolean = false,
+  isLitePerformanceMode: Boolean = false,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val borderColor by animateColorAsState(
-    targetValue = if (isSelected) preset.primary else CarBorder,
-    label = "card_border"
-  )
+  val targetBorderColor = if (isSelected) preset.primary else CarBorder
+  val borderColor = if (isLitePerformanceMode) {
+    targetBorderColor
+  } else {
+    animateColorAsState(
+      targetValue = targetBorderColor,
+      label = "card_border"
+    ).value
+  }
 
   val resolvedName = preset.nameRes?.let { stringResource(it) } ?: preset.name
   val resolvedBestScene = preset.bestSceneRes?.let { stringResource(it) } ?: preset.bestScene
@@ -590,10 +592,13 @@ private fun ThemePresetCard(
           Box(
             modifier = Modifier
               .size(34.dp)
-              .clip(CircleShape)
-              .background(
-                Brush.radialGradient(
-                  colors = listOf(preset.primary, preset.background)
+              .then(
+                if (isLitePerformanceMode) Modifier.background(preset.primary, CircleShape)
+                else Modifier.background(
+                  Brush.radialGradient(
+                    colors = listOf(preset.primary, preset.background)
+                  ),
+                  CircleShape
                 )
               )
               .border(1.2.dp, preset.primary, CircleShape),
@@ -635,8 +640,7 @@ private fun ThemePresetCard(
         ) {
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(5.dp))
-              .background(preset.primaryGlow)
+              .background(preset.primaryGlow, RoundedCornerShape(5.dp))
               .border(0.7.dp, preset.primary.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
               .padding(horizontal = 6.dp, vertical = 2.5.dp)
           ) {
@@ -653,8 +657,7 @@ private fun ThemePresetCard(
             Box(
               modifier = Modifier
                 .size(20.dp)
-                .clip(CircleShape)
-                .background(preset.primary),
+                .background(preset.primary, CircleShape),
               contentAlignment = Alignment.Center
             ) {
               Icon(
@@ -721,10 +724,15 @@ private fun PlayerSkinPreviewCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val borderColor by animateColorAsState(
-    targetValue = if (isSelected) accentColor else CarBorder,
-    label = "skin_card_border"
-  )
+  val targetBorderColor = if (isSelected) accentColor else CarBorder
+  val borderColor = if (isLitePerformanceMode) {
+    targetBorderColor
+  } else {
+    animateColorAsState(
+      targetValue = targetBorderColor,
+      label = "skin_card_border"
+    ).value
+  }
   val isCoverFlow = skin == PlayerSkin.COVER_FLOW
 
   Column(
@@ -779,10 +787,10 @@ private fun PlayerSkinPreviewCard(
           modifier = Modifier
             .width(10.dp)
             .height(50.dp)
-            .clip(RoundedCornerShape(4.dp))
             .background(
               if (isCoverFlow) Color.Black.copy(alpha = 0.26f)
-              else Color(0xFF141B29)
+              else Color(0xFF141B29),
+              RoundedCornerShape(4.dp)
             )
         )
 
@@ -791,11 +799,11 @@ private fun PlayerSkinPreviewCard(
           Box(
             modifier = Modifier
               .size(38.dp)
-              .clip(RoundedCornerShape(6.dp))
               .background(
                 Brush.verticalGradient(
                   colors = listOf(Color(0xFF7BB7F2), Color(0xFFD98B48))
-                )
+                ),
+                RoundedCornerShape(6.dp)
               )
               .border(0.8.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
           )
@@ -803,17 +811,16 @@ private fun PlayerSkinPreviewCard(
           Box(
             modifier = Modifier
               .size(38.dp)
-              .clip(CircleShape)
-              .background(Color(0xFF161C27))
+              .background(Color(0xFF161C27), CircleShape)
               .border(1.dp, accentColor.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center
           ) {
             Box(
               modifier = Modifier
                 .size(26.dp)
-                .clip(CircleShape)
                 .background(
-                  Brush.linearGradient(listOf(accentColor.copy(alpha = 0.75f), Color(0xFF1B3A57)))
+                  Brush.linearGradient(listOf(accentColor.copy(alpha = 0.75f), Color(0xFF1B3A57))),
+                  CircleShape
                 )
             )
           }
@@ -828,22 +835,22 @@ private fun PlayerSkinPreviewCard(
             modifier = Modifier
               .fillMaxWidth(0.72f)
               .height(4.dp)
-              .clip(RoundedCornerShape(2.dp))
-              .background(Color.White.copy(alpha = 0.85f))
+              .background(Color.White.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
           )
           Box(
             modifier = Modifier
               .fillMaxWidth(0.92f)
               .height(5.dp)
-              .clip(RoundedCornerShape(2.5.dp))
-              .background(if (isCoverFlow) Color(0xFFFFB24D) else accentColor)
+              .background(
+                if (isCoverFlow) Color(0xFFFFB24D) else accentColor,
+                RoundedCornerShape(2.5.dp)
+              )
           )
           Box(
             modifier = Modifier
               .fillMaxWidth(0.62f)
               .height(3.5.dp)
-              .clip(RoundedCornerShape(2.dp))
-              .background(Color.White.copy(alpha = 0.42f))
+              .background(Color.White.copy(alpha = 0.42f), RoundedCornerShape(2.dp))
           )
         }
       }
@@ -854,8 +861,7 @@ private fun PlayerSkinPreviewCard(
             .align(Alignment.TopEnd)
             .padding(5.dp)
             .size(18.dp)
-            .clip(CircleShape)
-            .background(accentColor),
+            .background(accentColor, CircleShape),
           contentAlignment = Alignment.Center
         ) {
           Icon(
@@ -885,8 +891,7 @@ private fun PlayerSkinPreviewCard(
         if (isCoverFlow) {
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(4.dp))
-              .background(accentColor.copy(alpha = 0.16f))
+              .background(accentColor.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
               .padding(horizontal = 5.dp, vertical = 1.dp)
           ) {
             Text(

@@ -224,11 +224,14 @@ fun CarSettingsScreen(
   BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
-      .background(
-        Brush.verticalGradient(
-          colors = listOf(
-            CarBg.copy(alpha = 0.97f),
-            CarSurface.copy(alpha = 0.96f)
+      .then(
+        if (isLitePerformanceMode) Modifier.background(CarBg)
+        else Modifier.background(
+          Brush.verticalGradient(
+            colors = listOf(
+              CarBg,
+              CarSurface
+            )
           )
         )
       )
@@ -259,8 +262,7 @@ fun CarSettingsScreen(
             Box(
               modifier = Modifier
                 .size(CarUiTokens.HeaderActionVisualHeight)
-                .clip(CarUiTokens.ChipShape)
-                .background(CarSurfaceVariant)
+                .background(CarSurfaceVariant, CarUiTokens.ChipShape)
                 .border(0.8.dp, themePrimary.copy(alpha = 0.55f), CarUiTokens.ChipShape)
                 .clickable { isPortraitTabsCollapsed = false }
                 .testTag("settings_tabs_expand_btn"),

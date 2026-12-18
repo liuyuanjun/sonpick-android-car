@@ -727,7 +727,9 @@ private fun InteractiveCoverArtworkSurface(
         val coverRequest = remember(context, coverModel, isLiteMode) {
           ImageRequest.Builder(context)
             .data(coverModel)
+            .size(if (isLiteMode) 512 else 768)
             .crossfade(false) // Preloaded cover swaps instantaneously with zero crossfade bleed-through
+            .allowRgb565(isLiteMode)
             .build()
         }
         AsyncImage(
@@ -770,8 +772,10 @@ private fun InteractiveCoverArtworkSurface(
     ) {
       Box(
         modifier = Modifier
-          .clip(RoundedCornerShape(14.dp))
-          .background(if (retainedCommit) highlightColor.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.72f))
+          .background(
+            if (retainedCommit) highlightColor.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.72f),
+            RoundedCornerShape(14.dp)
+          )
           .border(
             width = if (retainedCommit) 1.4.dp else 1.dp,
             color = if (retainedCommit) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f),
@@ -817,10 +821,12 @@ private fun IncomingTrackPreviewCard(
     contentAlignment = Alignment.Center
   ) {
     if (coverModel != null) {
-      val previewRequest = remember(context, coverModel) {
+      val previewRequest = remember(context, coverModel, isLiteMode) {
         ImageRequest.Builder(context)
           .data(coverModel)
+          .size(if (isLiteMode) 512 else 768)
           .crossfade(false)
+          .allowRgb565(isLiteMode)
           .build()
       }
       AsyncImage(
@@ -887,8 +893,7 @@ private fun CoverAmbienceSourcePill(
   val sourceShortLabel = stringResource(source.shortLabelRes)
   Box(
     modifier = Modifier
-      .clip(RoundedCornerShape(6.dp))
-      .background(Color.Black.copy(alpha = 0.24f))
+      .background(Color.Black.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
       .border(0.7.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
       .padding(horizontal = 6.dp, vertical = 2.dp)
       .testTag("vinyl_source_badge")

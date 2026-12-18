@@ -7,9 +7,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 @Composable
 fun MyApplicationTheme(
   themePreset: CarThemePreset = CarThemePresets.defaultPreset,
+  isLitePerformanceMode: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  CompositionLocalProvider(LocalCarTheme provides themePreset) {
+  CompositionLocalProvider(
+    LocalCarTheme provides themePreset,
+    LocalIsLitePerformanceMode provides isLitePerformanceMode
+  ) {
     MaterialTheme(
       colorScheme = themePreset.toColorScheme(),
       typography = Typography,

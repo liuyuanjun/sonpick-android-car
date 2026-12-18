@@ -32,25 +32,16 @@ fun CarCoverAmbienceBackground(
   isPortrait: Boolean = false,
   isStealthNightMode: Boolean = false,
   isLiteMode: Boolean = false,
+  previousBackdrop: CoverBackdropPalette? = null,
+  nextBackdrop: CoverBackdropPalette? = null,
+  swipeProgressProvider: (() -> Float)? = null,
   modifier: Modifier = Modifier
 ) {
-  val leftColor: Color
-  val centerColor: Color
-  val rightColor: Color
-  val bottomColor: Color
-
-  if (isLiteMode) {
-    leftColor = backdrop.leftColor
-    centerColor = backdrop.centerColor
-    rightColor = backdrop.rightColor
-    bottomColor = backdrop.bottomColor
-  } else {
-    val animSpec = tween<Color>(durationMillis = 550, easing = FastOutSlowInEasing)
-    leftColor = animateColorAsState(backdrop.leftColor, animSpec, label = "cover_bg_left").value
-    centerColor = animateColorAsState(backdrop.centerColor, animSpec, label = "cover_bg_center").value
-    rightColor = animateColorAsState(backdrop.rightColor, animSpec, label = "cover_bg_right").value
-    bottomColor = animateColorAsState(backdrop.bottomColor, animSpec, label = "cover_bg_bottom").value
-  }
+  val animSpec = tween<Color>(durationMillis = 550, easing = FastOutSlowInEasing)
+  val baseLeftColor = if (isLiteMode) backdrop.leftColor else animateColorAsState(backdrop.leftColor, animSpec, label = "cover_bg_left").value
+  val baseCenterColor = if (isLiteMode) backdrop.centerColor else animateColorAsState(backdrop.centerColor, animSpec, label = "cover_bg_center").value
+  val baseRightColor = if (isLiteMode) backdrop.rightColor else animateColorAsState(backdrop.rightColor, animSpec, label = "cover_bg_right").value
+  val baseBottomColor = if (isLiteMode) backdrop.bottomColor else animateColorAsState(backdrop.bottomColor, animSpec, label = "cover_bg_bottom").value
 
   Box(
     modifier = modifier
@@ -70,22 +61,34 @@ fun CarCoverAmbienceBackground(
         if (isPortrait) {
           drawRect(
             brush = Brush.verticalGradient(
-              0.0f to lerp(leftColor, Color.Black, topDim),
-              0.48f to lerp(bottomColor, Color.Black, midDim),
-              1.0f to lerp(rightColor, Color.Black, bottomDim)
+              0.0f to lerp(baseLeftColor, Color.Black, topDim),
+              0.48f to lerp(baseBottomColor, Color.Black, midDim),
+              1.0f to lerp(baseRightColor, Color.Black, bottomDim)
             )
           )
         } else {
           drawRect(
             brush = Brush.horizontalGradient(
-              0.0f to lerp(leftColor, Color.Black, topDim),
-              0.46f to lerp(centerColor, Color.Black, midDim),
-              1.0f to lerp(rightColor, Color.Black, bottomDim)
+              0.0f to lerp(baseLeftColor, Color.Black, topDim),
+              0.46f to lerp(baseCenterColor, Color.Black, midDim),
+              1.0f to lerp(baseRightColor, Color.Black, bottomDim)
             )
           )
         }
         return@Canvas
       }
+
+      val swipeProgress = swipeProgressProvider?.invoke() ?: 0f
+      val absProgress = kotlin.math.abs(swipeProgress).coerceIn(0f, 1f)
+      val targetBackdrop = when {
+        absProgress <= 0.02f -> null
+        swipeProgress < 0f -> nextBackdrop
+        else -> previousBackdrop
+      }
+      val leftColor = if (targetBackdrop != null) lerp(baseLeftColor, targetBackdrop.leftColor, absProgress) else baseLeftColor
+      val centerColor = if (targetBackdrop != null) lerp(baseCenterColor, targetBackdrop.centerColor, absProgress) else baseCenterColor
+      val rightColor = if (targetBackdrop != null) lerp(baseRightColor, targetBackdrop.rightColor, absProgress) else baseRightColor
+      val bottomColor = if (targetBackdrop != null) lerp(baseBottomColor, targetBackdrop.bottomColor, absProgress) else baseBottomColor
 
       if (isPortrait) {
         // Portrait vertical canvas: smooth warm/cool cover-bottom dominance with soft upper/lower depth

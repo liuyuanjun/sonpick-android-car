@@ -101,6 +101,7 @@ class CarGaplessPreloadEngine(
 
     const val DEFAULT_MAX_CACHE_SIZE_MB = 512
     val CACHE_SIZE_PRESETS_MB = listOf(128, 256, 512, 1024, 2048, 4096)
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
     @Volatile
     private var instance: CarGaplessPreloadEngine? = null
@@ -966,6 +967,12 @@ class CarGaplessPreloadEngine(
   private fun md5(input: String): String {
     val md = MessageDigest.getInstance("MD5")
     val bytes = md.digest(input.toByteArray(Charsets.UTF_8))
-    return bytes.joinToString("") { "%02x".format(it) }
+    val chars = CharArray(bytes.size * 2)
+    for (i in bytes.indices) {
+      val v = bytes[i].toInt() and 0xFF
+      chars[i * 2] = HEX_CHARS[v ushr 4]
+      chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+    }
+    return String(chars)
   }
 }

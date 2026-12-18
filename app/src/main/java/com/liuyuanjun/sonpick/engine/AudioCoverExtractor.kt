@@ -28,6 +28,7 @@ object AudioCoverExtractor {
   private const val INITIAL_RANGE_BYTES = 256 * 1024 // 256 KB initial probe
   private const val MAX_HEADER_FETCH_BYTES = 5 * 1024 * 1024 // 5 MB cap for hi-res embedded covers
   private const val CACHE_SUBDIR = "offline_cover_cache"
+  private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
   fun getCoverCacheDir(baseCacheDir: File): File {
     return File(baseCacheDir, CACHE_SUBDIR).apply {
@@ -315,21 +316,29 @@ object AudioCoverExtractor {
     val version = rawData[id3Start + 3].toInt() and 0xFF
     val flags = rawData[id3Start + 5].toInt() and 0xFF
     val tagSize = readSynchsafeInt(rawData, id3Start + 6)
-    val tagEnd = minOf(rawData.size, id3Start + 10 + tagSize)
-    if (tagEnd <= id3Start + 10) return null
+    val rawTagEnd = minOf(rawData.size, id3Start + 10 + tagSize)
+    if (rawTagEnd <= id3Start + 10) return null
 
-    val tagBody = if ((flags and 0x80) != 0 && version <= 3) {
-      removeUnsynchronisation(rawData, id3Start + 10, tagEnd - (id3Start + 10))
+    val tagBody: ByteArray
+    val tagStart: Int
+    val tagEnd: Int
+    if ((flags and 0x80) != 0 && version <= 3) {
+      tagBody = removeUnsynchronisation(rawData, id3Start + 10, rawTagEnd - (id3Start + 10))
+      tagStart = 0
+      tagEnd = tagBody.size
     } else {
-      rawData.copyOfRange(id3Start + 10, tagEnd)
+      tagBody = rawData
+      tagStart = id3Start + 10
+      tagEnd = rawTagEnd
     }
 
-    var pos = 0
+    var pos = tagStart
     // Skip extended header if present (bit 6)
-    if ((flags and 0x40) != 0 && tagBody.size >= 4) {
-      val extSize = if (version == 4) readSynchsafeInt(tagBody, 0) else readInt32BE(tagBody, 0)
-      if (extSize in 1 until tagBody.size) {
-        pos = (if (version == 3) (4 + extSize) else extSize).coerceIn(0, tagBody.size)
+    if ((flags and 0x40) != 0 && tagEnd - tagStart >= 4) {
+      val extSize = if (version == 4) readSynchsafeInt(tagBody, tagStart) else readInt32BE(tagBody, tagStart)
+      val bodyLen = tagEnd - tagStart
+      if (extSize in 1 until bodyLen) {
+        pos = tagStart + (if (version == 3) (4 + extSize) else extSize).coerceIn(0, bodyLen)
       }
     }
 
@@ -337,13 +346,13 @@ object AudioCoverExtractor {
 
     if (version == 2) {
       // ID3v2.2: 3-byte frame ID ("PIC") + 3-byte big-endian size
-      while (pos + 6 <= tagBody.size) {
+      while (pos + 6 <= tagEnd) {
         if (tagBody[pos] == 0.toByte()) break
         val frameId = String(tagBody, pos, 3, Charsets.ISO_8859_1)
         val frameSize = ((tagBody[pos + 3].toInt() and 0xFF) shl 16) or
           ((tagBody[pos + 4].toInt() and 0xFF) shl 8) or
           (tagBody[pos + 5].toInt() and 0xFF)
-        if (frameSize <= 0 || pos + 6 + frameSize > tagBody.size) break
+        if (frameSize <= 0 || pos + 6 + frameSize > tagEnd) break
         if (frameId == "PIC") {
           val parsed = parsePicFramePayload(tagBody, pos + 6, frameSize)
           if (parsed != null) return parsed
@@ -352,13 +361,13 @@ object AudioCoverExtractor {
       }
     } else {
       // ID3v2.3 / ID3v2.4: 4-byte frame ID ("APIC") + 4-byte size + 2-byte flags
-      while (pos + 10 <= tagBody.size) {
+      while (pos + 10 <= tagEnd) {
         if (tagBody[pos] == 0.toByte()) break
         val frameId = String(tagBody, pos, 4, Charsets.ISO_8859_1)
-        val frameSize = resolveV23OrV24FrameSize(tagBody, pos, version)
+        val frameSize = resolveV23OrV24FrameSize(tagBody, pos, tagEnd, version)
         if (frameSize <= 0) break
         val flag2 = tagBody[pos + 9].toInt() and 0xFF
-        val availableSize = minOf(frameSize, tagBody.size - (pos + 10))
+        val availableSize = minOf(frameSize, tagEnd - (pos + 10))
         if (availableSize <= 4) break
 
         if (frameId == "APIC") {
@@ -372,13 +381,13 @@ object AudioCoverExtractor {
             payloadLen -= 4
           }
 
-          val frameBytes = if ((flag2 and 0x02) != 0) {
-            removeUnsynchronisation(tagBody, payloadOffset, payloadLen)
+          val (picType, imgBytes) = if ((flag2 and 0x02) != 0) {
+            val unsynced = removeUnsynchronisation(tagBody, payloadOffset, payloadLen)
+            parseApicFramePayload(unsynced, 0, unsynced.size)
           } else {
-            tagBody.copyOfRange(payloadOffset, payloadOffset + payloadLen)
+            parseApicFramePayload(tagBody, payloadOffset, payloadLen)
           }
 
-          val (picType, imgBytes) = parseApicFramePayload(frameBytes)
           if (imgBytes != null && imgBytes.size > 64) {
             if (picType == 3) {
               return imgBytes // Front cover preferred
@@ -388,7 +397,7 @@ object AudioCoverExtractor {
           }
         }
 
-        if (pos + 10 + frameSize > tagBody.size) break
+        if (pos + 10 + frameSize > tagEnd) break
         pos += 10 + frameSize
       }
     }
@@ -396,13 +405,12 @@ object AudioCoverExtractor {
     if (fallbackCover != null) return fallbackCover
 
     // Direct "APIC" signature scan inside tagBody in case an earlier frame had a non-standard header
-    val apicIndex = findAsciiSignature(tagBody, "APIC")
-    if (apicIndex >= 0 && apicIndex + 10 < tagBody.size) {
-      val frameSize = resolveV23OrV24FrameSize(tagBody, apicIndex, version)
-      val maxLen = if (frameSize > 0) minOf(frameSize, tagBody.size - (apicIndex + 10)) else (tagBody.size - (apicIndex + 10))
+    val apicIndex = findAsciiSignature(tagBody, "APIC", tagStart, tagEnd)
+    if (apicIndex >= 0 && apicIndex + 10 < tagEnd) {
+      val frameSize = resolveV23OrV24FrameSize(tagBody, apicIndex, tagEnd, version)
+      val maxLen = if (frameSize > 0) minOf(frameSize, tagEnd - (apicIndex + 10)) else (tagEnd - (apicIndex + 10))
       if (maxLen > 16) {
-        val slice = tagBody.copyOfRange(apicIndex + 10, apicIndex + 10 + maxLen)
-        val (_, imgBytes) = parseApicFramePayload(slice)
+        val (_, imgBytes) = parseApicFramePayload(tagBody, apicIndex + 10, maxLen)
         if (imgBytes != null && imgBytes.size > 64) return imgBytes
       }
     }
@@ -410,7 +418,7 @@ object AudioCoverExtractor {
     return null
   }
 
-  private fun resolveV23OrV24FrameSize(tagBody: ByteArray, frameStart: Int, version: Int): Int {
+  private fun resolveV23OrV24FrameSize(tagBody: ByteArray, frameStart: Int, tagEnd: Int, version: Int): Int {
     val stdSize = readInt32BE(tagBody, frameStart + 4)
     if (version != 4) return stdSize
 
@@ -421,8 +429,8 @@ object AudioCoverExtractor {
     // Check which size lands on a valid next frame header or exact tag end.
     val syncNext = frameStart + 10 + syncSize
     val stdNext = frameStart + 10 + stdSize
-    val syncValidNext = syncNext == tagBody.size || isValidFrameHeaderAt(tagBody, syncNext)
-    val stdValidNext = stdNext == tagBody.size || isValidFrameHeaderAt(tagBody, stdNext)
+    val syncValidNext = syncNext == tagEnd || isValidFrameHeaderAt(tagBody, syncNext, tagEnd)
+    val stdValidNext = stdNext == tagEnd || isValidFrameHeaderAt(tagBody, stdNext, tagEnd)
 
     return when {
       syncValidNext && !stdValidNext -> syncSize
@@ -431,10 +439,10 @@ object AudioCoverExtractor {
     }
   }
 
-  private fun isValidFrameHeaderAt(tagBody: ByteArray, offset: Int): Boolean {
-    if (offset < 0 || offset >= tagBody.size) return false
+  private fun isValidFrameHeaderAt(tagBody: ByteArray, offset: Int, tagEnd: Int): Boolean {
+    if (offset < 0 || offset >= tagEnd) return false
     if (tagBody[offset] == 0.toByte()) return true // Padding
-    if (offset + 4 > tagBody.size) return false
+    if (offset + 4 > tagEnd) return false
     for (i in 0..3) {
       val c = tagBody[offset + i].toInt() and 0xFF
       val isUpperAlphaNum = (c in 'A'.code..'Z'.code) || (c in '0'.code..'9'.code)
@@ -444,20 +452,21 @@ object AudioCoverExtractor {
   }
 
   /**
-   * Parses an ID3v2.3 / ID3v2.4 `APIC` frame payload.
+   * Parses an ID3v2.3 / ID3v2.4 `APIC` frame payload within `[offset, offset + length)` without intermediate copies.
    * Returns (pictureType, imageBytes).
    */
-  private fun parseApicFramePayload(payload: ByteArray): Pair<Int, ByteArray?> {
-    if (payload.size < 16) return -1 to null
-    val encoding = payload[0].toInt() and 0xFF
-    var idx = 1
+  private fun parseApicFramePayload(payload: ByteArray, offset: Int, length: Int): Pair<Int, ByteArray?> {
+    val end = minOf(payload.size, offset + length)
+    if (offset < 0 || end - offset < 16) return -1 to null
+    val encoding = payload[offset].toInt() and 0xFF
+    var idx = offset + 1
 
     // Read null-terminated MIME type (ASCII)
-    while (idx < payload.size && payload[idx] != 0.toByte()) {
+    while (idx < end && payload[idx] != 0.toByte()) {
       idx++
     }
     idx++ // Skip null terminator
-    if (idx >= payload.size) return -1 to extractByMagicBytes(payload, 1)
+    if (idx >= end) return -1 to extractByMagicBytes(payload, offset + 1, end)
 
     val pictureType = payload[idx].toInt() and 0xFF
     idx++ // Advance to description
@@ -465,7 +474,7 @@ object AudioCoverExtractor {
     // Skip null-terminated description based on text encoding
     if (encoding == 1 || encoding == 2) {
       // UTF-16 / UTF-16BE: 2-byte null terminator (0x00 0x00)
-      while (idx + 1 < payload.size) {
+      while (idx + 1 < end) {
         if (payload[idx] == 0.toByte() && payload[idx + 1] == 0.toByte()) {
           idx += 2
           break
@@ -474,53 +483,49 @@ object AudioCoverExtractor {
       }
     } else {
       // ISO-8859-1 (0) or UTF-8 (3): 1-byte null terminator (0x00)
-      while (idx < payload.size && payload[idx] != 0.toByte()) {
+      while (idx < end && payload[idx] != 0.toByte()) {
         idx++
       }
       idx++
     }
 
     // Skip any extra leading 0x00 byte if UTF-16 alignment left one
-    while (idx < payload.size && payload[idx] == 0.toByte()) {
+    while (idx < end && payload[idx] == 0.toByte()) {
       idx++
     }
 
-    if (idx < payload.size) {
-      val candidate = payload.copyOfRange(idx, payload.size)
-      if (isLikelyImageBytes(candidate)) {
-        return pictureType to candidate
-      }
+    if (idx < end && isLikelyImageBytes(payload, idx, end - idx)) {
+      return pictureType to payload.copyOfRange(idx, end)
     }
 
     // Fallback: scan payload for JPEG (FF D8 FF) or PNG (89 50 4E 47) magic bytes
-    return pictureType to extractByMagicBytes(payload, 1)
+    return pictureType to extractByMagicBytes(payload, offset + 1, end)
   }
 
   private fun parsePicFramePayload(tagBody: ByteArray, offset: Int, length: Int): ByteArray? {
-    if (length < 16 || offset + length > tagBody.size) return null
-    val payload = tagBody.copyOfRange(offset, offset + length)
-    val encoding = payload[0].toInt() and 0xFF
-    // 3 bytes format ("JPG", "PNG"), 1 byte pictureType -> description starts at index 5
-    var idx = 5
+    val end = minOf(tagBody.size, offset + length)
+    if (offset < 0 || length < 16 || offset + length > tagBody.size) return null
+    val encoding = tagBody[offset].toInt() and 0xFF
+    // 3 bytes format ("JPG", "PNG"), 1 byte pictureType -> description starts at offset + 5
+    var idx = offset + 5
     if (encoding == 1 || encoding == 2) {
-      while (idx + 1 < payload.size) {
-        if (payload[idx] == 0.toByte() && payload[idx + 1] == 0.toByte()) {
+      while (idx + 1 < end) {
+        if (tagBody[idx] == 0.toByte() && tagBody[idx + 1] == 0.toByte()) {
           idx += 2
           break
         }
         idx += 2
       }
     } else {
-      while (idx < payload.size && payload[idx] != 0.toByte()) {
+      while (idx < end && tagBody[idx] != 0.toByte()) {
         idx++
       }
       idx++
     }
-    if (idx < payload.size) {
-      val candidate = payload.copyOfRange(idx, payload.size)
-      if (isLikelyImageBytes(candidate)) return candidate
+    if (idx < end && isLikelyImageBytes(tagBody, idx, end - idx)) {
+      return tagBody.copyOfRange(idx, end)
     }
-    return extractByMagicBytes(payload, 4)
+    return extractByMagicBytes(tagBody, offset + 4, end)
   }
 
   private fun extractFlacCover(data: ByteArray): ByteArray? {
@@ -535,29 +540,28 @@ object AudioCoverExtractor {
       pos += 4
       if (blockLen <= 0 || pos > data.size) break
       val available = minOf(blockLen, data.size - pos)
+      val blockEnd = pos + available
 
       if (blockType == 6 && available > 32) {
-        val blockBytes = data.copyOfRange(pos, pos + available)
-        var p = 4 // Skip pictureType (4 bytes)
-        if (p + 4 <= blockBytes.size) {
-          val mimeLen = readInt32BE(blockBytes, p)
+        var p = pos + 4 // Skip pictureType (4 bytes)
+        if (p + 4 <= blockEnd) {
+          val mimeLen = readInt32BE(data, p)
           p += 4 + mimeLen.coerceAtLeast(0)
-          if (p + 4 <= blockBytes.size) {
-            val descLen = readInt32BE(blockBytes, p)
+          if (p + 4 <= blockEnd) {
+            val descLen = readInt32BE(data, p)
             p += 4 + descLen.coerceAtLeast(0)
             p += 16 // Skip width(4), height(4), depth(4), colors(4)
-            if (p + 4 <= blockBytes.size) {
-              val imgLen = readInt32BE(blockBytes, p)
+            if (p + 4 <= blockEnd) {
+              val imgLen = readInt32BE(data, p)
               p += 4
-              if (imgLen > 64 && p + imgLen <= blockBytes.size) {
-                val img = blockBytes.copyOfRange(p, p + imgLen)
-                if (isLikelyImageBytes(img)) return img
+              if (imgLen > 64 && p + imgLen <= blockEnd && isLikelyImageBytes(data, p, imgLen)) {
+                return data.copyOfRange(p, p + imgLen)
               }
             }
           }
         }
         // Magic-byte fallback inside FLAC picture block
-        extractByMagicBytes(blockBytes, 0)?.let { return it }
+        extractByMagicBytes(data, pos, blockEnd)?.let { return it }
       }
 
       if (isLast || pos + blockLen > data.size) break
@@ -569,43 +573,45 @@ object AudioCoverExtractor {
   private fun extractMp4Covr(data: ByteArray): ByteArray? {
     val covrPos = findAsciiSignature(data, "covr")
     if (covrPos < 0 || covrPos + 16 >= data.size) return null
-    val slice = data.copyOfRange(covrPos, minOf(data.size, covrPos + MAX_HEADER_FETCH_BYTES))
-    return extractByMagicBytes(slice, 4)
+    val end = minOf(data.size, covrPos + MAX_HEADER_FETCH_BYTES)
+    return extractByMagicBytes(data, covrPos + 4, end)
   }
 
-  private fun extractByMagicBytes(buffer: ByteArray, startOffset: Int): ByteArray? {
+  private fun extractByMagicBytes(buffer: ByteArray, startOffset: Int, endOffset: Int = buffer.size): ByteArray? {
     val start = startOffset.coerceAtLeast(0)
-    for (i in start..(buffer.size - 8)) {
+    val end = minOf(buffer.size, endOffset)
+    if (end - start < 8) return null
+    for (i in start..(end - 8)) {
       // JPEG magic: FF D8 FF
       if (buffer[i] == 0xFF.toByte() &&
         buffer[i + 1] == 0xD8.toByte() &&
         buffer[i + 2] == 0xFF.toByte()
       ) {
-        return buffer.copyOfRange(i, buffer.size)
+        return buffer.copyOfRange(i, end)
       }
-      // PNG magic: 89 50 4E 47 0D 0A 1A 0A
+      // PNG magic: 89 50 4E 47
       if (buffer[i] == 0x89.toByte() &&
         buffer[i + 1] == 0x50.toByte() &&
         buffer[i + 2] == 0x4E.toByte() &&
         buffer[i + 3] == 0x47.toByte()
       ) {
-        return buffer.copyOfRange(i, buffer.size)
+        return buffer.copyOfRange(i, end)
       }
     }
     return null
   }
 
-  private fun isLikelyImageBytes(bytes: ByteArray): Boolean {
-    if (bytes.size < 32) return false
+  private fun isLikelyImageBytes(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): Boolean {
+    if (offset < 0 || length < 32 || offset + length > bytes.size) return false
     // JPEG
-    if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return true
+    if (bytes[offset] == 0xFF.toByte() && bytes[offset + 1] == 0xD8.toByte() && bytes[offset + 2] == 0xFF.toByte()) return true
     // PNG
-    if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) return true
+    if (bytes[offset] == 0x89.toByte() && bytes[offset + 1] == 0x50.toByte() && bytes[offset + 2] == 0x4E.toByte() && bytes[offset + 3] == 0x47.toByte()) return true
     // WebP ("RIFF" ... "WEBP")
-    if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()) return true
+    if (bytes[offset] == 'R'.code.toByte() && bytes[offset + 1] == 'I'.code.toByte() && bytes[offset + 2] == 'F'.code.toByte() && bytes[offset + 3] == 'F'.code.toByte()) return true
     // GIF / BMP
-    if (bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()) return true
-    if (bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte()) return true
+    if (bytes[offset] == 'G'.code.toByte() && bytes[offset + 1] == 'I'.code.toByte() && bytes[offset + 2] == 'F'.code.toByte()) return true
+    if (bytes[offset] == 'B'.code.toByte() && bytes[offset + 1] == 'M'.code.toByte()) return true
     return false
   }
 
@@ -728,10 +734,17 @@ object AudioCoverExtractor {
       (data[offset + 3].toInt() and 0xFF)
   }
 
-  private fun findAsciiSignature(data: ByteArray, sig: String): Int {
+  private fun findAsciiSignature(
+    data: ByteArray,
+    sig: String,
+    startOffset: Int = 0,
+    endOffset: Int = data.size
+  ): Int {
     val sigBytes = sig.toByteArray(Charsets.ISO_8859_1)
-    if (data.size < sigBytes.size) return -1
-    outer@ for (i in 0..(data.size - sigBytes.size)) {
+    val start = startOffset.coerceAtLeast(0)
+    val end = minOf(data.size, endOffset)
+    if (end - start < sigBytes.size) return -1
+    outer@ for (i in start..(end - sigBytes.size)) {
       for (j in sigBytes.indices) {
         if (data[i + j] != sigBytes[j]) continue@outer
       }
@@ -742,6 +755,12 @@ object AudioCoverExtractor {
 
   private fun md5Hex(input: String): String {
     val bytes = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
-    return bytes.joinToString("") { "%02x".format(it) }
+    val chars = CharArray(bytes.size * 2)
+    for (i in bytes.indices) {
+      val v = bytes[i].toInt() and 0xFF
+      chars[i * 2] = HEX_CHARS[v ushr 4]
+      chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+    }
+    return String(chars)
   }
 }
