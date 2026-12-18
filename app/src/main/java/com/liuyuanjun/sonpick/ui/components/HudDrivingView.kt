@@ -132,16 +132,25 @@ fun HudDrivingView(
       continuousBearingTarget += delta
     }
   }
-  val animatedBearing by animateFloatAsState(
-    targetValue = continuousBearingTarget,
-    animationSpec = tween(durationMillis = if (isLiteMode) 0 else 420, easing = FastOutSlowInEasing),
-    label = "hud_compass_bearing"
-  )
-  val animatedSpeedFraction by animateFloatAsState(
-    targetValue = (effectiveSpeed / 140f).coerceIn(0f, 1f),
-    animationSpec = tween(durationMillis = if (isLiteMode) 0 else 360, easing = FastOutSlowInEasing),
-    label = "hud_speed_arc"
-  )
+  val targetSpeedFraction = (effectiveSpeed / 140f).coerceIn(0f, 1f)
+  val animatedBearing = if (isLiteMode) {
+    continuousBearingTarget
+  } else {
+    animateFloatAsState(
+      targetValue = continuousBearingTarget,
+      animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+      label = "hud_compass_bearing"
+    ).value
+  }
+  val animatedSpeedFraction = if (isLiteMode) {
+    targetSpeedFraction
+  } else {
+    animateFloatAsState(
+      targetValue = targetSpeedFraction,
+      animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+      label = "hud_speed_arc"
+    ).value
+  }
 
   val gpsStatusText = when {
     telemetry.hasGpsFix && telemetry.accuracyMeters != null ->

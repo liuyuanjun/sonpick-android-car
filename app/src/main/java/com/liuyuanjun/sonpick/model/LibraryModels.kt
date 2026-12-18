@@ -122,6 +122,15 @@ data class BatchDownloadProgress(
   val isActive: Boolean
 )
 
+data class LibraryGroupingSnapshot(
+  val isReady: Boolean = false,
+  val mediaById: Map<String, MediaItem> = emptyMap(),
+  val allSongs: List<IndexedSong> = emptyList(),
+  val allAlbums: List<AlbumGroup> = emptyList(),
+  val allArtists: List<ArtistGroup> = emptyList(),
+  val allLocalFolders: List<FolderGroup> = emptyList()
+)
+
 /**
  * Pure, non-destructive audio library grouping engine.
  * - Filters out video tracks and blank standby items
@@ -315,6 +324,65 @@ object LibraryGroupingEngine {
       URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
     } catch (_: Throwable) {
       segment
+    }
+  }
+
+  fun buildBaseSnapshot(items: List<MediaItem>): LibraryGroupingSnapshot {
+    if (items.isEmpty()) return LibraryGroupingSnapshot(isReady = true)
+    return LibraryGroupingSnapshot(
+      isReady = true,
+      mediaById = items.associateBy { it.id },
+      allSongs = buildSongList(items),
+      allAlbums = groupByAlbums(items),
+      allArtists = groupByArtists(items),
+      allLocalFolders = groupByLocalFolders(items)
+    )
+  }
+
+  fun filterSongs(songs: List<IndexedSong>, query: String): List<IndexedSong> {
+    val q = query.trim()
+    if (q.isEmpty()) return songs
+    return songs.filter { song ->
+      val item = song.item
+      item.title.contains(q, ignoreCase = true) ||
+        item.artist.contains(q, ignoreCase = true) ||
+        item.album.contains(q, ignoreCase = true)
+    }
+  }
+
+  fun filterAlbums(albums: List<AlbumGroup>, query: String): List<AlbumGroup> {
+    val q = query.trim()
+    if (q.isEmpty()) return albums
+    return albums.filter { group ->
+      group.name.contains(q, ignoreCase = true) ||
+        group.artist.contains(q, ignoreCase = true) ||
+        group.tracks.any { track ->
+          track.title.contains(q, ignoreCase = true) ||
+            track.artist.contains(q, ignoreCase = true)
+        }
+    }
+  }
+
+  fun filterArtists(artists: List<ArtistGroup>, query: String): List<ArtistGroup> {
+    val q = query.trim()
+    if (q.isEmpty()) return artists
+    return artists.filter { group ->
+      group.name.contains(q, ignoreCase = true) ||
+        group.albums.any { it.name.contains(q, ignoreCase = true) } ||
+        group.tracks.any { it.title.contains(q, ignoreCase = true) }
+    }
+  }
+
+  fun filterLocalFolders(folders: List<FolderGroup>, query: String): List<FolderGroup> {
+    val q = query.trim()
+    if (q.isEmpty()) return folders
+    return folders.filter { folder ->
+      folder.name.contains(q, ignoreCase = true) ||
+        folder.path.contains(q, ignoreCase = true) ||
+        folder.tracks.any { track ->
+          track.title.contains(q, ignoreCase = true) ||
+            track.artist.contains(q, ignoreCase = true)
+        }
     }
   }
 

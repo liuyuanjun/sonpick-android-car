@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.liuyuanjun.sonpick.data.WebDavConfigRepository
 import com.liuyuanjun.sonpick.engine.CarDeviceProfile
@@ -79,6 +80,12 @@ class CarApplication : Application(), ImageLoaderFactory {
       .memoryCache {
         MemoryCache.Builder(this)
           .maxSizePercent(if (isLegacy) 0.12 else 0.20)
+          .build()
+      }
+      .diskCache {
+        DiskCache.Builder()
+          .directory(cacheDir.resolve("coil_image_cache"))
+          .maxSizeBytes(if (isLegacy) 48L * 1024L * 1024L else 128L * 1024L * 1024L)
           .build()
       }
       .build()

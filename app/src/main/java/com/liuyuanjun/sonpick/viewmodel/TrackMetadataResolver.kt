@@ -174,11 +174,17 @@ internal class TrackMetadataResolver(
     configResolver: (MediaItem) -> WebDavConfig?,
     onCoverResolved: (trackId: String, localCoverPath: String) -> Unit
   ) {
+    // In Lite Performance Mode, skip proactive background library prefetching to conserve RAM/flash/network;
+    // visible scrolling items and active/next tracks still load covers on demand via enqueueVisibleTrackCover.
+    if (isLiteMode) {
+      libraryCoverPrefetchJob?.cancel()
+      return
+    }
     val engine = preloadEngineProvider() ?: return
     if (libraryCoverPrefetchJob?.isActive == true) return
 
-    val maxPrefetchBudget = if (isLiteMode) 18 else 60
-    val pacingDelayMs = if (isLiteMode) 260L else 100L
+    val maxPrefetchBudget = 60
+    val pacingDelayMs = 100L
 
     libraryCoverPrefetchJob = scope.launch {
       var prefetchedCount = 0

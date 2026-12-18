@@ -548,6 +548,12 @@ class CarPlayerViewModel(
     engineObserveJobs.clear()
     val engine = playerEngine ?: return
 
+    engineObserveJobs += viewModelScope.launch {
+      isLitePerformanceMode.collect { lite ->
+        engine.setLitePerformanceMode(lite)
+      }
+    }
+
     // 1. Duration updates from hardware MediaPlayer (essential for WebDAV streams)
     engineObserveJobs += viewModelScope.launch {
       engine.durationSec.collect { engineDur ->
@@ -793,12 +799,14 @@ class CarPlayerViewModel(
     }
 
     // Pre-warm CoverThemeExtractor spatial backdrop & palette cache so swipe transitions hit in 0ms
-    val coverUrlsToWarm = listOfNotNull(
-      enrichedNext?.coverUrl,
-      enrichedPrev?.coverUrl
-    )
-    if (coverUrlsToWarm.isNotEmpty()) {
-      themeController.prewarmCoverBackdrops(coverUrlsToWarm)
+    if (!isLitePerformanceMode.value && playerSkin.value == com.liuyuanjun.sonpick.ui.theme.PlayerSkin.COVER_FLOW) {
+      val coverUrlsToWarm = listOfNotNull(
+        enrichedNext?.coverUrl,
+        enrichedPrev?.coverUrl
+      )
+      if (coverUrlsToWarm.isNotEmpty()) {
+        themeController.prewarmCoverBackdrops(coverUrlsToWarm)
+      }
     }
   }
 

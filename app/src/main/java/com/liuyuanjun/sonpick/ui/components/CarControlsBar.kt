@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.PlaybackMode
@@ -73,6 +74,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 /**
@@ -89,8 +91,8 @@ fun CarControlsBar(
   isTranslucentBackdrop: Boolean = false,
   coverHighlightColor: Color? = null,
   isPlaying: Boolean,
-  currentPositionSec: Float,
-  bufferedPositionSec: Float,
+  currentPositionSec: Float = 0f,
+  bufferedPositionSec: Float = 0f,
   durationSec: Int,
   playbackMode: PlaybackMode,
   volume: Float,
@@ -106,7 +108,9 @@ fun CarControlsBar(
   onVolumeChange: (Float) -> Unit,
   onToggleMute: () -> Unit,
   onTogglePlaylistDrawer: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  positionFlow: StateFlow<Float>? = null,
+  bufferedFlow: StateFlow<Float>? = null
 ) {
   val carTheme = LocalCarTheme.current
   val themePrimary = coverHighlightColor ?: carTheme.primary
@@ -159,77 +163,19 @@ fun CarControlsBar(
       Spacer(modifier = Modifier.height(3.dp))
     }
 
-    // Top progress row: Elapsed Time, Dual-Layer Progress Slider, Total Time
-    var draggingPosition by remember(currentMedia.id) { mutableStateOf<Float?>(null) }
-    val safeDuration = if (durationSec > 0) durationSec.toFloat() else 1f
-    val displayPositionSec = (draggingPosition ?: currentPositionSec).coerceIn(0f, safeDuration)
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        text = formatDuration(displayPositionSec.toInt()),
-        fontSize = 11.5.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
-        color = timeTextColor
-      )
-
-      Box(
-        modifier = Modifier
-          .weight(1f)
-          .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center
-      ) {
-        val bufferFraction = (bufferedPositionSec / safeDuration).coerceIn(0f, 1f)
-        val trackBgColor = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.24f) else CarBorder
-        val bufferFillColor = themePrimary.copy(alpha = 0.42f)
-
-        // Zero-layout Canvas buffer bar representation underneath
-        Canvas(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(3.dp)
-        ) {
-          val radius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-          drawRoundRect(color = trackBgColor, cornerRadius = radius)
-          if (bufferFraction > 0.001f) {
-            drawRoundRect(
-              color = bufferFillColor,
-              size = Size(size.width * bufferFraction, size.height),
-              cornerRadius = radius
-            )
-          }
-        }
-
-        Slider(
-          value = displayPositionSec,
-          onValueChange = { draggingPosition = it },
-          onValueChangeFinished = {
-            draggingPosition?.let { target -> onSeek(target) }
-            draggingPosition = null
-          },
-          valueRange = 0f..safeDuration,
-          colors = SliderDefaults.colors(
-            thumbColor = themePrimary,
-            activeTrackColor = themePrimary,
-            inactiveTrackColor = Color.Transparent
-          ),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("playback_progress_slider")
-        )
-      }
-
-      Text(
-        text = formatDuration(durationSec),
-        fontSize = 11.5.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
-        color = timeTextColor
-      )
-    }
+    // Top progress row isolated into its own scope so 350ms/600ms position updates never recompose transport/volume controls
+    PlaybackProgressRow(
+      currentMediaId = currentMedia.id,
+      durationSec = durationSec,
+      currentPositionSec = currentPositionSec,
+      bufferedPositionSec = bufferedPositionSec,
+      positionFlow = positionFlow,
+      bufferedFlow = bufferedFlow,
+      timeTextColor = timeTextColor,
+      themePrimary = themePrimary,
+      isTranslucentBackdrop = isTranslucentBackdrop,
+      onSeek = onSeek
+    )
 
     // Responsive Bottom Controls: single wide row on car head units, compact rows on portrait phones
     BoxWithConstraints(
@@ -735,6 +681,93 @@ private fun PlaylistDrawerTriggerPill(
         maxLines = 1
       )
     }
+  }
+}
+
+@Composable
+private fun PlaybackProgressRow(
+  currentMediaId: String,
+  durationSec: Int,
+  currentPositionSec: Float,
+  bufferedPositionSec: Float,
+  positionFlow: StateFlow<Float>?,
+  bufferedFlow: StateFlow<Float>?,
+  timeTextColor: Color,
+  themePrimary: Color,
+  isTranslucentBackdrop: Boolean,
+  onSeek: (Float) -> Unit
+) {
+  val livePositionSec = positionFlow?.collectAsStateWithLifecycle()?.value ?: currentPositionSec
+  val liveBufferedSec = bufferedFlow?.collectAsStateWithLifecycle()?.value ?: bufferedPositionSec
+  var draggingPosition by remember(currentMediaId) { mutableStateOf<Float?>(null) }
+  val safeDuration = if (durationSec > 0) durationSec.toFloat() else 1f
+  val displayPositionSec = (draggingPosition ?: livePositionSec).coerceIn(0f, safeDuration)
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = formatDuration(displayPositionSec.toInt()),
+      fontSize = 11.5.sp,
+      fontFamily = FontFamily.Monospace,
+      fontWeight = FontWeight.Medium,
+      color = timeTextColor
+    )
+
+    Box(
+      modifier = Modifier
+        .weight(1f)
+        .padding(horizontal = 10.dp),
+      contentAlignment = Alignment.Center
+    ) {
+      val bufferFraction = (liveBufferedSec / safeDuration).coerceIn(0f, 1f)
+      val trackBgColor = if (isTranslucentBackdrop) Color.White.copy(alpha = 0.24f) else CarBorder
+      val bufferFillColor = themePrimary.copy(alpha = 0.42f)
+
+      // Zero-layout Canvas buffer bar representation underneath
+      Canvas(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(3.dp)
+      ) {
+        val radius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+        drawRoundRect(color = trackBgColor, cornerRadius = radius)
+        if (bufferFraction > 0.001f) {
+          drawRoundRect(
+            color = bufferFillColor,
+            size = Size(size.width * bufferFraction, size.height),
+            cornerRadius = radius
+          )
+        }
+      }
+
+      Slider(
+        value = displayPositionSec,
+        onValueChange = { draggingPosition = it },
+        onValueChangeFinished = {
+          draggingPosition?.let { target -> onSeek(target) }
+          draggingPosition = null
+        },
+        valueRange = 0f..safeDuration,
+        colors = SliderDefaults.colors(
+          thumbColor = themePrimary,
+          activeTrackColor = themePrimary,
+          inactiveTrackColor = Color.Transparent
+        ),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("playback_progress_slider")
+      )
+    }
+
+    Text(
+      text = formatDuration(durationSec),
+      fontSize = 11.5.sp,
+      fontFamily = FontFamily.Monospace,
+      fontWeight = FontWeight.Medium,
+      color = timeTextColor
+    )
   }
 }
 

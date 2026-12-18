@@ -101,6 +101,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarThemePreset
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.ui.theme.PlayerSkin
 import com.liuyuanjun.sonpick.util.AppLanguage
 import com.liuyuanjun.sonpick.util.CarStrings
@@ -720,29 +721,33 @@ private fun SettingsVerticalTabItem(
   activeColor: Color,
   onClick: () -> Unit
 ) {
-  val bgColor by animateColorAsState(
-    targetValue = if (isSelected) activeColor.copy(alpha = 0.18f) else Color.Transparent,
+  val isLiteMode = LocalIsLitePerformanceMode.current
+  val targetBg = if (isSelected) activeColor.copy(alpha = 0.18f) else Color.Transparent
+  val targetBorder = if (isSelected) activeColor.copy(alpha = 0.50f) else Color.Transparent
+  val targetContent = if (isSelected) activeColor else CarTextSecondary
+  val bgColor = if (isLiteMode) targetBg else animateColorAsState(
+    targetValue = targetBg,
     animationSpec = tween(durationMillis = 180),
     label = "settings_tab_bg"
-  )
-  val borderColor by animateColorAsState(
-    targetValue = if (isSelected) activeColor.copy(alpha = 0.50f) else Color.Transparent,
+  ).value
+  val borderColor = if (isLiteMode) targetBorder else animateColorAsState(
+    targetValue = targetBorder,
     animationSpec = tween(durationMillis = 180),
     label = "settings_tab_border"
-  )
-  val contentColor by animateColorAsState(
-    targetValue = if (isSelected) activeColor else CarTextSecondary,
+  ).value
+  val contentColor = if (isLiteMode) targetContent else animateColorAsState(
+    targetValue = targetContent,
     animationSpec = tween(durationMillis = 180),
     label = "settings_tab_content"
-  )
+  ).value
 
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .defaultMinSize(minHeight = CarUiTokens.SecondaryNavItemHeight)
-      .clip(CarUiTokens.CardShape)
-      .background(bgColor)
+      .background(bgColor, CarUiTokens.CardShape)
       .border(1.dp, borderColor, CarUiTokens.CardShape)
+      .clip(CarUiTokens.CardShape)
       .clickable { onClick() }
       .padding(horizontal = 10.dp, vertical = 9.dp)
       .testTag(tabTestTag(tab)),

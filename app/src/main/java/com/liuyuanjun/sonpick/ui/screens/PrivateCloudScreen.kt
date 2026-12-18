@@ -99,6 +99,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -113,6 +114,7 @@ import java.util.Locale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.liuyuanjun.sonpick.R
 import com.liuyuanjun.sonpick.model.MediaItem
 import com.liuyuanjun.sonpick.model.MediaSource
@@ -136,6 +138,7 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextPrimary
 import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalCarTheme
+import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.util.CarStrings
 import com.liuyuanjun.sonpick.viewmodel.RemoteMediaFilter
 import com.liuyuanjun.sonpick.webdav.WebDavDirectoryResult
@@ -2075,12 +2078,14 @@ private fun CloudTrackCard(
       onRequestCover()
     }
   }
+  val isLiteMode = LocalIsLitePerformanceMode.current
+  val context = LocalContext.current
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(10.dp))
-      .background(CarSurface)
-      .border(0.8.dp, CarBorder, RoundedCornerShape(10.dp))
+      .background(CarSurface, CarUiTokens.CardShape)
+      .border(0.8.dp, CarBorder, CarUiTokens.CardShape)
+      .clip(CarUiTokens.CardShape)
       .clickable { onClick() }
       .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -2093,18 +2098,27 @@ private fun CloudTrackCard(
       Box(
         modifier = Modifier
           .size(44.dp)
-          .clip(RoundedCornerShape(8.dp))
-          .background(Color(item.gradientStart)),
+          .background(Color(item.gradientStart), RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center
       ) {
         Icon(Icons.Default.MusicNote, contentDescription = null, tint = CarCyan, modifier = Modifier.size(20.dp))
         val coverModel = com.liuyuanjun.sonpick.ui.components.resolveCoilCoverModel(item.coverUrl)
         if (coverModel != null) {
+          val coverRequest = remember(context, coverModel, isLiteMode) {
+            ImageRequest.Builder(context)
+              .data(coverModel)
+              .size(128)
+              .crossfade(!isLiteMode)
+              .allowRgb565(isLiteMode)
+              .build()
+          }
           AsyncImage(
-            model = coverModel,
+            model = coverRequest,
             contentDescription = stringResource(R.string.common_cover_desc),
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+              .fillMaxSize()
+              .clip(RoundedCornerShape(8.dp))
           )
         }
       }

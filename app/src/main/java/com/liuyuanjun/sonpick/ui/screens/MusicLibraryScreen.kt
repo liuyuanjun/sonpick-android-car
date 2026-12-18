@@ -2,6 +2,8 @@ package com.liuyuanjun.sonpick.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -75,6 +77,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,6 +110,7 @@ import com.liuyuanjun.sonpick.model.BatchDownloadProgress
 import com.liuyuanjun.sonpick.model.CustomPlaylistModel
 import com.liuyuanjun.sonpick.model.FolderGroup
 import com.liuyuanjun.sonpick.model.LibraryGroupingEngine
+import com.liuyuanjun.sonpick.model.LibraryGroupingSnapshot
 import com.liuyuanjun.sonpick.model.LibraryQueueType
 import com.liuyuanjun.sonpick.model.LibraryTab
 import com.liuyuanjun.sonpick.model.MediaItem
@@ -130,7 +134,9 @@ import com.liuyuanjun.sonpick.ui.theme.CarTextSecondary
 import com.liuyuanjun.sonpick.ui.theme.CarUiTokens
 import com.liuyuanjun.sonpick.ui.theme.LocalIsLitePerformanceMode
 import com.liuyuanjun.sonpick.util.CarStrings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private sealed class LibraryDetailTarget {
@@ -200,44 +206,40 @@ fun MusicLibraryScreen(
   val artistGridState = rememberLazyGridState()
   val folderGridState = rememberLazyGridState()
 
-  val mediaById = remember(mediaList) { mediaList.associateBy { it.id } }
-
-  // Full groups under current source filter (used for detail lookup & tab counts)
-  val allSongs = remember(mediaList) {
-    LibraryGroupingEngine.buildSongList(mediaList)
-  }
-  val allAlbums = remember(mediaList) {
-    LibraryGroupingEngine.groupByAlbums(mediaList)
-  }
-  val allArtists = remember(mediaList) {
-    LibraryGroupingEngine.groupByArtists(mediaList)
-  }
-  val allFavorites = remember(mediaList, favoriteIds) {
-    LibraryGroupingEngine.buildSongList(mediaList, favoriteIds = favoriteIds)
-  }
-  val allLocalFolders = remember(mediaList) {
-    LibraryGroupingEngine.groupByLocalFolders(mediaList)
-  }
-
-  // Search-filtered collections for root grid/list display
-  val displayedSongs = remember(mediaList, searchQuery) {
-    if (searchQuery.isBlank()) allSongs else LibraryGroupingEngine.buildSongList(mediaList, query = searchQuery)
-  }
-  val displayedAlbums = remember(mediaList, searchQuery) {
-    if (searchQuery.isBlank()) allAlbums else LibraryGroupingEngine.groupByAlbums(mediaList, searchQuery)
-  }
-  val displayedArtists = remember(mediaList, searchQuery) {
-    if (searchQuery.isBlank()) allArtists else LibraryGroupingEngine.groupByArtists(mediaList, searchQuery)
-  }
-  val displayedFavorites = remember(mediaList, searchQuery, favoriteIds) {
-    if (searchQuery.isBlank()) {
-      allFavorites
-    } else {
-      LibraryGroupingEngine.buildSongList(mediaList, query = searchQuery, favoriteIds = favoriteIds)
+  // Off-main-thread library grouping so large local/WebDAV catalogs never block UI frames
+  val librarySnapshot by produceState(
+    initialValue = LibraryGroupingSnapshot(isReady = mediaList.isEmpty()),
+    key1 = mediaList
+  ) {
+    value = withContext(Dispatchers.Default) {
+      LibraryGroupingEngine.buildBaseSnapshot(mediaList)
     }
   }
-  val displayedFolders = remember(mediaList, searchQuery) {
-    if (searchQuery.isBlank()) allLocalFolders else LibraryGroupingEngine.groupByLocalFolders(mediaList, searchQuery)
+
+  val mediaById = librarySnapshot.mediaById
+  val allSongs = librarySnapshot.allSongs
+  val allAlbums = librarySnapshot.allAlbums
+  val allArtists = librarySnapshot.allArtists
+  val allLocalFolders = librarySnapshot.allLocalFolders
+  val allFavorites = remember(allSongs, favoriteIds) {
+    if (favoriteIds.isEmpty()) emptyList() else allSongs.filter { favoriteIds.contains(it.item.id) }
+  }
+
+  // Filter pre-sorted collections in O(N) without re-grouping or re-sorting Pinyin keys
+  val displayedSongs = remember(allSongs, searchQuery) {
+    LibraryGroupingEngine.filterSongs(allSongs, searchQuery)
+  }
+  val displayedAlbums = remember(allAlbums, searchQuery) {
+    LibraryGroupingEngine.filterAlbums(allAlbums, searchQuery)
+  }
+  val displayedArtists = remember(allArtists, searchQuery) {
+    LibraryGroupingEngine.filterArtists(allArtists, searchQuery)
+  }
+  val displayedFavorites = remember(allFavorites, searchQuery) {
+    LibraryGroupingEngine.filterSongs(allFavorites, searchQuery)
+  }
+  val displayedFolders = remember(allLocalFolders, searchQuery) {
+    LibraryGroupingEngine.filterLocalFolders(allLocalFolders, searchQuery)
   }
   val displayedPlaylists = remember(customPlaylists, searchQuery) {
     val q = searchQuery.trim()
@@ -262,7 +264,8 @@ fun MusicLibraryScreen(
   }
 
   // Safely pop back to root if source filter changed and the open group no longer exists
-  LaunchedEffect(detailTarget, selectedAlbum, selectedArtist, selectedFolder, selectedPlaylist) {
+  LaunchedEffect(librarySnapshot.isReady, detailTarget, selectedAlbum, selectedArtist, selectedFolder, selectedPlaylist) {
+    if (!librarySnapshot.isReady) return@LaunchedEffect
     when (detailTarget) {
       is LibraryDetailTarget.Album -> if (selectedAlbum == null) detailTarget = LibraryDetailTarget.Root
       is LibraryDetailTarget.Artist -> if (selectedArtist == null) detailTarget = LibraryDetailTarget.Root
@@ -280,7 +283,7 @@ fun MusicLibraryScreen(
     }
   }
 
-  val isLiteMode = LocalIsLitePerformanceMode.current
+  val isLiteMode = LocalIsLitePerformanceMode.current || isLiteMode
   Box(
     modifier = modifier
       .fillMaxSize()
@@ -313,7 +316,9 @@ fun MusicLibraryScreen(
       AnimatedContent(
         targetState = detailTarget,
         transitionSpec = {
-          if (targetState != LibraryDetailTarget.Root) {
+          if (isLiteMode) {
+            EnterTransition.None togetherWith ExitTransition.None
+          } else if (targetState != LibraryDetailTarget.Root) {
             (slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn()) togetherWith
               (slideOutHorizontally(targetOffsetX = { -it / 6 }) + fadeOut())
           } else {

@@ -9,6 +9,9 @@ import com.liuyuanjun.sonpick.engine.AudioCoverExtractor
 import com.liuyuanjun.sonpick.engine.CarGaplessPreloadEngine
 import com.liuyuanjun.sonpick.engine.CarMediaPlayerEngine
 import com.liuyuanjun.sonpick.lyric.LrcParser
+import com.liuyuanjun.sonpick.model.LibraryGroupingEngine
+import com.liuyuanjun.sonpick.model.MediaItem
+import com.liuyuanjun.sonpick.model.MediaSource
 import com.liuyuanjun.sonpick.model.WebDavConfig
 import com.liuyuanjun.sonpick.ui.theme.CoverThemeExtractor
 import com.liuyuanjun.sonpick.viewmodel.TrackMetadataResolver
@@ -272,5 +275,65 @@ class OptimizationVerificationTest {
     assertTrue(backdropHit)
     assertEquals(extractedPalette, cachedPalette)
     assertEquals(extractedBackdrop, cachedBackdrop)
+  }
+
+  @Test
+  fun libraryGroupingSnapshotAndFilterHelpersMatchFullGrouping() {
+    val tracks = listOf(
+      MediaItem(
+        id = "t1",
+        title = "夜曲",
+        artist = "周杰伦",
+        album = "十一月的萧邦",
+        durationSec = 225,
+        format = "FLAC",
+        audioSpecs = "96kHz / 24bit",
+        mediaUrl = "/storage/emulated/0/Music/Chopin/01.flac",
+        source = MediaSource.LOCAL,
+        gradientStart = 0xFF0F172A,
+        gradientEnd = 0xFF1E293B
+      ),
+      MediaItem(
+        id = "t2",
+        title = "晴天",
+        artist = "周杰伦",
+        album = "叶惠美",
+        durationSec = 269,
+        format = "FLAC",
+        audioSpecs = "44.1kHz / 16bit",
+        mediaUrl = "https://nas.local/music/晴天.flac",
+        source = MediaSource.WEBDAV,
+        gradientStart = 0xFF0F172A,
+        gradientEnd = 0xFF1E293B
+      ),
+      MediaItem(
+        id = "v1",
+        title = "Concert MV",
+        artist = "周杰伦",
+        album = "Live",
+        durationSec = 300,
+        format = "MP4",
+        audioSpecs = "AAC",
+        mediaUrl = "/storage/emulated/0/Movies/mv.mp4",
+        source = MediaSource.LOCAL,
+        isVideo = true,
+        gradientStart = 0xFF0F172A,
+        gradientEnd = 0xFF1E293B
+      )
+    )
+
+    val snapshot = LibraryGroupingEngine.buildBaseSnapshot(tracks)
+    assertTrue(snapshot.isReady)
+    assertEquals(3, snapshot.mediaById.size)
+    assertEquals(LibraryGroupingEngine.buildSongList(tracks), snapshot.allSongs)
+    assertEquals(LibraryGroupingEngine.groupByAlbums(tracks), snapshot.allAlbums)
+    assertEquals(LibraryGroupingEngine.groupByArtists(tracks), snapshot.allArtists)
+    assertEquals(LibraryGroupingEngine.groupByLocalFolders(tracks), snapshot.allLocalFolders)
+
+    val query = "萧邦"
+    assertEquals(LibraryGroupingEngine.buildSongList(tracks, query), LibraryGroupingEngine.filterSongs(snapshot.allSongs, query))
+    assertEquals(LibraryGroupingEngine.groupByAlbums(tracks, query), LibraryGroupingEngine.filterAlbums(snapshot.allAlbums, query))
+    assertEquals(LibraryGroupingEngine.groupByArtists(tracks, query), LibraryGroupingEngine.filterArtists(snapshot.allArtists, query))
+    assertEquals(LibraryGroupingEngine.groupByLocalFolders(tracks, "Chopin"), LibraryGroupingEngine.filterLocalFolders(snapshot.allLocalFolders, "Chopin"))
   }
 }

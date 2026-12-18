@@ -161,6 +161,8 @@ class CarMediaPlayerEngine(
   private var trackReplayGainDb: Float? = null
   private var speedVolumeMultiplier = 1.0f
   private var currentFadeScale = 1.0f
+  @Volatile
+  private var isLitePerformanceMode = false
   private val webDavProxy = LocalWebDavStreamProxy()
   private var activeCueStartSec = 0f
   private var activeCueEndSec: Float? = null
@@ -900,11 +902,16 @@ class CarMediaPlayerEngine(
     }
   }
 
+  fun setLitePerformanceMode(enabled: Boolean) {
+    isLitePerformanceMode = enabled
+  }
+
   private fun startPositionTicker() {
     positionTickerJob?.cancel()
     positionTickerJob = scope.launch {
       while (isActive && _isPlaying.value) {
-        delay(350)
+        val pollDelayMs = if (isLitePerformanceMode && activeCueEndSec == null) 600L else 350L
+        delay(pollDelayMs)
         try {
           mediaPlayer?.let { mp ->
             if (isMainPlayerPrepared && mp.isPlaying) {

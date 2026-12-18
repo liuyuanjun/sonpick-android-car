@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -396,19 +398,22 @@ private fun CarPlayerMainScreenContent(
   // Proactively pre-warm Coil's memory cache with upcoming next & previous album covers
   // so swiping reveals the real artwork on the very first frame without any placeholder flash.
   LaunchedEffect(adjacentTracks.next?.coverUrl, adjacentTracks.previous?.coverUrl, isLitePerformanceMode) {
-    val decodeSize = if (isLitePerformanceMode) 384 else 512
+    val decodeSize = if (isLitePerformanceMode) 256 else 512
     val imageLoader = coil.Coil.imageLoader(context)
-    listOfNotNull(adjacentTracks.next?.coverUrl, adjacentTracks.previous?.coverUrl)
-      .distinct()
-      .forEach { coverUrl ->
-        val model = com.liuyuanjun.sonpick.ui.components.resolveCoilCoverModel(coverUrl) ?: return@forEach
-        val req = coil.request.ImageRequest.Builder(context)
-          .data(model)
-          .size(decodeSize)
-          .allowRgb565(isLitePerformanceMode)
-          .build()
-        imageLoader.enqueue(req)
-      }
+    val urlsToWarm = if (isLitePerformanceMode) {
+      listOfNotNull(adjacentTracks.next?.coverUrl)
+    } else {
+      listOfNotNull(adjacentTracks.next?.coverUrl, adjacentTracks.previous?.coverUrl).distinct()
+    }
+    urlsToWarm.forEach { coverUrl ->
+      val model = com.liuyuanjun.sonpick.ui.components.resolveCoilCoverModel(coverUrl) ?: return@forEach
+      val req = coil.request.ImageRequest.Builder(context)
+        .data(model)
+        .size(decodeSize)
+        .allowRgb565(isLitePerformanceMode)
+        .build()
+      imageLoader.enqueue(req)
+    }
   }
 
   // Live horizontal swipe preview ratio: -1f..0f (dragging left -> next), 0f..+1f (dragging right -> previous)
@@ -587,12 +592,16 @@ private fun CarPlayerMainScreenContent(
           if (isAutoHideControlsBarEnabled && shouldHostControlsBar) {
             androidx.compose.animation.AnimatedVisibility(
               visible = !isControlsBarHidden,
-              enter = if (useBottomNav) {
+              enter = if (isLitePerformanceMode) {
+                EnterTransition.None
+              } else if (useBottomNav) {
                 slideInVertically(tween(240)) { it } + fadeIn(tween(180))
               } else {
                 slideInHorizontally(tween(260)) { -it } + fadeIn(tween(180))
               },
-              exit = if (useBottomNav) {
+              exit = if (isLitePerformanceMode) {
+                ExitTransition.None
+              } else if (useBottomNav) {
                 slideOutVertically(tween(240)) { it } + fadeOut(tween(180))
               } else {
                 slideOutHorizontally(tween(260)) { -it } + fadeOut(tween(180))
@@ -629,8 +638,8 @@ private fun CarPlayerMainScreenContent(
           if (shouldHostControlsBar) {
             androidx.compose.animation.AnimatedVisibility(
               visible = isControlsBarHidden,
-              enter = fadeIn(tween(200)),
-              exit = fadeOut(tween(140)),
+              enter = if (isLitePerformanceMode) EnterTransition.None else fadeIn(tween(200)),
+              exit = if (isLitePerformanceMode) ExitTransition.None else fadeOut(tween(140)),
               modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -650,8 +659,8 @@ private fun CarPlayerMainScreenContent(
           // Unified Sub-Screen 1: Music Library
           androidx.compose.animation.AnimatedVisibility(
             visible = showMusicLibrary,
-            enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
+            enter = if (isLitePerformanceMode) EnterTransition.None else slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
+            exit = if (isLitePerformanceMode) ExitTransition.None else slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
             modifier = Modifier.fillMaxSize()
           ) {
             MusicLibraryScreen(
@@ -724,8 +733,8 @@ private fun CarPlayerMainScreenContent(
           // Unified Sub-Screen 2: Private Cloud Music Center (preserves left rail, hides bottom bar)
           androidx.compose.animation.AnimatedVisibility(
             visible = showWebDavSheet,
-            enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
+            enter = if (isLitePerformanceMode) EnterTransition.None else slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
+            exit = if (isLitePerformanceMode) ExitTransition.None else slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
             modifier = Modifier.fillMaxSize()
           ) {
             PrivateCloudScreen(
@@ -795,8 +804,8 @@ private fun CarPlayerMainScreenContent(
           // Unified Sub-Screen 2B: Private Cloud Server Configuration
           androidx.compose.animation.AnimatedVisibility(
             visible = showWebDavConfigScreen,
-            enter = slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
+            enter = if (isLitePerformanceMode) EnterTransition.None else slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn(),
+            exit = if (isLitePerformanceMode) ExitTransition.None else slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut(),
             modifier = Modifier.fillMaxSize()
           ) {
             WebDavConfigScreen(
@@ -827,8 +836,8 @@ private fun CarPlayerMainScreenContent(
           // Unified Sub-Screen 3: Embedded Automotive Settings Center (preserves left rail, hides bottom bar)
           androidx.compose.animation.AnimatedVisibility(
             visible = showSettingsCenter,
-            enter = slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it / 5 }) + fadeOut(),
+            enter = if (isLitePerformanceMode) EnterTransition.None else slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn(),
+            exit = if (isLitePerformanceMode) ExitTransition.None else slideOutHorizontally(targetOffsetX = { it / 5 }) + fadeOut(),
             modifier = Modifier.fillMaxSize()
           ) {
             val currentSpeedKmh by viewModel.simulatedSpeedKmh.collectAsStateWithLifecycle()
@@ -910,8 +919,8 @@ private fun CarPlayerMainScreenContent(
           // Slide-in Playlist Drawer from Right
           androidx.compose.animation.AnimatedVisibility(
             visible = showPlaylistDrawer,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            enter = if (isLitePerformanceMode) EnterTransition.None else slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = if (isLitePerformanceMode) ExitTransition.None else slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd)
           ) {
             PlaylistDrawer(
@@ -947,12 +956,16 @@ private fun CarPlayerMainScreenContent(
         if (!isAutoHideControlsBarEnabled && shouldHostControlsBar) {
           androidx.compose.animation.AnimatedVisibility(
             visible = !isControlsBarHidden,
-            enter = if (useBottomNav) {
+            enter = if (isLitePerformanceMode) {
+              EnterTransition.None
+            } else if (useBottomNav) {
               expandVertically(tween(240)) + fadeIn(tween(180))
             } else {
               slideInHorizontally(tween(260)) { -it } + expandVertically(tween(240)) + fadeIn(tween(180))
             },
-            exit = if (useBottomNav) {
+            exit = if (isLitePerformanceMode) {
+              ExitTransition.None
+            } else if (useBottomNav) {
               shrinkVertically(tween(240)) + fadeOut(tween(180))
             } else {
               slideOutHorizontally(tween(260)) { -it } + shrinkVertically(tween(240)) + fadeOut(tween(180))
@@ -1397,8 +1410,6 @@ private fun BottomControlsHost(
 ) {
   val currentMedia by viewModel.currentMedia.collectAsStateWithLifecycle()
   val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-  val currentPos by viewModel.currentPositionSec.collectAsStateWithLifecycle()
-  val bufferedPos by viewModel.bufferedPositionSec.collectAsStateWithLifecycle()
   val playbackMode by viewModel.playbackMode.collectAsStateWithLifecycle()
   val volume by viewModel.volume.collectAsStateWithLifecycle()
   val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
@@ -1411,8 +1422,8 @@ private fun BottomControlsHost(
     isTranslucentBackdrop = isTranslucentBackdrop,
     coverHighlightColor = coverHighlightColor,
     isPlaying = isPlaying,
-    currentPositionSec = currentPos,
-    bufferedPositionSec = bufferedPos,
+    positionFlow = viewModel.currentPositionSec,
+    bufferedFlow = viewModel.bufferedPositionSec,
     durationSec = currentMedia.durationSec,
     playbackMode = playbackMode,
     volume = volume,

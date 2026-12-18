@@ -414,6 +414,7 @@ internal class CarThemeController(
    * without ever flashing a fallback blue background.
    */
   fun prewarmCoverBackdrops(coverUrls: List<String>) {
+    if (_isLitePerformanceMode.value || _playerSkin.value != PlayerSkin.COVER_FLOW) return
     val candidates = coverUrls
       .map { it.trim() }
       .filter { raw ->
